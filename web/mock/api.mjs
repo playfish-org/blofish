@@ -228,7 +228,7 @@ function discoverItem(type, idx) {
     media_type: type, tmdb_id, title, year, overview: OVERVIEW,
     poster_url: idx === 11 && type === "movie" ? null : img("p", title, type === "movie" ? idx : idx + 3),
     backdrop_url: img("b", title, type === "movie" ? idx : idx + 3),
-    vote_average: 5.5 + ((idx * 7) % 40) / 10, library_id: lib ? lib.id : null, available,
+    vote_average: 5.5 + ((idx * 7) % 40) / 10, library_id: lib ? lib.id : null, available, monitored: lib ? lib.monitored !== false : false,
     request: reqs.length ? reqs[reqs.length - 1] : null,
   };
 }
@@ -248,8 +248,10 @@ function discoverDetail(type, tmdbId) {
   const n = type === "tv" ? 2 + (idx % 3) : 0;
   const movie = type === "movie";
   const year = list[idx][1];
-  const seasons = movie ? [] : [{ season: 0, name: "Specials", episode_count: 2, air_date: null },
-    ...Array.from({ length: n }, (_, k) => ({ season: k + 1, name: `Season ${k + 1}`, episode_count: 8 + ((k + 1 + idx) % 3), air_date: `${year + k}-03-01` }))];
+  const seasons = movie ? [] : [{ season: 0, name: "Specials", episode_count: 2, air_date: null, available: false, requested: false },
+    ...Array.from({ length: n }, (_, k) => ({ season: k + 1, name: `Season ${k + 1}`, episode_count: 8 + ((k + 1 + idx) % 3), air_date: `${year + k}-03-01`,
+      // Vary per title: first season on disk when in the library, second requested when a request exists.
+      available: item.library_id !== null && k === 0, requested: !!item.request && item.request.status !== "declined" && k === 1 }))];
   // Other titles from the catalogue, so their badges (requested, in library, available) vary.
   const others = allDiscover().filter((o) => !(o.media_type === type && o.tmdb_id === tmdbId));
   const rot = (k) => others.slice(k % others.length).concat(others.slice(0, k % others.length));

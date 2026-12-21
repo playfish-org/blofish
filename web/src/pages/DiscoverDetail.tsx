@@ -12,11 +12,16 @@ import { formatDate } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { DiscoverCard } from "./Discover";
 
+/** A season that is neither in the library nor already requested. */
+const requestable = (s: DiscoverDetail["seasons"][number]) => !s.available && !s.requested;
+
 function SeasonPicker({ detail, onClose }: { detail: DiscoverDetail; onClose: () => void }) {
   const regular = detail.seasons.filter((s) => s.season > 0);
-  const [picked, setPicked] = useState<Set<number>>(() => new Set(regular.map((s) => s.season)));
-  const all = detail.seasons.length > 0 && detail.seasons.every((s) => picked.has(s.season));
-  const allRegular = regular.every((s) => picked.has(s.season)) && !picked.has(0);
+  const open = regular.filter(requestable);
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(open.map((s) => s.season)));
+  const allOpen = open.length > 0 && open.every((s) => picked.has(s.season));
+  // "All seasons" (which also takes future seasons) only when nothing was left out.
+  const allRegular = open.length === regular.length && allOpen && !picked.has(0);
   const request = useRequest(detail, onClose);
 
   const toggle = (n: number, v: boolean) =>
@@ -48,21 +53,30 @@ function SeasonPicker({ detail, onClose }: { detail: DiscoverDetail; onClose: ()
       }
     >
       <Checkbox
-        label={<strong>All seasons</strong>}
-        hint="Includes future seasons when every regular season is selected"
-        checked={all || allRegular}
-        onChange={(v) => setPicked(new Set(v ? regular.map((s) => s.season) : []))}
+        label={<strong>{open.length === regular.length ? "All seasons" : "All missing seasons"}</strong>}
+        hint={open.length === regular.length ? "Includes future seasons when every regular season is selected" : "Seasons you already have or have requested are left out"}
+        checked={allOpen}
+        onChange={(v) => setPicked(new Set(v ? open.map((s) => s.season) : []))}
       />
       <div className="season-pick-list">
-        {detail.seasons.map((s) => (
-          <Checkbox
-            key={s.season}
-            checked={picked.has(s.season)}
-            onChange={(v) => toggle(s.season, v)}
-            label={s.name || (s.season === 0 ? "Specials" : `Season ${s.season}`)}
-            hint={`${s.episode_count} episodes${s.air_date ? ` · ${formatDate(s.air_date)}` : ""}`}
-          />
-        ))}
+        {detail.seasons.map((s) => {
+          const done = s.available ? "in library" : s.requested ? "requested" : null;
+          return (
+            <Checkbox
+              key={s.season}
+              checked={!done && picked.has(s.season)}
+              disabled={!!done}
+              onChange={(v) => toggle(s.season, v)}
+              label={
+                <>
+                  {s.name || (s.season === 0 ? "Specials" : `Season ${s.season}`)}{" "}
+                  {done && <Badge tone={s.available ? "good" : "info"}>{done}</Badge>}
+                </>
+              }
+              hint={`${s.episode_count} episodes${s.air_date ? ` · ${formatDate(s.air_date)}` : ""}`}
+            />
+          );
+        })}
       </div>
     </Modal>
   );
@@ -279,8 +293,14 @@ function DetailView({ d }: { d: DiscoverDetail }) {
   });
 
   const req = d.request;
-  // TV in the library can still get more seasons requested; a movie in the library cannot.
-  const canRequest = !d.available && (!req || req.status === "declined") && (d.media_type === "tv" || d.library_id === null);
+  // Movies: not on disk and not already requested. TV: some season is neither in the library
+  // nor requested (more seasons can be requested later).
+  const canRequest =
+    d.media_type === "movie"
+      ? !d.available && !d.monitored && (!req || req.status === "declined")
+      : d.seasons.length > 0
+        ? d.seasons.some((s) => s.season > 0 && requestable(s))
+        : !d.available && (!req || req.status === "declined");
   const ownPending = req && req.status === "pending" && (req.user.id === user.id || isAdmin);
   const libPath = d.library_id !== null ? `/${d.media_type === "movie" ? "movies" : "tv"}/${d.library_id}` : null;
   const regularSeasons = d.seasons.filter((s) => s.season > 0).length;
@@ -395,7 +415,7 @@ function DetailView({ d }: { d: DiscoverDetail }) {
                             {s.episode_count} episodes{s.air_date ? ` · ${formatDate(s.air_date)}` : ""}
                           </div>
                         </div>
-                        {d.available ? <Badge tone="good">in library</Badge> : requested ? <Badge tone="info">requested</Badge> : null}
+                        {s.available ? <Badge tone="good">in library</Badge> : s.requested || requested ? <Badge tone="info">requested</Badge> : null}
                       </div>
                     );
                   })}

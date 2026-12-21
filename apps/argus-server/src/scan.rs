@@ -301,7 +301,12 @@ fn pick(results: &[SearchItem], g: &Guess, year_slack: i64) -> Option<i64> {
     let same_title = |r: &SearchItem| {
         [&r.title, &r.original_title].iter().any(|t| t.as_deref().is_some_and(|t| parser::clean_title(t) == want))
     };
-    if let Some(r) = results.iter().find(|r| same_title(r) && year_ok(r)) {
+    // Of the results with this exact title, the one closest to the year (remakes share titles).
+    let distance = |r: &SearchItem| match (g.year, tmdb::year_of(&r.release_date)) {
+        (Some(y), Some(ry)) => (ry - y).abs(),
+        _ => 0,
+    };
+    if let Some(r) = results.iter().filter(|r| same_title(r) && year_ok(r)).min_by_key(|r| distance(r)) {
         return Some(r.id);
     }
     // A folder named in another language: trust TMDB's top hit when the year agrees exactly.
@@ -330,10 +335,11 @@ async fn find_on_tmdb(state: &AppState, g: &Guess, media_type: &str) -> anyhow::
         {
             return Ok(Some(id));
         }
-        // Years in folder names are often a year off (festival vs. release date). Only for the
-        // whole title: half a title needs the exact year to be trusted.
+        // Years in folder names are often off: festival or home-country premiere vs. TMDB's
+        // release date (The Evil Dead: 1981 vs. 1983). Only for the whole title: half a title
+        // needs the exact year to be trusted.
         if i == 0
-            && let Some(id) = pick(&search(c.title.clone(), None).await?, c, 1)
+            && let Some(id) = pick(&search(c.title.clone(), None).await?, c, 2)
         {
             return Ok(Some(id));
         }
@@ -494,6 +500,32 @@ async fn attach_movie(state: &AppState, m: &MovieRow, v: &Video) -> anyhow::Resu
     Ok(())
 }
 
+/// The names to identify a movie by, best first. A video file named "Title (Year)" wins over its
+/// folder: folders are often named before release ("Spider-Man 4 ()") or reused for another
+/// movie, while the file is what Radarr (or Argus) last renamed. Plex goes by the file too.
+fn movie_guesses(folder: &str, video: &Path) -> Vec<Guess> {
+    let from_folder = identify(folder);
+    let stem = video.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let from_file = identify(&stem);
+    let mut out = Vec::new();
+    if from_file.year.is_some() || from_file.tmdb_id.is_some() {
+        out.push(from_file);
+    }
+    if !out.iter().any(|g| g.title == from_folder.title && g.year == from_folder.year) {
+        out.push(from_folder);
+    }
+    out
+}
+
+async fn match_movie(state: &AppState, folder: &str, video: &Path) -> anyhow::Result<Option<i64>> {
+    for g in movie_guesses(folder, video) {
+        if let Some(id) = find_on_tmdb(state, &g, "movie").await? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 /// Ok(false): nothing to add here (no video files). Err: could not be matched or added.
 async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) -> anyhow::Result<bool> {
     let (name, best) = if e.is_dir {
@@ -504,8 +536,7 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) 
         let stem = e.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         (stem, Video { path: e.path.clone(), size })
     };
-    let guess = identify(&name);
-    let tmdb_id = find_on_tmdb(state, &guess, "movie").await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
+    let tmdb_id = match_movie(state, &name, &best.path).await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
     if let Some(other) = sqlx::query_scalar::<_, String>("SELECT path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
         return Err(anyhow!("another copy of the movie in {other}"));
     }
@@ -748,6 +779,22 @@ mod tests {
         assert_eq!(pick(&res[1..], &g, 1), Some(603));
         // No year and a different title: no guess.
         assert_eq!(pick(&[item(5, "Something Else", "2001-01-01")], &identify("Mystery"), 1), None);
+        // Same title, several years: the closest one.
+        let res = vec![item(10, "Dracula", "2025-07-30"), item(11, "Dracula", "1931-02-12"), item(12, "Dracula", "1992-11-13")];
+        assert_eq!(pick(&res, &identify("Dracula (1992)"), 2), Some(12));
+    }
+
+    #[test]
+    fn prefers_the_file_name() {
+        let g = movie_guesses("Spider-Man 4 ()", Path::new("/m/Spider-Man 4 ()/Spider-Man- Brand New Day (2026) Remux-2160p.mkv"));
+        assert_eq!((g[0].title.as_str(), g[0].year), ("Spider-Man- Brand New Day", Some(2026)));
+        assert_eq!(g[1].title, "Spider-Man 4");
+        // A file with no year in its name falls back to the folder alone.
+        let g = movie_guesses("Heat (1995)", Path::new("/m/Heat (1995)/movie.mkv"));
+        assert_eq!(g.len(), 1);
+        assert_eq!((g[0].title.as_str(), g[0].year), ("Heat", Some(1995)));
+        // Same name on both: asked once.
+        assert_eq!(movie_guesses("Heat (1995)", Path::new("/m/Heat (1995)/Heat (1995) Bluray-1080p.mkv")).len(), 1);
     }
 
     #[test]

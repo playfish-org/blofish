@@ -142,11 +142,13 @@ interface DiscoverItem {
   vote_average: number | null;
   library_id: number | null;                 // Movie.id / Series.id if in library
   available: boolean;                        // in library with file(s)
+  monitored: boolean;                        // in library and monitored (Argus is already looking for it)
   request: Request | null;                   // latest request for this item, if any
 }
 interface DiscoverDetail extends DiscoverItem {
   genres: string[]; runtime: number | null;
-  seasons: { season: number; name: string; episode_count: number; air_date: string | null }[];  // tv only
+  seasons: { season: number; name: string; episode_count: number; air_date: string | null;
+             available: boolean; requested: boolean }[];  // available: every aired episode on disk; requested: a pending/approved request covers it  // tv only
   // --- extended details (TMDB); every field may be empty/null when TMDB doesn't know it ---
   tagline: string | null;
   status: string | null;            // TMDB's words: "Released", "In Production", "Returning Series", "Ended"…
@@ -267,7 +269,7 @@ GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{
 
 ### Requests **[user]**
 GET /api/requests?status= → `Request[]` (users see only their own)
-POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on; 409 when already requested, or when the library already has the movie / every aired episode of those seasons)
+POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on; 409 when already requested, when the movie is already in the library and monitored, or when the library already has the movie / every aired episode of those seasons)
 POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id? }` → `Request` (admin) — adds to library and searches
 POST /api/requests/{id}/decline → `Request` (admin)
 DELETE /api/requests/{id} → 204 (own pending request, or admin)

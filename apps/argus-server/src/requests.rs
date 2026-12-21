@@ -93,7 +93,9 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
                 Some(have) => !wanted.is_empty() && wanted.iter().all(|s| have.contains(s)),
             }
         };
-        if open.iter().any(covered) {
+        // An "available" request no longer blocks: it covered the seasons that existed then, and
+        // the files check below decides whether the wanted seasons are already here.
+        if open.iter().filter(|r| r.status != "available").any(covered) {
             return Err(AppError::Conflict("these seasons have already been requested".into()));
         }
     }
@@ -104,6 +106,11 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
         } else {
             "every aired episode of these seasons is already in the library".into()
         }));
+    }
+    if media_type == "movie"
+        && sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM movies WHERE tmdb_id = ? AND monitored = 1").bind(tmdb_id).fetch_one(&state.db).await? > 0
+    {
+        return Err(AppError::Conflict("this movie is already in the library and being searched for".into()));
     }
     let tmdb = state.tmdb().await;
     let (title, year, poster) = if media_type == "movie" {

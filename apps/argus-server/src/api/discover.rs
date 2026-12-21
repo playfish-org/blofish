@@ -31,6 +31,8 @@ struct DiscoverItem {
     vote_average: Option<f64>,
     library_id: Option<i64>,
     available: bool,
+    /// In the library and monitored: Argus is already looking for it.
+    monitored: bool,
     request: Option<Request>,
 }
 
@@ -40,6 +42,40 @@ struct Season {
     name: String,
     episode_count: i64,
     air_date: Option<String>,
+    /// Every aired episode of this season is in the library (false until one has aired).
+    available: bool,
+    /// A pending or approved request covers this season.
+    requested: bool,
+}
+
+/// Per season: (available, requested). See `Season`.
+async fn season_status(s: &AppState, tmdb_id: i64) -> AppResult<HashMap<i64, (bool, bool)>> {
+    let mut out: HashMap<i64, (bool, bool)> = HashMap::new();
+    if let Some(sid) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&s.db).await? {
+        let mut aired: HashMap<i64, (usize, usize)> = HashMap::new();
+        for e in crate::library::episodes(&s.db, sid).await? {
+            if e.aired() || e.file_path.is_some() {
+                let c = aired.entry(e.season).or_default();
+                c.0 += 1;
+                c.1 += usize::from(e.file_path.is_some());
+            }
+        }
+        for (season, (n, files)) in aired {
+            out.entry(season).or_default().0 = n > 0 && files >= n;
+        }
+    }
+    let open: Vec<Option<String>> = sqlx::query_scalar("SELECT seasons FROM requests WHERE media_type = 'tv' AND tmdb_id = ? AND status IN ('pending','approved')")
+        .bind(tmdb_id)
+        .fetch_all(&s.db)
+        .await?;
+    for seasons in open {
+        match seasons.as_deref().and_then(|j| serde_json::from_str::<Vec<i64>>(j).ok()) {
+            Some(list) => list.into_iter().for_each(|n| out.entry(n).or_default().1 = true),
+            // A request for "all seasons" covers every regular season, including future ones.
+            None => out.entry(-1).or_default().1 = true,
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -57,22 +93,23 @@ struct DiscoverDetail {
 
 /// Library + request lookups for a batch of items.
 struct Status {
-    movies: HashMap<i64, (i64, bool)>,
-    series: HashMap<i64, (i64, bool)>,
+    /// tmdb id → (library id, has files, monitored)
+    movies: HashMap<i64, (i64, bool, bool)>,
+    series: HashMap<i64, (i64, bool, bool)>,
     requests: HashMap<(String, i64), RequestRow>,
 }
 
 async fn status(state: &AppState) -> AppResult<Status> {
-    let movies: Vec<(i64, i64, bool)> = sqlx::query_as("SELECT tmdb_id, id, file_path IS NOT NULL FROM movies").fetch_all(&state.db).await?;
-    let series: Vec<(i64, i64, bool)> = sqlx::query_as(
-        "SELECT s.tmdb_id, s.id, (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id AND e.season > 0 AND e.file_path IS NOT NULL) > 0 FROM series s",
+    let movies: Vec<(i64, i64, bool, bool)> = sqlx::query_as("SELECT tmdb_id, id, file_path IS NOT NULL, monitored FROM movies").fetch_all(&state.db).await?;
+    let series: Vec<(i64, i64, bool, bool)> = sqlx::query_as(
+        "SELECT s.tmdb_id, s.id, (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id AND e.season > 0 AND e.file_path IS NOT NULL) > 0, s.monitored FROM series s",
     )
     .fetch_all(&state.db)
     .await?;
     let reqs: Vec<RequestRow> = sqlx::query_as("SELECT * FROM requests ORDER BY id").fetch_all(&state.db).await?;
     Ok(Status {
-        movies: movies.into_iter().map(|(t, id, f)| (t, (id, f))).collect(),
-        series: series.into_iter().map(|(t, id, f)| (t, (id, f))).collect(),
+        movies: movies.into_iter().map(|(t, id, f, m)| (t, (id, f, m))).collect(),
+        series: series.into_iter().map(|(t, id, f, m)| (t, (id, f, m))).collect(),
         // later rows overwrite earlier ones → latest request per item
         requests: reqs.into_iter().map(|r| ((r.media_type.clone(), r.tmdb_id), r)).collect(),
     })
@@ -95,6 +132,7 @@ async fn item(state: &AppState, st: &Status, s: SearchItem) -> AppResult<Discove
         vote_average: s.vote_average,
         library_id: lib.map(|l| l.0),
         available: lib.is_some_and(|l| l.1),
+        monitored: lib.is_some_and(|l| l.2),
         request,
         media_type,
     })
@@ -172,6 +210,8 @@ async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: 
     for r in e.similar {
         similar.push(item(s, &st, r).await?);
     }
+    let seasons = if media_type == "tv" { season_status(s, e.base.id).await? } else { HashMap::new() };
+    let all_requested = seasons.get(&-1).is_some_and(|x| x.1);
     Ok(Json(DiscoverDetail {
         item: item(s, &st, e.base).await?,
         genres: e.genres,
@@ -179,7 +219,17 @@ async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: 
         seasons: e
             .seasons
             .into_iter()
-            .map(|x| Season { season: x.season_number, name: x.name, episode_count: x.episode_count, air_date: x.air_date })
+            .map(|x| {
+                let (available, requested) = seasons.get(&x.season_number).copied().unwrap_or_default();
+                Season {
+                    season: x.season_number,
+                    name: x.name,
+                    episode_count: x.episode_count,
+                    air_date: x.air_date,
+                    available,
+                    requested: requested || (all_requested && x.season_number > 0),
+                }
+            })
             .collect(),
         extended: e.fields,
         recommendations,

@@ -20,7 +20,7 @@ export function discoverState(item: DiscoverItem): { label: string; tone: Tone }
   if (item.available) return { label: "Available", tone: "good" };
   if (item.request?.status === "pending") return { label: "Pending", tone: "warn" };
   if (item.request?.status === "approved") return { label: "Requested", tone: "info" };
-  if (item.library_id !== null) return { label: "In library", tone: "accent" };
+  if (item.monitored) return { label: "Wanted", tone: "accent" };
   if (item.request?.status === "declined") return { label: "Declined", tone: "bad" };
   return null;
 }
@@ -31,7 +31,7 @@ type CardState = "available" | "pending" | "requested" | "declined";
 export function cardState(item: DiscoverItem): { kind: CardState; label: string } | null {
   if (item.available) return { kind: "available", label: item.media_type === "movie" ? "Available: in your library" : "Available: episodes in your library" };
   if (item.request?.status === "pending") return { kind: "pending", label: "Requested: waiting for approval" };
-  if (item.request?.status === "approved" || item.library_id !== null) return { kind: "requested", label: "Requested: being searched for or downloaded" };
+  if (item.request?.status === "approved" || item.monitored) return { kind: "requested", label: "Requested: being searched for or downloaded" };
   if (item.request?.status === "declined") return { kind: "declined", label: "Request declined" };
   return null;
 }
