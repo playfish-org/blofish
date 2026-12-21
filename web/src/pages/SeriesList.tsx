@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Series } from "../api/types";
+import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { Badge, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
 import { useViewMode } from "../lib/useViewMode";
@@ -11,6 +12,8 @@ type Filter = "all" | "missing" | "complete" | "continuing" | "ended" | "unmonit
 
 export function seriesCompletion(s: Series): { tone: Tone; label: string; frac: number } {
   const frac = s.episode_count ? s.episode_file_count / s.episode_count : 0;
+  // Counts only cover aired episodes, so a series that hasn't started has nothing missing yet.
+  if (s.episode_count === 0) return { tone: "neutral", label: "upcoming", frac: 0 };
   if (s.episode_count > 0 && s.episode_file_count >= s.episode_count) return { tone: "good", label: "complete", frac: 1 };
   if (!s.monitored) return { tone: "neutral", label: "unmonitored", frac };
   return { tone: s.episode_file_count === 0 ? "bad" : "warn", label: "missing", frac };
@@ -32,7 +35,7 @@ export default function SeriesList() {
         const complete = s.episode_count > 0 && s.episode_file_count >= s.episode_count;
         switch (filter) {
           case "missing":
-            return !complete && s.monitored;
+            return !complete && s.monitored && s.episode_count > 0;
           case "complete":
             return complete;
           case "continuing":
@@ -57,10 +60,13 @@ export default function SeriesList() {
           `${series.data.length} series · ${series.data.reduce((n, s) => n + s.episode_file_count, 0)} / ${series.data.reduce((n, s) => n + s.episode_count, 0)} episodes on disk`
         }
         actions={
-          <Link className="btn btn-primary" to="/tv/add">
-            <span className="btn-icon">{Icons.plus}</span>
-            <span>Add series</span>
-          </Link>
+          <>
+            <ScanFoldersButton />
+            <Link className="btn btn-primary" to="/tv/add">
+              <span className="btn-icon">{Icons.plus}</span>
+              <span>Add series</span>
+            </Link>
+          </>
         }
       />
       <div className="toolbar">

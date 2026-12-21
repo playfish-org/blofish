@@ -25,6 +25,8 @@ interface Settings {
   plex_token: string;
   flaresolverr_url: string;          // FlareSolverr for sites behind Cloudflare/DDoS-Guard bot checks; "" = off
   region: string;                    // ISO 3166-1 country for age ratings, release dates and streaming, e.g. "US"
+  library_scan_interval_minutes: number; // scan root folders for files added/removed outside Argus; 0 = never (default 30)
+  library_scan_add_new: boolean;     // add unknown folders to the library, matched on TMDB by name (default true)
   import_mode: "hardlink" | "copy" | "move";
   rss_interval_minutes: number;      // 0 = disabled
   hunter_enabled: boolean;
@@ -123,7 +125,7 @@ interface Series {
   poster_url: string | null; backdrop_url: string | null;
   status: "continuing" | "ended" | "unknown";
   monitored: boolean; quality_profile_id: number; root_folder_id: number; path: string;
-  episode_count: number; episode_file_count: number;   // counts exclude specials (season 0)
+  episode_count: number; episode_file_count: number;   // aired episodes (and any with a file); specials (season 0) and upcoming episodes excluded
   added_at: string;
 }
 interface Episode {
@@ -201,7 +203,8 @@ interface TorrentInfo {             // straight from the torrent daemon
   files: { path: string; size: number; downloaded: number }[];
 }
 
-type HistoryEvent = "grabbed" | "imported" | "download_failed" | "deleted" | "requested" | "approved" | "declined";
+type HistoryEvent = "grabbed" | "imported" | "download_failed" | "deleted" | "requested" | "approved" | "declined"
+  | "found" | "missing";  // library scan: files found on disk / files gone from disk
 interface HistoryItem {
   id: number; event: HistoryEvent; media_type: MediaType | null;
   movie_id: number | null; series_id: number | null; episode_id: number | null;
@@ -242,7 +245,8 @@ GET /api/settings → `Settings` · PUT /api/settings `Settings` → `Settings`
 POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses saved settings)
 
 ### Root folders / qualities / profiles
-GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` · DELETE /api/rootfolders/{id}
+GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` (starts a library scan) · DELETE /api/rootfolders/{id}
+GET /api/library/unmatched → `{ path, name, media_type, reason }[]` (admin): what the last library scan found in the root folders but could not add (no TMDB match, or another copy of something already in the library)
 GET /api/qualities → `Quality[]` (sorted by rank ascending = worst first)
 GET /api/profiles → `QualityProfile[]` · POST (without id) · PUT /api/profiles/{id} · DELETE /api/profiles/{id}
 
@@ -263,7 +267,7 @@ GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{
 
 ### Requests **[user]**
 GET /api/requests?status= → `Request[]` (users see only their own)
-POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on)
+POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on; 409 when already requested, or when the library already has the movie / every aired episode of those seasons)
 POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id? }` → `Request` (admin) — adds to library and searches
 POST /api/requests/{id}/decline → `Request` (admin)
 DELETE /api/requests/{id} → 204 (own pending request, or admin)
@@ -307,7 +311,7 @@ DELETE /api/torrents/{hash}?delete_files=bool → 204
 
 ### System
 GET /api/system/status → `SystemStatus`
-POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `hunter`, `refresh_series`, `plex_sync`)
+POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `plex_sync`, `definitions`)
 
 ## Image URLs
 `poster_url`/`backdrop_url` are absolute TMDB image URLs (`https://image.tmdb.org/t/p/w500/...` and `/w1280/...`).

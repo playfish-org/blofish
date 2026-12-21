@@ -13,8 +13,13 @@ use anyhow::{anyhow, bail, Context};
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
-const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg"];
-const SAMPLE_MAX: u64 = 300 * 1024 * 1024;
+pub(crate) const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg"];
+pub(crate) const SAMPLE_MAX: u64 = 300 * 1024 * 1024;
+
+/// Does this path have a video file extension?
+pub(crate) fn is_video(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
+}
 
 #[derive(Debug, Clone)]
 struct VideoFile {

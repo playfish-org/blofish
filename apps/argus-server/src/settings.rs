@@ -22,6 +22,10 @@ pub struct Settings {
     pub flaresolverr_url: String,
     /// ISO 3166-1 country for age ratings, release dates and where to stream.
     pub region: String,
+    /// How often to scan the root folders for files added or removed outside Argus; 0 = never.
+    pub library_scan_interval_minutes: u32,
+    /// Add folders the scan doesn't know to the library (matched on TMDB by name).
+    pub library_scan_add_new: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -51,6 +55,8 @@ impl Default for Settings {
             min_seeders: 1,
             flaresolverr_url: std::env::var("ARGUS_FLARESOLVERR_URL").unwrap_or_default(),
             region: "US".into(),
+            library_scan_interval_minutes: 30,
+            library_scan_add_new: true,
         }
     }
 }

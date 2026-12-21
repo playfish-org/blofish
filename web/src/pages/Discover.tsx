@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { DiscoverItem, DiscoverPage, DiscoverTrendingType } from "../api/types";
-import { DiscoverBadge } from "../components/status";
+import { CardStatusIcon } from "../components/status";
 import { EmptyState, ErrorState, Loading, PageHeader, Poster, SearchInput, Segmented, Spinner, useDebounced } from "../components/ui";
 
 export function DiscoverCard({ item }: { item: DiscoverItem }) {
@@ -13,7 +13,7 @@ export function DiscoverCard({ item }: { item: DiscoverItem }) {
         <Poster url={item.poster_url} title={item.title} />
         <div className="media-card-badges">
           <span className={`type-chip type-${item.media_type}`}>{item.media_type === "movie" ? "Movie" : "TV"}</span>
-          <DiscoverBadge item={item} />
+          <CardStatusIcon item={item} />
         </div>
         {item.vote_average !== null && item.vote_average > 0 && (
           <span className="rating-chip" title="TMDB rating">

@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/series/{id}/releases", get(series_releases))
         .route("/episodes/{id}", put(update_episode))
         .route("/episodes/{id}/search", post(search_episode))
+        .route("/library/unmatched", get(unmatched))
         .route("/wanted/missing", get(wanted_missing))
         .route("/wanted/cutoff", get(wanted_cutoff))
 }
@@ -85,7 +86,7 @@ fn yes() -> bool {
 async fn add_movie(State(s): State<AppState>, _a: Admin, Json(b): Json<AddMovie>) -> AppResult<Json<Movie>> {
     let row = library::add_movie(
         &s,
-        &AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored },
+        &AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored, path: None },
     )
     .await?;
     if b.search_now {
@@ -108,6 +109,7 @@ struct UpdateItem {
 
 async fn update_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<UpdateItem>) -> AppResult<Json<Movie>> {
     library::movie_row(&s.db, id).await?;
+    library::adopt(&s.db, "movie", id).await?;
     if let Some(m) = b.monitored {
         sqlx::query("UPDATE movies SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
     }
@@ -139,6 +141,7 @@ struct SearchResult<T> {
 }
 
 async fn search_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Option<Release>>>> {
+    library::adopt(&s.db, "movie", id).await?;
     let (grabbed, message) = search::search_movie(&s, id, Source::Manual).await?;
     Ok(Json(SearchResult { grabbed, message }))
 }
@@ -151,9 +154,10 @@ async fn movie_releases(State(s): State<AppState>, _a: Admin, Path(id): Path<i64
 
 async fn list_series(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Series>>> {
     let rows: Vec<library::SeriesRow> = sqlx::query_as("SELECT * FROM series ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
-    let counts: Vec<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT series_id, COUNT(*), COUNT(file_path) FROM episodes WHERE season > 0 GROUP BY series_id",
-    )
+    let counts: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
+        "SELECT series_id, COUNT(*), COUNT(file_path) FROM episodes WHERE {} GROUP BY series_id",
+        library::COUNTED_EPISODES
+    ))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(
@@ -191,7 +195,7 @@ async fn add_series(State(s): State<AppState>, _a: Admin, Json(b): Json<AddSerie
     let row = library::add_series(
         &s,
         &AddSeriesOptions {
-            base: AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored },
+            base: AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored, path: None },
             monitor,
             seasons: b.seasons.unwrap_or_default(),
         },
@@ -212,6 +216,7 @@ async fn add_series(State(s): State<AppState>, _a: Admin, Json(b): Json<AddSerie
 
 async fn update_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<UpdateItem>) -> AppResult<Json<Series>> {
     library::series_row(&s.db, id).await?;
+    library::adopt(&s.db, "tv", id).await?;
     if let Some(m) = b.monitored {
         sqlx::query("UPDATE series SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
     }
@@ -250,6 +255,7 @@ struct Monitored {
 
 async fn monitor_season(State(s): State<AppState>, _a: Admin, Path((id, season)): Path<(i64, i64)>, Json(b): Json<Monitored>) -> AppResult<Json<SeriesDetail>> {
     library::series_row(&s.db, id).await?;
+    library::adopt(&s.db, "tv", id).await?;
     sqlx::query("UPDATE episodes SET monitored = ? WHERE series_id = ? AND season = ?").bind(b.monitored).bind(id).bind(season).execute(&s.db).await?;
     Ok(Json(library::series_detail(&s.db, id).await?))
 }
@@ -257,21 +263,25 @@ async fn monitor_season(State(s): State<AppState>, _a: Admin, Path((id, season))
 async fn update_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<Monitored>) -> AppResult<Json<Episode>> {
     sqlx::query("UPDATE episodes SET monitored = ? WHERE id = ?").bind(b.monitored).bind(id).execute(&s.db).await?;
     let e = library::episode_row(&s.db, id).await?;
+    library::adopt(&s.db, "tv", e.series_id).await?;
     Ok(Json(library::episode_api(e, &library::downloading_episode_ids(&s.db).await?)))
 }
 
 async fn search_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
+    library::adopt(&s.db, "tv", id).await?;
     let (grabbed, message) = search::search_series(&s, id, TvScope { season: None, episode_id: None }, Source::Manual).await?;
     Ok(Json(SearchResult { grabbed, message }))
 }
 
 async fn search_season(State(s): State<AppState>, _a: Admin, Path((id, season)): Path<(i64, i64)>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
+    library::adopt(&s.db, "tv", id).await?;
     let (grabbed, message) = search::search_series(&s, id, TvScope { season: Some(season), episode_id: None }, Source::Manual).await?;
     Ok(Json(SearchResult { grabbed, message }))
 }
 
 async fn search_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
     let e = library::episode_row(&s.db, id).await?;
+    library::adopt(&s.db, "tv", e.series_id).await?;
     let (grabbed, message) = search::search_series(&s, e.series_id, TvScope { season: None, episode_id: Some(id) }, Source::Manual).await?;
     Ok(Json(SearchResult { grabbed, message }))
 }
@@ -388,3 +398,8 @@ async fn wanted_cutoff(State(s): State<AppState>, _a: Admin, Query(q): Query<Pag
     Ok(Json(paginate(wanted(&s, true).await?, &q)))
 }
 
+
+/// Folders and files in the root folders that the last library scan could not add.
+async fn unmatched(_a: Admin) -> Json<Vec<crate::scan::Unmatched>> {
+    Json(crate::scan::unmatched())
+}

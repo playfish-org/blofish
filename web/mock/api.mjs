@@ -130,6 +130,7 @@ const state = {
     plex_url: "http://192.168.1.10:32400", plex_token: "", flaresolverr_url: "http://flaresolverr:8191", import_mode: "hardlink", rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
     hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, region: "US",
+    library_scan_interval_minutes: 30, library_scan_add_new: true,
   },
   rootfolders: [
     { id: 1, path: "/data/media/movies", media_type: "movie", free_space: 3.2e12 },
@@ -380,10 +381,10 @@ state.blocklist = [
 ];
 
 state.tasks = [
-  ["rss", "RSS sync", 15], ["downloads", "Check downloads", 1], ["hunter", "Hunter", 30], ["refresh_series", "Refresh series", 720], ["plex_sync", "Plex sync", 0],
+  ["rss", "RSS sync", 15], ["downloads", "Check downloads", 1], ["library_scan", "Scan media folders", 30], ["hunter", "Hunter", 30], ["refresh_series", "Refresh series", 720], ["plex_sync", "Plex sync", 0],
 ].map(([name, label, interval_minutes], i) => ({
   name, label, interval_minutes, last_run: ago(3 + i * 11), next_run: interval_minutes ? ahead(interval_minutes - 3) : null, running: false,
-  last_result: ["12 new releases, 1 grabbed", "3 active, 0 completed", "Searched 3 missing, 1 upgrade", "Updated 4 series", null][i],
+  last_result: ["12 new releases, 1 grabbed", "3 active, 0 completed", "2 added, 5 files found, 0 files gone", "Searched 3 missing, 1 upgrade", "Updated 4 series", null][i],
 }));
 
 function releasesFor(title, opts = {}) {
@@ -764,6 +765,15 @@ async function route(req, res, url) {
       f.se.monitored = f.se.episodes.every((e) => e.monitored);
       return send(res, 200, f.e);
     }
+    case "library": {
+      if (parts[1] === "unmatched") {
+        return send(res, 200, [
+          { path: "/data/media/movies/Zombieland 2009 (1080p x265 Joy).mkv", name: "Zombieland 2009 (1080p x265 Joy).mkv", media_type: "movie", reason: "another copy of the movie in /data/media/movies/Zombieland (2009)" },
+          { path: "/data/media/tv/The Little Rascals (1922)", name: "The Little Rascals (1922)", media_type: "tv", reason: "no match on TMDB" },
+        ]);
+      }
+      return fail(res, 404, "Not found");
+    }
     case "wanted":
       return send(res, 200, page(wanted(parts[1]), url));
     case "queue": {
@@ -804,7 +814,7 @@ async function route(req, res, url) {
         const task = state.tasks.find((t) => t.name === parts[2]);
         if (!task) return fail(res, 404, "Unknown task");
         task.running = true;
-        setTimeout(() => Object.assign(task, { running: false, last_run: now(), last_result: "Done (mock)" }), 4000);
+        setTimeout(() => Object.assign(task, { running: false, last_run: now(), last_result: "Done (mock)" }), task.name === "library_scan" ? 8000 : 4000);
         return send(res, 202);
       }
       return send(res, 200, {

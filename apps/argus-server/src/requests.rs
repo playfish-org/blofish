@@ -97,6 +97,14 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
             return Err(AppError::Conflict("these seasons have already been requested".into()));
         }
     }
+    let wanted = seasons.as_deref().filter(|s| !s.is_empty());
+    if in_library(state, media_type, tmdb_id, wanted).await? {
+        return Err(AppError::Conflict(if media_type == "movie" {
+            "this movie is already in the library".into()
+        } else {
+            "every aired episode of these seasons is already in the library".into()
+        }));
+    }
     let tmdb = state.tmdb().await;
     let (title, year, poster) = if media_type == "movie" {
         let d = tmdb.movie(tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
@@ -175,12 +183,18 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
                     quality_profile_id: match profile { Some(p) => p, None => default_profile(state).await? },
                     root_folder_id: match root { Some(p) => p, None => default_root(state, "movie").await? },
                     monitored: true,
+                    path: None,
                 };
                 library::add_movie(state, &opts).await?.id
             }
         };
+        library::set_source(&state.db, "movie", movie_id, "request").await?;
         let st = state.clone();
+        let have = in_library(state, "movie", r.tmdb_id, None).await?;
         tokio::spawn(async move {
+            if have {
+                return;
+            }
             if let Err(e) = search::search_movie(&st, movie_id, Source::Auto).await {
                 tracing::warn!("search after approval: {e}");
             }
@@ -211,6 +225,7 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
                         quality_profile_id: match profile { Some(p) => p, None => default_profile(state).await? },
                         root_folder_id: match root { Some(p) => p, None => default_root(state, "tv").await? },
                         monitored: true,
+                        path: None,
                     },
                     monitor: if seasons.is_some() { MonitorMode::Seasons } else { MonitorMode::All },
                     seasons: seasons.clone().unwrap_or_default(),
@@ -218,8 +233,13 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
                 library::add_series(state, &opts).await?.id
             }
         };
+        library::set_source(&state.db, "tv", series_id, "request").await?;
         let st = state.clone();
+        let have = in_library(state, "tv", r.tmdb_id, seasons.as_deref()).await?;
         tokio::spawn(async move {
+            if have {
+                return;
+            }
             if let Err(e) = search::search_series(&st, series_id, TvScope { season: None, episode_id: None }, Source::Auto).await {
                 tracing::warn!("search after approval: {e}");
             }
@@ -249,6 +269,27 @@ pub async fn decline(state: &AppState, id: i64) -> AppResult<RequestRow> {
     row(state, id).await
 }
 
+/// Does the library already have the files: the movie, or every aired episode of these
+/// seasons (all seasons when None)?
+pub async fn in_library(state: &AppState, media_type: &str, tmdb_id: i64, seasons: Option<&[i64]>) -> AppResult<bool> {
+    if media_type == "movie" {
+        return Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM movies WHERE tmdb_id = ? AND file_path IS NOT NULL")
+            .bind(tmdb_id)
+            .fetch_one(&state.db)
+            .await?
+            > 0);
+    }
+    let Some(sid) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? else {
+        return Ok(false);
+    };
+    let eps: Vec<_> = library::episodes(&state.db, sid)
+        .await?
+        .into_iter()
+        .filter(|e| e.season > 0 && e.aired() && seasons.is_none_or(|s| s.contains(&e.season)))
+        .collect();
+    Ok(!eps.is_empty() && eps.iter().all(|e| e.file_path.is_some()))
+}
+
 /// Mark approved requests "available" once the library has the files.
 pub async fn refresh_availability(state: &AppState, media_type: &str, tmdb_id: i64) {
     if let Err(e) = refresh_inner(state, media_type, tmdb_id).await {
@@ -263,24 +304,8 @@ async fn refresh_inner(state: &AppState, media_type: &str, tmdb_id: i64) -> AppR
         .fetch_all(&state.db)
         .await?;
     for r in reqs {
-        let available = if media_type == "movie" {
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM movies WHERE tmdb_id = ? AND file_path IS NOT NULL")
-                .bind(tmdb_id)
-                .fetch_one(&state.db)
-                .await?
-                > 0
-        } else {
-            let Some(sid) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? else {
-                continue;
-            };
-            let seasons: Option<Vec<i64>> = r.seasons.as_deref().and_then(|s| serde_json::from_str(s).ok());
-            let eps: Vec<_> = library::episodes(&state.db, sid)
-                .await?
-                .into_iter()
-                .filter(|e| e.season > 0 && e.aired() && seasons.as_ref().is_none_or(|s| s.contains(&e.season)))
-                .collect();
-            !eps.is_empty() && eps.iter().all(|e| e.file_path.is_some())
-        };
+        let seasons: Option<Vec<i64>> = r.seasons.as_deref().and_then(|s| serde_json::from_str(s).ok());
+        let available = in_library(state, media_type, tmdb_id, seasons.as_deref()).await?;
         if available {
             sqlx::query("UPDATE requests SET status = 'available', updated_at = ? WHERE id = ?").bind(db::now()).bind(r.id).execute(&state.db).await?;
         }

@@ -14,6 +14,7 @@ mod parser;
 mod plex;
 mod quality;
 mod requests;
+mod scan;
 mod rss;
 mod search;
 mod settings;

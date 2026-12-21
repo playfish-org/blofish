@@ -54,6 +54,8 @@ pub struct SearchItem {
     pub title: Option<String>,
     #[serde(default, alias = "first_air_date")]
     pub release_date: Option<String>,
+    #[serde(default, alias = "original_name")]
+    pub original_title: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
     #[serde(default)]
@@ -187,6 +189,28 @@ impl Tmdb {
         p.results.retain(|r| matches!(r.media_type.as_deref(), Some("movie") | Some("tv")));
         p.total_pages = p.total_pages.min(MAX_PAGE);
         Ok(p)
+    }
+
+    /// Movie search, for matching a folder name. `year` narrows it to that release year.
+    pub async fn search_movie(&self, q: &str, year: Option<i64>) -> anyhow::Result<Vec<SearchItem>> {
+        let y = year.map(|y| y.to_string()).unwrap_or_default();
+        let mut query = vec![("query", q), ("include_adult", "false")];
+        if year.is_some() {
+            query.push(("year", &y));
+        }
+        let p: Paged<SearchItem> = self.get("/search/movie", &query).await?;
+        Ok(p.results.into_iter().map(|mut r| { r.media_type = Some("movie".into()); r }).collect())
+    }
+
+    /// TV search, for matching a folder name. `year` is the first-air year.
+    pub async fn search_tv(&self, q: &str, year: Option<i64>) -> anyhow::Result<Vec<SearchItem>> {
+        let y = year.map(|y| y.to_string()).unwrap_or_default();
+        let mut query = vec![("query", q), ("include_adult", "false")];
+        if year.is_some() {
+            query.push(("first_air_date_year", &y));
+        }
+        let p: Paged<SearchItem> = self.get("/search/tv", &query).await?;
+        Ok(p.results.into_iter().map(|mut r| { r.media_type = Some("tv".into()); r }).collect())
     }
 
     pub async fn trending(&self, media: &str, page: u32) -> anyhow::Result<Paged<SearchItem>> {

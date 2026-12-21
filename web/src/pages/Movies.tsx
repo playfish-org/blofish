@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Movie, MovieStatus } from "../api/types";
+import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { MediaStatusBadge, QualityTag } from "../components/status";
 import { EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
@@ -49,10 +50,13 @@ export default function Movies() {
           })()
         }
         actions={
-          <Link className="btn btn-primary" to="/movies/add">
-            <span className="btn-icon">{Icons.plus}</span>
-            <span>Add movie</span>
-          </Link>
+          <>
+            <ScanFoldersButton />
+            <Link className="btn btn-primary" to="/movies/add">
+              <span className="btn-icon">{Icons.plus}</span>
+              <span>Add movie</span>
+            </Link>
+          </>
         }
       />
       <div className="toolbar">

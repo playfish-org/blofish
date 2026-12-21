@@ -144,6 +144,9 @@ export const api = {
     setMonitored: (id: number, monitored: boolean) => put<T.Episode>(`/episodes/${id}`, { monitored }),
     search: (id: number) => post<T.SeriesSearchResult>(`/episodes/${id}/search`),
   },
+  library: {
+    unmatched: () => get<T.Unmatched[]>("/library/unmatched"),
+  },
   wanted: {
     missing: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/missing", { page, page_size }),
     cutoff: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/cutoff", { page, page_size }),

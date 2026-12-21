@@ -109,6 +109,8 @@ const eventTone: Record<HistoryEvent, Tone> = {
   requested: "accent",
   approved: "good",
   declined: "warn",
+  found: "accent",
+  missing: "bad",
 };
 const EVENTS = Object.keys(eventTone) as HistoryEvent[];
 

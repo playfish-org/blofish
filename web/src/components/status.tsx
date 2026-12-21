@@ -1,4 +1,5 @@
 import type { DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "../api/types";
+import { Icons } from "./icons";
 import { Badge, type Tone } from "./ui";
 
 const movieTone: Record<MovieStatus, Tone> = { missing: "bad", downloading: "info", downloaded: "good" };
@@ -22,6 +23,29 @@ export function discoverState(item: DiscoverItem): { label: string; tone: Tone }
   if (item.library_id !== null) return { label: "In library", tone: "accent" };
   if (item.request?.status === "declined") return { label: "Declined", tone: "bad" };
   return null;
+}
+
+type CardState = "available" | "pending" | "requested" | "declined";
+
+/** What the round icon in a poster's corner shows (Seerr style); null shows nothing. */
+export function cardState(item: DiscoverItem): { kind: CardState; label: string } | null {
+  if (item.available) return { kind: "available", label: item.media_type === "movie" ? "Available: in your library" : "Available: episodes in your library" };
+  if (item.request?.status === "pending") return { kind: "pending", label: "Requested: waiting for approval" };
+  if (item.request?.status === "approved" || item.library_id !== null) return { kind: "requested", label: "Requested: being searched for or downloaded" };
+  if (item.request?.status === "declined") return { kind: "declined", label: "Request declined" };
+  return null;
+}
+
+/** A small round status icon for the corner of a poster. */
+export function CardStatusIcon({ item }: { item: DiscoverItem }) {
+  const s = cardState(item);
+  if (!s) return null;
+  const icon = s.kind === "available" ? Icons.check : s.kind === "declined" ? Icons.close : Icons.clock;
+  return (
+    <span className={`card-status card-status-${s.kind}`} title={s.label} aria-label={s.label} role="img">
+      {icon}
+    </span>
+  );
 }
 
 export function DiscoverBadge({ item }: { item: DiscoverItem }) {

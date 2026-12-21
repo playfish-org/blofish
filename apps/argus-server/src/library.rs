@@ -132,6 +132,23 @@ pub fn free_space(path: &str) -> Option<u64> {
     }
 }
 
+// ------------------------------------------------------------------ where entries came from
+
+/// Record that an entry came from somewhere other than a hand-added one ('request' or 'scan').
+pub async fn set_source(db: &SqlitePool, media_type: &str, id: i64, source: &str) -> AppResult<()> {
+    let table = if media_type == "movie" { "movies" } else { "series" };
+    sqlx::query(&format!("UPDATE {table} SET source = ? WHERE id = ?")).bind(source).bind(id).execute(db).await?;
+    Ok(())
+}
+
+/// Someone changed or searched for an entry the scan added: it's theirs now, so the scan
+/// keeps it even after its folder is gone.
+pub async fn adopt(db: &SqlitePool, media_type: &str, id: i64) -> AppResult<()> {
+    let table = if media_type == "movie" { "movies" } else { "series" };
+    sqlx::query(&format!("UPDATE {table} SET source = 'user' WHERE id = ? AND source = 'scan'")).bind(id).execute(db).await?;
+    Ok(())
+}
+
 // ------------------------------------------------------------------ naming
 
 pub fn sanitize(name: &str) -> String {
@@ -183,6 +200,8 @@ pub struct MovieRow {
     pub file_imported_at: Option<String>,
     pub last_search_at: Option<String>,
     pub added_at: String,
+    /// 'user', 'request' or 'scan': see migrations/0004_library_source.sql.
+    pub source: String,
 }
 
 impl MovieRow {
@@ -279,6 +298,8 @@ pub struct AddOptions {
     pub quality_profile_id: i64,
     pub root_folder_id: i64,
     pub monitored: bool,
+    /// Use this folder instead of "<root>/<Title> (<Year>)" (for folders already on disk).
+    pub path: Option<String>,
 }
 
 pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> {
@@ -292,7 +313,7 @@ pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> 
     }
     let d = state.tmdb().await.movie(o.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.release_date);
-    let path = join(&root.path, &folder_name(&d.title, year));
+    let path = o.path.clone().unwrap_or_else(|| join(&root.path, &folder_name(&d.title, year)));
     let id = sqlx::query(
         "INSERT INTO movies (tmdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, monitored,
          quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -336,6 +357,8 @@ pub struct SeriesRow {
     pub path: String,
     pub refreshed_at: Option<String>,
     pub added_at: String,
+    /// 'user', 'request' or 'scan': see migrations/0004_library_source.sql.
+    pub source: String,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -479,10 +502,14 @@ pub async fn episode_row(db: &SqlitePool, id: i64) -> AppResult<EpisodeRow> {
     Ok(sqlx::query_as("SELECT * FROM episodes WHERE id = ?").bind(id).fetch_one(db).await?)
 }
 
+/// The episodes a series' "6/12" counts: regular-season episodes that have aired (or already
+/// have a file). Upcoming episodes aren't missing yet, so they don't count.
+pub const COUNTED_EPISODES: &str = "season > 0 AND (file_path IS NOT NULL OR air_date <= date('now'))";
+
 pub async fn episode_counts(db: &SqlitePool, series_id: i64) -> AppResult<(i64, i64)> {
-    Ok(sqlx::query_as(
-        "SELECT COUNT(*), COUNT(file_path) FROM episodes WHERE series_id = ? AND season > 0",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT COUNT(*), COUNT(file_path) FROM episodes WHERE series_id = ? AND {COUNTED_EPISODES}"
+    ))
     .bind(series_id)
     .fetch_one(db)
     .await?)
@@ -532,7 +559,7 @@ pub async fn add_series(state: &AppState, o: &AddSeriesOptions) -> AppResult<Ser
     }
     let d = state.tmdb().await.tv(o.base.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.first_air_date);
-    let path = join(&root.path, &folder_name(&d.name, year));
+    let path = o.base.path.clone().unwrap_or_else(|| join(&root.path, &folder_name(&d.name, year)));
     let id = sqlx::query(
         "INSERT INTO series (tmdb_id, tvdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, status, monitored,
          quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

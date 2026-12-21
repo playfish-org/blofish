@@ -208,7 +208,7 @@ mod tests {
             id: 1, tmdb_id: 603, imdb_id: None, title: "The Matrix".into(), year: Some(1999), overview: String::new(),
             poster_url: None, backdrop_url: None, monitored: true, quality_profile_id: 1, root_folder_id: 1,
             path: "/m".into(), file_path: file.map(|_| "/m/x.mkv".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, added_at: String::new(),
+            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, added_at: String::new(), source: "user".into(),
         }
     }
 
@@ -224,7 +224,7 @@ mod tests {
         SeriesRow {
             id: 1, tmdb_id: 1, tvdb_id: None, imdb_id: None, title: "Severance".into(), year: Some(2022), overview: String::new(),
             poster_url: None, backdrop_url: None, status: "continuing".into(), monitored: true, quality_profile_id: 1,
-            root_folder_id: 1, path: "/tv".into(), refreshed_at: None, added_at: String::new(),
+            root_folder_id: 1, path: "/tv".into(), refreshed_at: None, added_at: String::new(), source: "user".into(),
         }
     }
 

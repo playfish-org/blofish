@@ -178,6 +178,8 @@ async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) 
     let id = sqlx::query("INSERT INTO root_folders (path, media_type) VALUES (?, ?)").bind(&path).bind(&b.media_type).execute(&s.db).await?.last_insert_rowid();
     let mut r = library::root_folder(&s.db, id).await?;
     r.free_space = library::free_space(&r.path);
+    // Pick up whatever is already in the folder.
+    s.tasks.trigger("library_scan");
     Ok(Json(r))
 }
 

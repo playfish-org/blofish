@@ -524,6 +524,7 @@ pub fn extend(raw: RawDetails, media_type: &str, region: &str) -> Extended {
             id: raw.id,
             title: Some(raw.title),
             release_date: raw.release_date,
+            original_title: None,
             overview: raw.overview,
             poster_path: raw.poster_path,
             backdrop_path: raw.backdrop_path,

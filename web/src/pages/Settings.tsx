@@ -6,7 +6,7 @@ import type { MediaType, Quality, QualityProfile, Role, Settings, TestResult, Te
 import { Icons } from "../components/icons";
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
-import { errorMessage, formatBytes, formatDate } from "../lib/format";
+import { errorMessage, formatBytes, formatDate, formatRelative } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import { TestResultNote } from "./Indexers";
@@ -296,7 +296,110 @@ function HunterTab() {
 
 // ---------- Media management ----------
 
+function UnmatchedList() {
+  const q = useQuery({ queryKey: ["library", "unmatched"], queryFn: api.library.unmatched });
+  const [open, setOpen] = useState(false);
+  const list = q.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <details className="unmatched" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>
+        {list.length} {list.length === 1 ? "item" : "items"} the last scan could not add
+      </summary>
+      <p className="muted small">
+        Rename a folder to “Title (Year)”, or add a TMDB id to it like “Alien (1979) {"{tmdb-348}"}”, and scan again. Names it could not
+        match are retried once a day.
+      </p>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((u) => (
+              <tr key={u.path}>
+                <td className="unmatched-name" title={u.path}>
+                  {u.name}
+                </td>
+                <td>
+                  <span className={`type-chip type-${u.media_type}`}>{u.media_type === "movie" ? "Movie" : "TV"}</span>
+                </td>
+                <td className="muted small">{u.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function LibraryScanPanel() {
+  const form = useSettingsForm();
+  const status = useQuery({ queryKey: ["system", "status"], queryFn: api.system.status, refetchInterval: 5000 });
+  const task = status.data?.tasks.find((t) => t.name === "library_scan");
+  const scan = useApiMutation(() => api.system.runTask("library_scan"), { invalidate: [["system"]], success: "Scan started" });
+  const qc = useQueryClient();
+  const running = !!task?.running;
+  const [wasRunning, setWasRunning] = useState(running);
+  if (wasRunning !== running) {
+    // Adjust state while rendering (React's pattern for reacting to a prop change).
+    setWasRunning(running);
+    if (!running) void qc.invalidateQueries({ queryKey: ["library", "unmatched"] });
+  }
+  return (
+    <SettingsShell form={form}>
+      {(s) => (
+        <section className="panel">
+          <h3>Library scan</h3>
+          <p className="muted small">
+            Argus checks the root folders for files added or deleted outside it, so it knows what you already have and never downloads it
+            twice. Network shares don't announce changes, so the scan runs on a timer.
+          </p>
+          <div className="form-grid">
+            <Field label="Scan every (minutes)" hint="0 turns the timed scan off">
+              <input type="number" min={0} value={s.library_scan_interval_minutes} onChange={(e) => form.set("library_scan_interval_minutes", num(e.target.value))} />
+            </Field>
+          </div>
+          <Toggle
+            checked={s.library_scan_add_new}
+            onChange={(v) => form.set("library_scan_add_new", v)}
+            label="Add folders Argus doesn't know, matched on TMDB by name, e.g. “Alien (1979)”"
+          />
+          <p className="muted small">
+            Movies found this way are added unmonitored, so Argus doesn't hunt for upgrades. Series found this way get new episodes only.
+          </p>
+          <UnmatchedList />
+          <div className="inline-actions">
+            <Button icon={Icons.refresh} loading={scan.isPending || task?.running} onClick={() => scan.mutate()}>
+              Scan now
+            </Button>
+            {task?.last_result && (
+              <span className="muted small">
+                Last scan{task.last_run ? ` ${formatRelative(task.last_run)}` : ""}: {task.last_result}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+    </SettingsShell>
+  );
+}
+
 function MediaTab() {
+  return (
+    <>
+      <RootFoldersPanel />
+      <LibraryScanPanel />
+    </>
+  );
+}
+
+function RootFoldersPanel() {
   const q = useQuery({ queryKey: ["rootfolders"], queryFn: api.rootFolders.list });
   const [path, setPath] = useState("");
   const [type, setType] = useState<MediaType>("movie");
