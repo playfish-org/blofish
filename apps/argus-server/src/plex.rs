@@ -12,8 +12,8 @@ struct Root {
 struct Container {
     #[serde(rename = "Directory", default)]
     directories: Vec<Section>,
-    #[serde(rename = "friendlyName", default)]
-    friendly_name: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
 }
 #[derive(Deserialize)]
 struct Section {
@@ -41,18 +41,33 @@ async fn get(http: &reqwest::Client, base: &str, token: &str, path: &str, query:
         .send()
         .await
         .context("Plex unreachable")?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("Plex returned {}", resp.status()));
+    match resp.status().as_u16() {
+        401 => return Err(anyhow!("Plex refused the token (401): check the X-Plex-Token")),
+        s if !(200..300).contains(&s) => return Err(anyhow!("Plex returned {}", resp.status())),
+        _ => {}
     }
     Ok(resp)
 }
 
+/// GET and decode Plex's JSON, with a clear error when something else answers (a reverse
+/// proxy's page, the Plex web app, a login page).
+async fn get_json<T: serde::de::DeserializeOwned>(http: &reqwest::Client, base: &str, token: &str, path: &str, query: &[(&str, &str)]) -> anyhow::Result<T> {
+    let resp = get(http, base, token, path, query).await?;
+    let ctype = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let body = resp.text().await.context("Plex response")?;
+    serde_json::from_str(&body).map_err(|_| {
+        let what = if ctype.contains("html") || body.trim_start().starts_with('<') { "a web page" } else { "something that isn't Plex data" };
+        anyhow!("{path} answered with {what} instead of Plex data: is the URL the Plex server itself (e.g. http://192.168.1.10:32400)?")
+    })
+}
+
+/// Settings → Test. Uses API paths only: many reverse proxies send "/" to the Plex web app.
 pub async fn test(http: &reqwest::Client, base: &str, token: &str) -> anyhow::Result<String> {
-    let root: Root = get(http, base, token, "/", &[]).await?.json().await.context("Plex response")?;
-    let sections: Root = get(http, base, token, "/library/sections", &[]).await?.json().await?;
+    let identity: Root = get_json(http, base, token, "/identity", &[]).await?;
+    let sections: Root = get_json(http, base, token, "/library/sections", &[]).await?;
+    let version = identity.container.version.map(|v| format!(" {}", v.split('-').next().unwrap_or(&v))).unwrap_or_default();
     Ok(format!(
-        "Connected to {} — libraries: {}",
-        root.container.friendly_name.unwrap_or_else(|| "Plex".into()),
+        "Connected to Plex{version} — libraries: {}",
         sections.container.directories.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ")
     ))
 }
@@ -64,7 +79,7 @@ pub async fn refresh(http: &reqwest::Client, base: &str, token: &str, media_type
         return Ok(());
     }
     let kind = if media_type == "tv" { "show" } else { "movie" };
-    let root: Root = get(http, base, token, "/library/sections", &[]).await?.json().await?;
+    let root: Root = get_json(http, base, token, "/library/sections", &[]).await?;
     let sections: Vec<&Section> = root.container.directories.iter().filter(|s| s.kind == kind).collect();
     let exact: Vec<&&Section> = sections.iter().filter(|s| s.locations.iter().any(|l| folder.starts_with(&l.path))).collect();
     if !exact.is_empty() {
