@@ -20,7 +20,7 @@ interface Settings {
   tmdb_api_key: string;              // TMDB v3 API key (or v4 read token); empty = use the built-in key
   readonly tmdb_built_in_key?: boolean; // read-only, returned by GET/PUT: this build has a TMDB key compiled in
   torrent_url: string;               // e.g. "http://argus-torrent:9091"
-  torrent_api_key: string;
+  torrent_api_key: string;           // "" = use the key argus-torrent created (read from its config folder)
   plex_url: string;                  // "" = disabled
   plex_token: string;
   flaresolverr_url: string;          // FlareSolverr for sites behind Cloudflare/DDoS-Guard bot checks; "" = off

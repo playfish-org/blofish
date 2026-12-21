@@ -202,8 +202,8 @@ function TorrentTab() {
             <Field label="URL" wide hint="e.g. http://argus-torrent:9091">
               <input value={s.torrent_url} onChange={(e) => form.set("torrent_url", e.target.value)} inputMode="url" />
             </Field>
-            <Field label="API key" wide>
-              <input value={s.torrent_api_key} onChange={(e) => form.set("torrent_api_key", e.target.value)} spellCheck={false} autoComplete="off" />
+            <Field label="API key" wide hint="Leave empty: Argus uses the key the torrent client created for itself. Fill in only if you set ARGUS_TORRENT_API_KEY.">
+              <input value={s.torrent_api_key} placeholder="Automatic" onChange={(e) => form.set("torrent_api_key", e.target.value)} spellCheck={false} autoComplete="off" />
             </Field>
           </div>
           <div className="inline-actions">

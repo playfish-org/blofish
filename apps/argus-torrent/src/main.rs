@@ -32,10 +32,13 @@ fn env(name: &str) -> Option<String> {
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
         let insecure = env("ARGUS_TORRENT_INSECURE").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-        let api_key = env("ARGUS_TORRENT_API_KEY");
-        if api_key.is_none() && !insecure {
-            bail!("ARGUS_TORRENT_API_KEY is required (set ARGUS_TORRENT_INSECURE=1 to run without auth)");
-        }
+        let state_dir: std::path::PathBuf = env("ARGUS_TORRENT_DATA").unwrap_or_else(|| "/config".into()).into();
+        // ARGUS_TORRENT_API_KEY wins; otherwise a key is created once and kept in <data>/api_key
+        let api_key = match env("ARGUS_TORRENT_API_KEY") {
+            Some(k) => Some(k),
+            None if insecure => None,
+            None => Some(load_or_create_key(&state_dir)?),
+        };
         let bind = env("ARGUS_TORRENT_BIND")
             .unwrap_or_else(|| "0.0.0.0:9091".into())
             .parse()
@@ -52,11 +55,34 @@ impl Config {
         Ok(Self {
             api_key,
             bind,
-            state_dir: env("ARGUS_TORRENT_DATA").unwrap_or_else(|| "/config".into()).into(),
+            state_dir,
             download_dir,
             listen_port,
         })
     }
+}
+
+/// The API key in `<state_dir>/api_key`, created (random, 64 hex chars) on first start.
+/// argus-server reads the same file, so nobody has to set a key.
+fn load_or_create_key(state_dir: &std::path::Path) -> anyhow::Result<String> {
+    let path = state_dir.join("api_key");
+    if let Ok(k) = std::fs::read_to_string(&path) {
+        let k = k.trim().to_string();
+        if !k.is_empty() {
+            return Ok(k);
+        }
+    }
+    std::fs::create_dir_all(state_dir).with_context(|| format!("creating state dir {}", state_dir.display()))?;
+    let bytes: [u8; 32] = rand::random();
+    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    std::fs::write(&path, format!("{key}\n")).with_context(|| format!("writing {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    info!(path = %path.display(), "created a new API key");
+    Ok(key)
 }
 
 #[tokio::main]
@@ -133,4 +159,17 @@ async fn shutdown_signal() {
         _ = term => {},
     }
     info!("shutdown signal received");
+}
+
+#[cfg(test)]
+mod key_tests {
+    #[test]
+    fn key_is_created_once_and_kept() {
+        let dir = std::env::temp_dir().join(format!("argus-torrent-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = super::load_or_create_key(&dir).unwrap();
+        assert_eq!(first.len(), 64);
+        assert_eq!(super::load_or_create_key(&dir).unwrap(), first, "the saved key is reused");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

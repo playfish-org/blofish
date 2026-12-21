@@ -47,11 +47,22 @@ impl AppState {
 
     pub async fn torrent(&self) -> TorrentClient {
         let s = self.settings.read().await;
-        TorrentClient::new(&s.torrent_url, &s.torrent_api_key)
+        TorrentClient::new(&s.torrent_url, &torrent_key(&s.torrent_api_key))
     }
 
     pub async fn tmdb(&self) -> Tmdb {
         let s = self.settings.read().await;
         Tmdb::new(self.http.clone(), crate::tmdb::effective_key(&s.tmdb_api_key))
     }
+}
+
+/// The key entered in Settings, or else the one argus-torrent created for itself (read from its
+/// config folder, mounted read-only into this container; re-read on each use, so a new key is
+/// picked up without a restart).
+pub fn torrent_key(configured: &str) -> String {
+    if !configured.trim().is_empty() {
+        return configured.trim().to_string();
+    }
+    let path = std::env::var("ARGUS_TORRENT_API_KEY_FILE").unwrap_or_else(|_| "/torrent-config/api_key".into());
+    std::fs::read_to_string(path).map(|k| k.trim().to_string()).unwrap_or_default()
 }
