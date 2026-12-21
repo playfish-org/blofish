@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Files that travel with a video when they share its name ("Movie.en.srt", "Movie.nfo").
-const SIDECAR_EXT: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "nfo"];
+pub(crate) const SIDECAR_EXT: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "nfo"];
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Change {

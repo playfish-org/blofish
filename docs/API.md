@@ -302,6 +302,7 @@ interface Duplicate {
 ```
 GET /api/library/duplicates → `Duplicate[]`
 POST /api/library/duplicates/delete `{ paths: string[] }` → `{ deleted, freed, failed: { path, error }[] }` — deletes from disk, permanently. Only paths on the current list, directly inside a root folder, holding nothing the library uses; logged as a "deleted" history event on the kept title.
+POST /api/library/duplicates/keep `{ path }` → `{ title, file, quality }` (movies only) — use this copy instead of the library's: its largest video (with subtitles sharing its name) moves into the movie's folder under the movie file format, then the old file and its subtitles are deleted, the library entry is updated, the rest of the copy is deleted and Plex rescans. Same checks as delete; refused while a download is being imported into the movie. 400 with the reason on failure.
 
 GET /api/library/unmatched → `{ path, name, media_type, reason, duplicate_of?: number }[]` (admin): what the last library scan found in the root folders but could not add (no TMDB match, or another copy of something already in the library)
 GET /api/qualities → `Quality[]` (sorted by rank ascending = worst first)

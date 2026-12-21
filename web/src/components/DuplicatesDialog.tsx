@@ -17,7 +17,8 @@ export function useDuplicates(mediaType: MediaType) {
 /**
  * Lists folders and files that are another copy of something in the library, next to the copy
  * the library keeps, and deletes the chosen ones from disk. Copies of a better quality than the
- * kept one start unticked.
+ * kept one start unticked. For a movie, "Keep this copy" swaps: the library takes this copy and
+ * the one it had is deleted.
  */
 export default function DuplicatesDialog({ mediaType, onClose }: { mediaType: MediaType; onClose: () => void }) {
   const qc = useQueryClient();
@@ -30,6 +31,15 @@ export default function DuplicatesDialog({ mediaType, onClose }: { mediaType: Me
   const chosen = list.filter(isPicked);
   const bytes = chosen.reduce((n, d) => n + d.size, 0);
   const [confirming, setConfirming] = useState(false);
+  // The copy whose "Keep this copy" was pressed, waiting for the second click.
+  const [keeping, setKeeping] = useState<string | null>(null);
+  const keep = useApiMutation((path: string) => api.library.keepDuplicate(path), {
+    success: (r) => `${r.title} now uses the ${r.quality} copy`,
+    onSuccess: () => {
+      setKeeping(null);
+      for (const key of [["library"], ["movies"], ["history"]]) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
 
   const del = useApiMutation(() => api.library.deleteDuplicates(chosen.map((d) => d.path)), {
     onSuccess: (r) => {
@@ -111,6 +121,27 @@ export default function DuplicatesDialog({ mediaType, onClose }: { mediaType: Me
                     <span className="muted">{[d.kept.quality, d.kept.size != null ? formatBytes(d.kept.size) : null].filter(Boolean).join(" · ")}</span>
                   </div>
                   {d.better && <div className="rename-problem">This copy is a better quality than the one the library keeps.</div>}
+                  {d.media_type === "movie" && (
+                    <div className="inline-actions">
+                      {keeping === d.path ? (
+                        <>
+                          <span className="small">
+                            Move this copy into {d.kept.path.slice(d.kept.path.lastIndexOf("/") + 1)} and delete the one the library has now?
+                          </span>
+                          <Button variant="danger" loading={keep.isPending} onClick={() => keep.mutate(d.path)}>
+                            Keep this copy
+                          </Button>
+                          <Button variant="ghost" onClick={() => setKeeping(null)}>
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button variant={d.better ? "primary" : "subtle"} onClick={() => setKeeping(d.path)}>
+                          Keep this copy instead
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </li>
             ))}

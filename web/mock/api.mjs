@@ -780,6 +780,12 @@ async function route(req, res, url) {
     }
     case "library": {
       if (parts[1] === "duplicates") {
+        if (parts[2] === "keep") {
+          const d = mockDuplicates.find((x) => x.path === body.path);
+          if (!d) return fail(res, 400, "not a known duplicate (run a library scan first)");
+          mockDuplicates = mockDuplicates.filter((x) => x !== d);
+          return send(res, 200, { title: d.kept.title, file: `${d.kept.path}/${d.kept.title} ${d.quality}.mkv`, quality: d.quality });
+        }
         if (parts[2] === "delete") {
           const gone = mockDuplicates.filter((d) => body.paths.includes(d.path));
           mockDuplicates = mockDuplicates.filter((d) => !body.paths.includes(d.path));

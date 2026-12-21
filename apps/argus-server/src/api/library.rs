@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/library/rename", get(rename_preview).post(rename_many))
         .route("/library/duplicates", get(duplicates_list))
         .route("/library/duplicates/delete", post(duplicates_delete))
+        .route("/library/duplicates/keep", post(duplicates_keep))
         .route("/wanted/missing", get(wanted_missing))
         .route("/wanted/cutoff", get(wanted_cutoff))
 }
@@ -497,4 +498,14 @@ struct DeleteDuplicates {
 
 async fn duplicates_delete(State(s): State<AppState>, _a: Admin, Json(b): Json<DeleteDuplicates>) -> AppResult<Json<crate::duplicates::Outcome>> {
     Ok(Json(crate::duplicates::delete(&s, &b.paths).await?))
+}
+
+#[derive(Deserialize)]
+struct KeepDuplicate {
+    path: String,
+}
+
+/// Use this copy of a movie instead of the library's (see duplicates::keep).
+async fn duplicates_keep(State(s): State<AppState>, _a: Admin, Json(b): Json<KeepDuplicate>) -> AppResult<Json<crate::duplicates::KeepOutcome>> {
+    crate::duplicates::keep(&s, &b.path).await.map(Json).map_err(|e| bad(format!("{e:#}")))
 }

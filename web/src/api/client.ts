@@ -154,6 +154,7 @@ export const api = {
     renamePreview: (media_type: T.MediaType) => get<T.RenamePlan[]>("/library/rename", { media_type }),
     duplicates: () => get<T.Duplicate[]>("/library/duplicates"),
     deleteDuplicates: (paths: string[]) => post<T.DuplicatesOutcome>("/library/duplicates/delete", { paths }),
+    keepDuplicate: (path: string) => post<T.KeepOutcome>("/library/duplicates/keep", { path }),
     rename: (media_type: T.MediaType, ids: number[]) => post<T.RenameOutcome>("/library/rename", { media_type, ids }),
   },
   wanted: {

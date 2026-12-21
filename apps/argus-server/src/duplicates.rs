@@ -5,15 +5,20 @@
 //!
 //! Only paths on the current list can be deleted, never anything the library uses, and only
 //! inside a root folder.
+//!
+//! For a movie, the extra copy can also be kept instead (`keep`): its video moves into the
+//! movie's folder under the naming format, the old file is deleted, and the rest of the copy goes.
 
 use crate::history;
 use crate::import::is_video;
-use crate::library::RootFolder;
+use crate::library::{self, RootFolder};
+use crate::naming;
 use crate::parser;
 use crate::quality;
 use crate::scan;
 use crate::state::AppState;
-use anyhow::{bail, Context};
+use crate::rename::SIDECAR_EXT;
+use anyhow::{anyhow, bail, Context};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -152,6 +157,19 @@ pub async fn delete(state: &AppState, paths: &[String]) -> anyhow::Result<Outcom
 }
 
 async fn delete_one(state: &AppState, roots: &[RootFolder], d: &Duplicate) -> anyhow::Result<()> {
+    check(state, roots, d).await?;
+    let path = Path::new(&d.path);
+    let meta = tokio::fs::symlink_metadata(path).await.with_context(|| format!("{} is gone", d.path))?;
+    if meta.is_dir() {
+        tokio::fs::remove_dir_all(path).await
+    } else {
+        tokio::fs::remove_file(path).await
+    }
+    .with_context(|| format!("delete {}", d.path))
+}
+
+/// May `d` be deleted: directly in a root folder, and nothing the library uses inside it.
+async fn check(state: &AppState, roots: &[RootFolder], d: &Duplicate) -> anyhow::Result<()> {
     let path = Path::new(&d.path);
     // Directly inside a root folder: never a root itself, never somewhere else.
     let parent = path.parent().map(|p| p.to_string_lossy().trim_end_matches('/').to_string()).unwrap_or_default();
@@ -172,13 +190,143 @@ async fn delete_one(state: &AppState, roots: &[RootFolder], d: &Duplicate) -> an
     if used > 0 {
         bail!("the library uses files in it");
     }
-    let meta = tokio::fs::symlink_metadata(path).await.with_context(|| format!("{} is gone", d.path))?;
-    if meta.is_dir() {
-        tokio::fs::remove_dir_all(path).await
-    } else {
-        tokio::fs::remove_file(path).await
+    Ok(())
+}
+
+// ------------------------------------------------------------------ keeping the other copy
+
+#[derive(Debug, Serialize)]
+pub struct KeepOutcome {
+    pub title: String,
+    /// Where the kept video now is.
+    pub file: String,
+    pub quality: String,
+}
+
+/// Make the library use this copy of a movie instead of the one it has. Order matters: the new
+/// video is in the movie's folder before the old file is deleted, so a failure part-way never
+/// leaves the movie without a file.
+pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
+    let d = list(state).await?.into_iter().find(|d| d.path == path).ok_or_else(|| anyhow!("not a known duplicate (run a library scan first)"))?;
+    if d.media_type != "movie" {
+        bail!("only for movies: for a series, delete the copy you don't want");
     }
-    .with_context(|| format!("delete {}", d.path))
+    let roots: Vec<RootFolder> = sqlx::query_as("SELECT id, path, media_type FROM root_folders").fetch_all(&state.db).await?;
+    let _lock = scan::LIBRARY_LOCK.lock().await;
+    check(state, &roots, &d).await?;
+    let m = library::movie_row(&state.db, d.kept.id).await?;
+    let importing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM downloads WHERE movie_id = ? AND status = 'importing'").bind(m.id).fetch_one(&state.db).await?;
+    if importing > 0 {
+        bail!("a download is being imported into {} right now; try again in a minute", m.display());
+    }
+
+    let (_, videos) = tokio::task::spawn_blocking({
+        let p = PathBuf::from(&d.path);
+        move || measure(&p)
+    })
+    .await?;
+    let (video, size) = videos.into_iter().max_by_key(|v| v.1).ok_or_else(|| anyhow!("no video file in {}", d.path))?;
+    let q = parser::parse(&file_name(&video)).quality;
+    let set = state.settings().await;
+    let ext = video.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let name = if set.rename_movies {
+        let nm = naming::Movie { title: &m.title, year: m.year, imdb_id: m.imdb_id.as_deref(), tmdb_id: m.tmdb_id };
+        format!("{}{ext}", naming::movie_file(&set, &nm, q.name))
+    } else {
+        file_name(&video)
+    };
+    let folder = PathBuf::from(&m.path);
+    tokio::fs::create_dir_all(&folder).await.with_context(|| format!("create {}", folder.display()))?;
+    let dest = folder.join(&name);
+    let old = m.file_path.as_deref().map(PathBuf::from);
+    if exists(&dest).await && old.as_deref() != Some(dest.as_path()) {
+        bail!("{} already exists", dest.display());
+    }
+
+    // 1. The new video in, beside the old one when they'd have the same name.
+    let staging = if old.as_deref() == Some(dest.as_path()) { folder.join(format!(".argus-keep-{name}")) } else { dest.clone() };
+    tokio::fs::rename(&video, &staging).await.with_context(|| format!("move {} → {}", video.display(), staging.display()))?;
+    // 2. The old file and its subtitles out.
+    if let Some(old) = &old {
+        for side in sidecars(old).await {
+            let _ = tokio::fs::remove_file(side).await;
+        }
+        if exists(old).await {
+            tokio::fs::remove_file(old).await.with_context(|| format!("delete {}", old.display()))?;
+        }
+    }
+    if staging != dest {
+        tokio::fs::rename(&staging, &dest).await.with_context(|| format!("rename {} → {}", staging.display(), dest.display()))?;
+    }
+    // 3. The new video's subtitles follow it.
+    let (old_stem, new_stem) = (stem(&video), stem(&dest));
+    for side in sidecars(&video).await {
+        let rest = file_name(&side)[old_stem.len()..].to_string();
+        let to = folder.join(format!("{new_stem}{rest}"));
+        if !exists(&to).await {
+            let _ = tokio::fs::rename(&side, &to).await;
+        }
+    }
+    let dest_s = dest.to_string_lossy().into_owned();
+    sqlx::query("UPDATE movies SET file_path = ?, file_size = ?, file_quality = ?, file_imported_at = ? WHERE id = ?")
+        .bind(&dest_s)
+        .bind(size as i64)
+        .bind(q.id)
+        .bind(crate::db::now())
+        .bind(m.id)
+        .execute(&state.db)
+        .await?;
+    // 4. What's left of the copy (its folder, release junk).
+    if d.is_dir
+        && let Err(e) = tokio::fs::remove_dir_all(&d.path).await
+    {
+        tracing::warn!("could not remove {}: {e}", d.path);
+    }
+    scan::forget_unmatched(&d.path);
+    history::add(
+        &state.db,
+        history::Entry {
+            event: "imported",
+            media_type: Some("movie"),
+            movie_id: Some(m.id),
+            series_id: None,
+            episode_id: None,
+            title: m.display(),
+            message: format!(
+                "Kept the other copy: {} → {dest_s} ({}); deleted {}",
+                video.display(),
+                q.name,
+                m.file_path.as_deref().unwrap_or("nothing (no file)")
+            ),
+        },
+    )
+    .await;
+    crate::requests::refresh_availability(state, "movie", m.tmdb_id).await;
+    crate::import::after_import(state, "movie", &m.path).await;
+    Ok(KeepOutcome { title: m.display(), file: dest_s, quality: q.name.to_string() })
+}
+
+/// Subtitles and .nfo next to a video that share its name.
+async fn sidecars(video: &Path) -> Vec<PathBuf> {
+    let (Some(dir), stem) = (video.parent(), stem(video)) else { return vec![] };
+    let mut out = Vec::new();
+    let Ok(mut rd) = tokio::fs::read_dir(dir).await else { return out };
+    while let Ok(Some(e)) = rd.next_entry().await {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ext = Path::new(&name).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if name.strip_prefix(&stem).is_some_and(|rest| rest.starts_with('.')) && SIDECAR_EXT.contains(&ext.as_str()) {
+            out.push(e.path());
+        }
+    }
+    out
+}
+
+fn stem(p: &Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+async fn exists(p: &Path) -> bool {
+    tokio::fs::try_exists(p).await.unwrap_or(false)
 }
 
 /// Total bytes, and the video files with their sizes.
