@@ -1,0 +1,54 @@
+# Argus architecture
+
+Argus replaces a stack of separate containers (Seerr, Prowlarr, Radarr, Sonarr,
+Lidarr, Readarr, Newtarr, qBittorrent) with two programs:
+
+| Program | Role | Replaces |
+|---|---|---|
+| `argus-torrent` (`apps/argus-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
+| `argus-server` (`apps/argus-server`) | Web app + API: requests, indexers, movie/TV libraries, search, import, hunter, Plex | Seerr, Prowlarr, Radarr, Sonarr, Newtarr (Lidarr/Readarr later) |
+
+The React UI (`web/`) is built with Vite and embedded into the `argus-server` binary.
+
+```
+ browser ──► argus-server :7979 ──► TMDB (metadata)
+                 │   │   └────────────► Torznab indexers (Jackett-style endpoints)
+                 │   └────────────────► Plex (library refresh)
+                 └─ REST + API key ──► argus-torrent :9091 ──► BitTorrent swarm
+                       shared /data volume (hardlinks need one filesystem)
+```
+
+## Contracts
+- `crates/torrent-api`: the daemon API types and the Rust client used by the server.
+- `docs/API.md`: the server HTTP API the UI uses.
+
+## Server modules (`apps/argus-server/src`)
+| Module | Does |
+|---|---|
+| `db` | SQLite (sqlx), migrations in `migrations/` |
+| `auth` | Local users, argon2 hashes, session cookie, admin/user roles |
+| `tmdb` | Movie/TV search, details, seasons/episodes |
+| `quality`, `parser` | Quality ladder; release-title parsing (quality, season/episode, year) |
+| `indexers` | Torznab client, per-indexer back-off on failure |
+| `cardigann` | Built-in indexers: runs Prowlarr's Cardigann YAML site definitions (templates, filters, HTML/JSON/XML extraction, category mapping); catalog downloaded daily from Prowlarr's definition server into `/config/definitions` (own definitions go in `/config/definitions/custom`) |
+| `decision` | Accept/reject releases against a quality profile and the blocklist, and rank them |
+| `search` | Searches for movies, episodes and season packs, then grabs the best release |
+| `downloads` | Polls the daemon, detects completion and failure, triggers import |
+| `import` | Hardlinks, copies or moves video files into the library with a fixed naming scheme |
+| `rss` | Periodic RSS sync matched against wanted items |
+| `hunter` | Newtarr-style: periodic, rate-limited searches for missing items and cutoff upgrades |
+| `requests` | Seerr-style requests with approval |
+| `plex` | Library section refresh after import |
+| `scheduler` | Background tasks with status |
+
+## Paths / volumes (Unraid)
+Mount the same host share at `/data` in both containers, e.g.
+`/mnt/user/data:/data`, with `/data/torrents` (daemon download dir) and
+`/data/media/movies`, `/data/media/tv` (root folders). That keeps hardlinks working
+and avoids remote path mapping.
+
+## Roadmap
+1. **M1 (now):** torrent daemon, Torznab indexers, movies and TV, requests, hunter, Plex refresh.
+2. M2: music (MusicBrainz) and books (OpenLibrary/Hardcover), built-in indexers for sites that need a login, FlareSolverr (Cloudflare), Plex sign-in for users, notifications.
+
+Built-in indexers for public sites shipped early (M1.5).

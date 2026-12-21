@@ -1,0 +1,172 @@
+import type * as T from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function qs(query?: Query): string {
+  if (!query) return "";
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+/** Called when any request returns 401, so the app can drop back to the login screen. */
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  onUnauthorized = fn;
+}
+
+async function request<R>(method: string, path: string, body?: unknown, query?: Query): Promise<R> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}${qs(query)}`, {
+      method,
+      credentials: "include",
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach the Argus server");
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: unknown };
+      if (typeof parsed.error === "string" && parsed.error) message = parsed.error;
+    } catch {
+      if (text && text.length < 300) message = text;
+    }
+    if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized?.();
+    throw new ApiError(res.status, message);
+  }
+  // 202/204 and other empty bodies
+  if (!text) return undefined as R;
+  return JSON.parse(text) as R;
+}
+
+const get = <R>(path: string, query?: Query) => request<R>("GET", path, undefined, query);
+const post = <R>(path: string, body?: unknown, query?: Query) => request<R>("POST", path, body ?? {}, query);
+const put = <R>(path: string, body: unknown) => request<R>("PUT", path, body);
+const del = (path: string, query?: Query) => request<void>("DELETE", path, undefined, query);
+
+export const api = {
+  auth: {
+    status: () => get<T.AuthStatus>("/auth/status"),
+    setup: (c: T.Credentials) => post<T.User>("/auth/setup", c),
+    login: (c: T.Credentials) => post<T.User>("/auth/login", c),
+    logout: () => post<void>("/auth/logout"),
+  },
+  users: {
+    list: () => get<T.User[]>("/users"),
+    create: (u: T.NewUser) => post<T.User>("/users", u),
+    update: (id: number, u: T.UserUpdate) => put<T.User>(`/users/${id}`, u),
+    remove: (id: number) => del(`/users/${id}`),
+  },
+  settings: {
+    get: () => get<T.Settings>("/settings"),
+    save: (s: T.Settings) => put<T.Settings>("/settings", s),
+    test: (target: T.TestTarget) => post<T.TestResult>(`/settings/test/${target}`),
+  },
+  rootFolders: {
+    list: () => get<T.RootFolder[]>("/rootfolders"),
+    create: (f: T.NewRootFolder) => post<T.RootFolder>("/rootfolders", f),
+    remove: (id: number) => del(`/rootfolders/${id}`),
+  },
+  qualities: () => get<T.Quality[]>("/qualities"),
+  profiles: {
+    list: () => get<T.QualityProfile[]>("/profiles"),
+    create: (p: T.ProfileInput) => post<T.QualityProfile>("/profiles", p),
+    update: (p: T.QualityProfile) => put<T.QualityProfile>(`/profiles/${p.id}`, p),
+    remove: (id: number) => del(`/profiles/${id}`),
+  },
+  indexers: {
+    list: () => get<T.Indexer[]>("/indexers"),
+    catalog: () => get<T.CatalogEntry[]>("/indexers/catalog"),
+    create: (i: T.IndexerInput) => post<T.Indexer>("/indexers", i),
+    update: (id: number, i: T.IndexerInput) => put<T.Indexer>(`/indexers/${id}`, { ...i, id }),
+    remove: (id: number) => del(`/indexers/${id}`),
+    test: (i: T.IndexerInput) =>
+      post<T.TestResult>("/indexers/test", { id: 0, last_error: null, disabled_until: null, added_at: null, last_ok_at: null, ...i } satisfies T.Indexer),
+    /** Test a saved indexer; the server records the outcome on it. */
+    testSaved: (id: number) => post<T.TestResult>(`/indexers/${id}/test`, {}),
+  },
+  search: (q: string, media_type?: T.MediaType) => get<T.Release[]>("/search", { q, media_type }),
+  grab: (g: T.GrabRequest) => post<T.QueueItem>("/releases/grab", g),
+  discover: {
+    trending: (media_type: T.DiscoverTrendingType = "all", page = 1) =>
+      get<T.DiscoverPage>("/discover/trending", { media_type, page: String(page) }),
+    search: (q: string, page = 1) => get<T.DiscoverPage>("/discover/search", { q, page: String(page) }),
+    detail: (media_type: T.MediaType, tmdbId: number) => get<T.DiscoverDetail>(`/discover/${media_type}/${tmdbId}`),
+  },
+  requests: {
+    list: (status?: T.RequestStatus) => get<T.MediaRequest[]>("/requests", { status }),
+    create: (r: T.NewRequest) => post<T.MediaRequest>("/requests", r),
+    approve: (id: number, a: T.ApproveRequest) => post<T.MediaRequest>(`/requests/${id}/approve`, a),
+    decline: (id: number) => post<T.MediaRequest>(`/requests/${id}/decline`),
+    remove: (id: number) => del(`/requests/${id}`),
+  },
+  movies: {
+    list: () => get<T.Movie[]>("/movies"),
+    get: (id: number) => get<T.Movie>(`/movies/${id}`),
+    add: (m: T.NewMovie) => post<T.Movie>("/movies", m),
+    update: (id: number, u: T.MediaUpdate) => put<T.Movie>(`/movies/${id}`, u),
+    remove: (id: number, delete_files: boolean) => del(`/movies/${id}`, { delete_files }),
+    search: (id: number) => post<T.MovieSearchResult>(`/movies/${id}/search`),
+    releases: (id: number) => get<T.Release[]>(`/movies/${id}/releases`),
+  },
+  series: {
+    list: () => get<T.Series[]>("/series"),
+    get: (id: number) => get<T.SeriesDetail>(`/series/${id}`),
+    add: (s: T.NewSeries) => post<T.Series>("/series", s),
+    update: (id: number, u: T.MediaUpdate) => put<T.Series>(`/series/${id}`, u),
+    remove: (id: number, delete_files: boolean) => del(`/series/${id}`, { delete_files }),
+    refresh: (id: number) => post<T.SeriesDetail>(`/series/${id}/refresh`),
+    setSeasonMonitored: (id: number, season: number, monitored: boolean) =>
+      put<T.SeriesDetail>(`/series/${id}/seasons/${season}`, { monitored }),
+    search: (id: number) => post<T.SeriesSearchResult>(`/series/${id}/search`),
+    searchSeason: (id: number, season: number) => post<T.SeriesSearchResult>(`/series/${id}/seasons/${season}/search`),
+    releases: (id: number, season: number, episode?: number) =>
+      get<T.Release[]>(`/series/${id}/releases`, { season, episode }),
+  },
+  episodes: {
+    setMonitored: (id: number, monitored: boolean) => put<T.Episode>(`/episodes/${id}`, { monitored }),
+    search: (id: number) => post<T.SeriesSearchResult>(`/episodes/${id}/search`),
+  },
+  wanted: {
+    missing: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/missing", { page, page_size }),
+    cutoff: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/cutoff", { page, page_size }),
+  },
+  queue: {
+    list: () => get<T.QueueItem[]>("/queue"),
+    remove: (id: number, blocklist: boolean, delete_files: boolean) => del(`/queue/${id}`, { blocklist, delete_files }),
+  },
+  history: (page: number, page_size: number, event?: T.HistoryEvent) =>
+    get<T.Page<T.HistoryItem>>("/history", { page, page_size, event }),
+  blocklist: {
+    list: () => get<T.BlocklistItem[]>("/blocklist"),
+    remove: (id: number) => del(`/blocklist/${id}`),
+  },
+  torrents: {
+    list: () => get<T.TorrentInfo[]>("/torrents"),
+    add: (t: T.AddTorrent) => post<T.TorrentInfo>("/torrents", t),
+    pause: (hash: string) => post<void>(`/torrents/${hash}/pause`),
+    resume: (hash: string) => post<void>(`/torrents/${hash}/resume`),
+    remove: (hash: string, delete_files: boolean) => del(`/torrents/${hash}`, { delete_files }),
+  },
+  system: {
+    status: () => get<T.SystemStatus>("/system/status"),
+    runTask: (name: string) => post<void>(`/system/tasks/${name}/run`),
+  },
+};

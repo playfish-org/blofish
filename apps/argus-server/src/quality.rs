@@ -1,0 +1,109 @@
+//! The quality ladder. Rank decides "better": a higher rank is preferred.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Quality {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub resolution: u32,
+    pub source: &'static str,
+    pub rank: u32,
+}
+
+macro_rules! q {
+    ($id:literal, $name:literal, $res:literal, $src:literal, $rank:literal) => {
+        Quality { id: $id, name: $name, resolution: $res, source: $src, rank: $rank }
+    };
+}
+
+pub const ALL: &[Quality] = &[
+    q!("unknown", "Unknown", 0, "unknown", 0),
+    q!("sdtv", "SDTV", 480, "tv", 1),
+    q!("dvd", "DVD", 480, "dvd", 2),
+    q!("webrip-480p", "WEBRip-480p", 480, "webrip", 3),
+    q!("webdl-480p", "WEBDL-480p", 480, "webdl", 4),
+    q!("hdtv-720p", "HDTV-720p", 720, "tv", 5),
+    q!("webrip-720p", "WEBRip-720p", 720, "webrip", 6),
+    q!("webdl-720p", "WEBDL-720p", 720, "webdl", 7),
+    q!("bluray-720p", "Bluray-720p", 720, "bluray", 8),
+    q!("hdtv-1080p", "HDTV-1080p", 1080, "tv", 9),
+    q!("webrip-1080p", "WEBRip-1080p", 1080, "webrip", 10),
+    q!("webdl-1080p", "WEBDL-1080p", 1080, "webdl", 11),
+    q!("bluray-1080p", "Bluray-1080p", 1080, "bluray", 12),
+    q!("remux-1080p", "Remux-1080p", 1080, "remux", 13),
+    q!("hdtv-2160p", "HDTV-2160p", 2160, "tv", 14),
+    q!("webrip-2160p", "WEBRip-2160p", 2160, "webrip", 15),
+    q!("webdl-2160p", "WEBDL-2160p", 2160, "webdl", 16),
+    q!("bluray-2160p", "Bluray-2160p", 2160, "bluray", 17),
+    q!("remux-2160p", "Remux-2160p", 2160, "remux", 18),
+];
+
+pub const UNKNOWN: Quality = ALL[0];
+
+pub fn by_id(id: &str) -> Quality {
+    ALL.iter().copied().find(|q| q.id == id).unwrap_or(UNKNOWN)
+}
+
+pub fn is_valid_id(id: &str) -> bool {
+    ALL.iter().any(|q| q.id == id)
+}
+
+/// Pick the ladder entry for a parsed source + resolution.
+pub fn from_parts(source: &str, resolution: u32) -> Quality {
+    let res = match resolution {
+        0 => None,
+        r if r >= 2000 => Some(2160),
+        r if r >= 1000 => Some(1080),
+        r if r >= 700 => Some(720),
+        _ => Some(480),
+    };
+    let id = match (source, res) {
+        ("remux", Some(2160)) => "remux-2160p",
+        ("remux", _) => "remux-1080p",
+        ("bluray", Some(2160)) => "bluray-2160p",
+        ("bluray", Some(1080)) | ("bluray", None) => "bluray-1080p",
+        ("bluray", Some(720)) => "bluray-720p",
+        ("bluray", Some(_)) => "dvd",
+        ("webdl", Some(2160)) => "webdl-2160p",
+        ("webdl", Some(1080)) | ("webdl", None) => "webdl-1080p",
+        ("webdl", Some(720)) => "webdl-720p",
+        ("webdl", Some(_)) => "webdl-480p",
+        ("webrip", Some(2160)) => "webrip-2160p",
+        ("webrip", Some(1080)) | ("webrip", None) => "webrip-1080p",
+        ("webrip", Some(720)) => "webrip-720p",
+        ("webrip", Some(_)) => "webrip-480p",
+        ("tv", Some(2160)) => "hdtv-2160p",
+        ("tv", Some(1080)) => "hdtv-1080p",
+        ("tv", Some(720)) => "hdtv-720p",
+        ("tv", _) => "sdtv",
+        ("dvd", _) => "dvd",
+        (_, Some(2160)) => "webdl-2160p",
+        (_, Some(1080)) => "webdl-1080p",
+        (_, Some(720)) => "webdl-720p",
+        (_, Some(_)) => "sdtv",
+        _ => "unknown",
+    };
+    by_id(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_are_unique_and_ordered() {
+        for w in ALL.windows(2) {
+            assert!(w[0].rank < w[1].rank);
+        }
+    }
+
+    #[test]
+    fn mapping() {
+        assert_eq!(from_parts("bluray", 1080).id, "bluray-1080p");
+        assert_eq!(from_parts("webdl", 2160).id, "webdl-2160p");
+        assert_eq!(from_parts("tv", 480).id, "sdtv");
+        assert_eq!(from_parts("", 0).id, "unknown");
+        assert_eq!(from_parts("", 720).id, "webdl-720p");
+    }
+}

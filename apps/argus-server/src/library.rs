@@ -1,0 +1,641 @@
+//! Library data: quality profiles, root folders, movies, series and episodes.
+
+use crate::db;
+use crate::error::{bad, AppError, AppResult};
+use crate::quality;
+use crate::state::AppState;
+use crate::tmdb;
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+use std::path::{Path, PathBuf};
+
+// ------------------------------------------------------------------ profiles
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QualityProfile {
+    #[serde(default)]
+    pub id: i64,
+    pub name: String,
+    pub qualities: Vec<String>,
+    pub cutoff: String,
+    #[serde(default = "yes")]
+    pub upgrade_allowed: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+impl QualityProfile {
+    pub fn allows(&self, q: &str) -> bool {
+        self.qualities.iter().any(|x| x == q)
+    }
+    pub fn cutoff_rank(&self) -> u32 {
+        quality::by_id(&self.cutoff).rank
+    }
+    /// Whether a file of quality `q` still wants an upgrade.
+    pub fn wants_upgrade(&self, q: &str) -> bool {
+        self.upgrade_allowed && quality::by_id(q).rank < self.cutoff_rank()
+    }
+    pub fn validate(&self) -> AppResult<()> {
+        if self.name.trim().is_empty() {
+            return Err(bad("name is required"));
+        }
+        if self.qualities.is_empty() {
+            return Err(bad("select at least one quality"));
+        }
+        if let Some(q) = self.qualities.iter().find(|q| !quality::is_valid_id(q)) {
+            return Err(bad(format!("unknown quality {q}")));
+        }
+        if !self.allows(&self.cutoff) {
+            return Err(bad("cutoff must be one of the allowed qualities"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ProfileRow {
+    id: i64,
+    name: String,
+    qualities: String,
+    cutoff: String,
+    upgrade_allowed: bool,
+}
+
+impl From<ProfileRow> for QualityProfile {
+    fn from(r: ProfileRow) -> Self {
+        QualityProfile {
+            id: r.id,
+            name: r.name,
+            qualities: serde_json::from_str(&r.qualities).unwrap_or_default(),
+            cutoff: r.cutoff,
+            upgrade_allowed: r.upgrade_allowed,
+        }
+    }
+}
+
+pub async fn profiles(db: &SqlitePool) -> AppResult<Vec<QualityProfile>> {
+    let rows: Vec<ProfileRow> = sqlx::query_as("SELECT * FROM quality_profiles ORDER BY id").fetch_all(db).await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+pub async fn profile(db: &SqlitePool, id: i64) -> AppResult<QualityProfile> {
+    let row: ProfileRow = sqlx::query_as("SELECT * FROM quality_profiles WHERE id = ?").bind(id).fetch_one(db).await?;
+    Ok(row.into())
+}
+
+/// Seed default profiles on first start.
+pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM quality_profiles").fetch_one(db).await?;
+    if n > 0 {
+        return Ok(());
+    }
+    let defaults: [(&str, &[&str], &str); 3] = [
+        ("HD-1080p", &["webdl-1080p", "webrip-1080p", "bluray-1080p", "hdtv-1080p"], "bluray-1080p"),
+        ("HD - 720p/1080p", &["hdtv-720p", "webrip-720p", "webdl-720p", "bluray-720p", "hdtv-1080p", "webrip-1080p", "webdl-1080p", "bluray-1080p"], "webdl-1080p"),
+        ("Ultra-HD", &["webdl-2160p", "webrip-2160p", "bluray-2160p", "remux-2160p"], "remux-2160p"),
+    ];
+    for (name, qs, cutoff) in defaults {
+        sqlx::query("INSERT INTO quality_profiles (name, qualities, cutoff, upgrade_allowed) VALUES (?, ?, ?, 1)")
+            .bind(name)
+            .bind(serde_json::to_string(qs)?)
+            .bind(cutoff)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ root folders
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct RootFolder {
+    pub id: i64,
+    pub path: String,
+    pub media_type: String,
+    #[sqlx(skip)]
+    pub free_space: Option<u64>,
+}
+
+pub async fn root_folder(db: &SqlitePool, id: i64) -> AppResult<RootFolder> {
+    Ok(sqlx::query_as("SELECT id, path, media_type FROM root_folders WHERE id = ?").bind(id).fetch_one(db).await?)
+}
+
+pub fn free_space(path: &str) -> Option<u64> {
+    // Walk up to the nearest existing ancestor so a not-yet-created folder still reports its disk.
+    let mut p = Path::new(path);
+    loop {
+        if p.exists() {
+            return fs4::available_space(p).ok();
+        }
+        p = p.parent()?;
+    }
+}
+
+// ------------------------------------------------------------------ naming
+
+pub fn sanitize(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' => '-',
+            ':' => ' ',
+            '<' | '>' | '"' | '|' | '?' | '*' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    s.trim_matches(|c: char| c == '.' || c == ' ').to_string()
+}
+
+pub fn folder_name(title: &str, year: Option<i64>) -> String {
+    match year {
+        Some(y) => sanitize(&format!("{title} ({y})")),
+        None => sanitize(title),
+    }
+}
+
+pub fn join(root: &str, name: &str) -> String {
+    PathBuf::from(root).join(name).to_string_lossy().into_owned()
+}
+
+// ------------------------------------------------------------------ movies
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+#[allow(dead_code)] // full DB row
+pub struct MovieRow {
+    pub id: i64,
+    pub tmdb_id: i64,
+    pub imdb_id: Option<String>,
+    pub title: String,
+    pub year: Option<i64>,
+    pub overview: String,
+    pub poster_url: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub monitored: bool,
+    pub quality_profile_id: i64,
+    pub root_folder_id: i64,
+    pub path: String,
+    pub file_path: Option<String>,
+    pub file_size: Option<i64>,
+    pub file_quality: Option<String>,
+    pub file_imported_at: Option<String>,
+    pub last_search_at: Option<String>,
+    pub added_at: String,
+}
+
+impl MovieRow {
+    pub fn display(&self) -> String {
+        match self.year {
+            Some(y) => format!("{} ({y})", self.title),
+            None => self.title.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaFile {
+    pub path: String,
+    pub size: i64,
+    pub quality: quality::Quality,
+    pub imported_at: String,
+}
+
+fn media_file(path: &Option<String>, size: Option<i64>, q: &Option<String>, at: &Option<String>) -> Option<MediaFile> {
+    path.as_ref().map(|p| MediaFile {
+        path: p.clone(),
+        size: size.unwrap_or(0),
+        quality: quality::by_id(q.as_deref().unwrap_or("unknown")),
+        imported_at: at.clone().unwrap_or_default(),
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Movie {
+    pub id: i64,
+    pub tmdb_id: i64,
+    pub imdb_id: Option<String>,
+    pub title: String,
+    pub year: Option<i64>,
+    pub overview: String,
+    pub poster_url: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub monitored: bool,
+    pub quality_profile_id: i64,
+    pub root_folder_id: i64,
+    pub path: String,
+    pub status: &'static str,
+    pub file: Option<MediaFile>,
+    pub added_at: String,
+}
+
+pub async fn active_download_movie_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT movie_id FROM downloads WHERE movie_id IS NOT NULL AND status IN ('queued','downloading','importing')",
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+pub fn movie_api(r: MovieRow, downloading: &[i64]) -> Movie {
+    let status = if downloading.contains(&r.id) {
+        "downloading"
+    } else if r.file_path.is_some() {
+        "downloaded"
+    } else {
+        "missing"
+    };
+    Movie {
+        file: media_file(&r.file_path, r.file_size, &r.file_quality, &r.file_imported_at),
+        id: r.id,
+        tmdb_id: r.tmdb_id,
+        imdb_id: r.imdb_id,
+        title: r.title,
+        year: r.year,
+        overview: r.overview,
+        poster_url: r.poster_url,
+        backdrop_url: r.backdrop_url,
+        monitored: r.monitored,
+        quality_profile_id: r.quality_profile_id,
+        root_folder_id: r.root_folder_id,
+        path: r.path,
+        status,
+        added_at: r.added_at,
+    }
+}
+
+pub async fn movie_row(db: &SqlitePool, id: i64) -> AppResult<MovieRow> {
+    Ok(sqlx::query_as("SELECT * FROM movies WHERE id = ?").bind(id).fetch_one(db).await?)
+}
+
+pub async fn movie(db: &SqlitePool, id: i64) -> AppResult<Movie> {
+    let row = movie_row(db, id).await?;
+    Ok(movie_api(row, &active_download_movie_ids(db).await?))
+}
+
+pub struct AddOptions {
+    pub tmdb_id: i64,
+    pub quality_profile_id: i64,
+    pub root_folder_id: i64,
+    pub monitored: bool,
+}
+
+pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> {
+    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM movies WHERE tmdb_id = ?").bind(o.tmdb_id).fetch_optional(&state.db).await? {
+        return Err(AppError::Conflict(format!("movie is already in the library (id {id})")));
+    }
+    profile(&state.db, o.quality_profile_id).await.map_err(|_| bad("unknown quality profile"))?;
+    let root = root_folder(&state.db, o.root_folder_id).await.map_err(|_| bad("unknown root folder"))?;
+    if root.media_type != "movie" {
+        return Err(bad("that root folder is for TV"));
+    }
+    let d = state.tmdb().await.movie(o.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
+    let year = tmdb::year_of(&d.release_date);
+    let path = join(&root.path, &folder_name(&d.title, year));
+    let id = sqlx::query(
+        "INSERT INTO movies (tmdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, monitored,
+         quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(d.id)
+    .bind(&d.imdb_id)
+    .bind(&d.title)
+    .bind(year)
+    .bind(d.overview.clone().unwrap_or_default())
+    .bind(tmdb::poster(&d.poster_path))
+    .bind(tmdb::backdrop(&d.backdrop_path))
+    .bind(o.monitored)
+    .bind(o.quality_profile_id)
+    .bind(o.root_folder_id)
+    .bind(&path)
+    .bind(db::now())
+    .execute(&state.db)
+    .await?
+    .last_insert_rowid();
+    movie_row(&state.db, id).await
+}
+
+// ------------------------------------------------------------------ series
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+#[allow(dead_code)] // full DB row
+pub struct SeriesRow {
+    pub id: i64,
+    pub tmdb_id: i64,
+    pub tvdb_id: Option<i64>,
+    pub imdb_id: Option<String>,
+    pub title: String,
+    pub year: Option<i64>,
+    pub overview: String,
+    pub poster_url: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub status: String,
+    pub monitored: bool,
+    pub quality_profile_id: i64,
+    pub root_folder_id: i64,
+    pub path: String,
+    pub refreshed_at: Option<String>,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+#[allow(dead_code)] // full DB row
+pub struct EpisodeRow {
+    pub id: i64,
+    pub series_id: i64,
+    pub season: i64,
+    pub episode: i64,
+    pub title: String,
+    pub overview: String,
+    pub air_date: Option<String>,
+    pub monitored: bool,
+    pub file_path: Option<String>,
+    pub file_size: Option<i64>,
+    pub file_quality: Option<String>,
+    pub file_imported_at: Option<String>,
+    pub last_search_at: Option<String>,
+}
+
+impl EpisodeRow {
+    pub fn aired(&self) -> bool {
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        self.air_date.as_deref().is_some_and(|d| d <= today.as_str())
+    }
+    pub fn code(&self) -> String {
+        format!("S{:02}E{:02}", self.season, self.episode)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Series {
+    pub id: i64,
+    pub tmdb_id: i64,
+    pub title: String,
+    pub year: Option<i64>,
+    pub overview: String,
+    pub poster_url: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub status: String,
+    pub monitored: bool,
+    pub quality_profile_id: i64,
+    pub root_folder_id: i64,
+    pub path: String,
+    pub episode_count: i64,
+    pub episode_file_count: i64,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Episode {
+    pub id: i64,
+    pub series_id: i64,
+    pub season: i64,
+    pub episode: i64,
+    pub title: String,
+    pub air_date: Option<String>,
+    pub overview: String,
+    pub monitored: bool,
+    pub status: &'static str,
+    pub file: Option<MediaFile>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SeasonGroup {
+    pub season: i64,
+    pub monitored: bool,
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SeriesDetail {
+    #[serde(flatten)]
+    pub series: Series,
+    pub seasons: Vec<SeasonGroup>,
+}
+
+pub fn series_api(r: SeriesRow, counts: (i64, i64)) -> Series {
+    Series {
+        id: r.id,
+        tmdb_id: r.tmdb_id,
+        title: r.title,
+        year: r.year,
+        overview: r.overview,
+        poster_url: r.poster_url,
+        backdrop_url: r.backdrop_url,
+        status: r.status,
+        monitored: r.monitored,
+        quality_profile_id: r.quality_profile_id,
+        root_folder_id: r.root_folder_id,
+        path: r.path,
+        episode_count: counts.0,
+        episode_file_count: counts.1,
+        added_at: r.added_at,
+    }
+}
+
+pub async fn downloading_episode_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
+    let rows: Vec<String> = sqlx::query_scalar("SELECT episode_ids FROM downloads WHERE status IN ('queued','downloading','importing')")
+        .fetch_all(db)
+        .await?;
+    Ok(rows.iter().flat_map(|r| serde_json::from_str::<Vec<i64>>(r).unwrap_or_default()).collect())
+}
+
+pub fn episode_api(e: EpisodeRow, downloading: &[i64]) -> Episode {
+    let status = if e.file_path.is_some() {
+        "downloaded"
+    } else if downloading.contains(&e.id) {
+        "downloading"
+    } else if !e.aired() {
+        "unaired"
+    } else {
+        "missing"
+    };
+    Episode {
+        file: media_file(&e.file_path, e.file_size, &e.file_quality, &e.file_imported_at),
+        id: e.id,
+        series_id: e.series_id,
+        season: e.season,
+        episode: e.episode,
+        title: e.title,
+        air_date: e.air_date,
+        overview: e.overview,
+        monitored: e.monitored,
+        status,
+    }
+}
+
+pub async fn series_row(db: &SqlitePool, id: i64) -> AppResult<SeriesRow> {
+    Ok(sqlx::query_as("SELECT * FROM series WHERE id = ?").bind(id).fetch_one(db).await?)
+}
+
+pub async fn episodes(db: &SqlitePool, series_id: i64) -> AppResult<Vec<EpisodeRow>> {
+    Ok(sqlx::query_as("SELECT * FROM episodes WHERE series_id = ? ORDER BY season, episode")
+        .bind(series_id)
+        .fetch_all(db)
+        .await?)
+}
+
+pub async fn episode_row(db: &SqlitePool, id: i64) -> AppResult<EpisodeRow> {
+    Ok(sqlx::query_as("SELECT * FROM episodes WHERE id = ?").bind(id).fetch_one(db).await?)
+}
+
+pub async fn episode_counts(db: &SqlitePool, series_id: i64) -> AppResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT COUNT(*), COUNT(file_path) FROM episodes WHERE series_id = ? AND season > 0",
+    )
+    .bind(series_id)
+    .fetch_one(db)
+    .await?)
+}
+
+pub async fn series_detail(db: &SqlitePool, id: i64) -> AppResult<SeriesDetail> {
+    let row = series_row(db, id).await?;
+    let counts = episode_counts(db, id).await?;
+    let dl = downloading_episode_ids(db).await?;
+    let mut seasons: Vec<SeasonGroup> = Vec::new();
+    for e in episodes(db, id).await? {
+        let ep = episode_api(e, &dl);
+        match seasons.last_mut() {
+            Some(g) if g.season == ep.season => g.episodes.push(ep),
+            _ => seasons.push(SeasonGroup { season: ep.season, monitored: false, episodes: vec![ep] }),
+        }
+    }
+    for g in &mut seasons {
+        g.monitored = g.episodes.iter().any(|e| e.monitored);
+    }
+    Ok(SeriesDetail { series: series_api(row, counts), seasons })
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MonitorMode {
+    All,
+    Future,
+    None,
+    Seasons,
+}
+
+pub struct AddSeriesOptions {
+    pub base: AddOptions,
+    pub monitor: MonitorMode,
+    pub seasons: Vec<i64>,
+}
+
+pub async fn add_series(state: &AppState, o: &AddSeriesOptions) -> AppResult<SeriesRow> {
+    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(o.base.tmdb_id).fetch_optional(&state.db).await? {
+        return Err(AppError::Conflict(format!("series is already in the library (id {id})")));
+    }
+    profile(&state.db, o.base.quality_profile_id).await.map_err(|_| bad("unknown quality profile"))?;
+    let root = root_folder(&state.db, o.base.root_folder_id).await.map_err(|_| bad("unknown root folder"))?;
+    if root.media_type != "tv" {
+        return Err(bad("that root folder is for movies"));
+    }
+    let d = state.tmdb().await.tv(o.base.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
+    let year = tmdb::year_of(&d.first_air_date);
+    let path = join(&root.path, &folder_name(&d.name, year));
+    let id = sqlx::query(
+        "INSERT INTO series (tmdb_id, tvdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, status, monitored,
+         quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(d.id)
+    .bind(d.external_ids.tvdb_id)
+    .bind(&d.external_ids.imdb_id)
+    .bind(&d.name)
+    .bind(year)
+    .bind(d.overview.clone().unwrap_or_default())
+    .bind(tmdb::poster(&d.poster_path))
+    .bind(tmdb::backdrop(&d.backdrop_path))
+    .bind(d.series_status())
+    .bind(o.base.monitored)
+    .bind(o.base.quality_profile_id)
+    .bind(o.base.root_folder_id)
+    .bind(&path)
+    .bind(db::now())
+    .execute(&state.db)
+    .await?
+    .last_insert_rowid();
+    if let Err(e) = refresh_series(state, id, Some((o.monitor, &o.seasons))).await {
+        sqlx::query("DELETE FROM series WHERE id = ?").bind(id).execute(&state.db).await?;
+        return Err(e);
+    }
+    series_row(&state.db, id).await
+}
+
+/// Pull seasons and episodes from TMDB. New episodes get monitored per `monitor`
+/// (on first add) or, on later refreshes, when the series is monitored and the
+/// episode's season already has monitored episodes (or it is a new season).
+pub async fn refresh_series(state: &AppState, id: i64, initial: Option<(MonitorMode, &[i64])>) -> AppResult<()> {
+    let s = series_row(&state.db, id).await?;
+    let tmdb = state.tmdb().await;
+    let d = tmdb.tv(s.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let existing = episodes(&state.db, id).await?;
+    let max_known_season = existing.iter().map(|e| e.season).max().unwrap_or(0);
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE series SET title = ?, overview = ?, poster_url = ?, backdrop_url = ?, status = ?, tvdb_id = COALESCE(?, tvdb_id), imdb_id = COALESCE(?, imdb_id), refreshed_at = ? WHERE id = ?")
+        .bind(&d.name)
+        .bind(d.overview.clone().unwrap_or_default())
+        .bind(tmdb::poster(&d.poster_path))
+        .bind(tmdb::backdrop(&d.backdrop_path))
+        .bind(d.series_status())
+        .bind(d.external_ids.tvdb_id)
+        .bind(&d.external_ids.imdb_id)
+        .bind(db::now())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    for season in &d.seasons {
+        let sd = tmdb.season(s.tmdb_id, season.season_number).await.map_err(|e| AppError::Upstream(e.to_string()))?;
+        let season_monitored = existing.iter().any(|e| e.season == season.season_number && e.monitored);
+        for ep in sd.episodes {
+            let known = existing.iter().find(|e| e.season == season.season_number && e.episode == ep.episode_number);
+            let air = ep.air_date.clone().filter(|d| !d.is_empty());
+            let monitored = match (known, initial) {
+                (Some(k), _) => k.monitored,
+                (None, Some((mode, seasons))) => match mode {
+                    MonitorMode::All => season.season_number > 0,
+                    MonitorMode::Future => air.as_deref().is_none_or(|a| a > today.as_str()),
+                    MonitorMode::None => false,
+                    MonitorMode::Seasons => seasons.contains(&season.season_number),
+                },
+                (None, None) => s.monitored && season.season_number > 0 && (season_monitored || season.season_number > max_known_season),
+            };
+            sqlx::query(
+                "INSERT INTO episodes (series_id, season, episode, title, overview, air_date, monitored) VALUES (?,?,?,?,?,?,?)
+                 ON CONFLICT(series_id, season, episode) DO UPDATE SET title = excluded.title, overview = excluded.overview, air_date = excluded.air_date",
+            )
+            .bind(id)
+            .bind(season.season_number)
+            .bind(ep.episode_number)
+            .bind(ep.name.unwrap_or_default())
+            .bind(ep.overview.unwrap_or_default())
+            .bind(air)
+            .bind(monitored)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes() {
+        assert_eq!(sanitize("Mission: Impossible / Fallout?"), "Mission Impossible - Fallout");
+        assert_eq!(folder_name("Alien", Some(1979)), "Alien (1979)");
+        assert_eq!(sanitize("  ...Hidden.  "), "Hidden");
+    }
+
+    #[test]
+    fn profile_logic() {
+        let p = QualityProfile { id: 1, name: "x".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true };
+        assert!(p.validate().is_ok());
+        assert!(p.wants_upgrade("webdl-1080p"));
+        assert!(!p.wants_upgrade("bluray-1080p"));
+        assert!(!p.wants_upgrade("remux-1080p"));
+    }
+}

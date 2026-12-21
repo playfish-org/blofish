@@ -1,0 +1,129 @@
+//! RSS sync: pull each indexer's recent releases and grab anything a wanted item accepts.
+
+use crate::decision::{self, Common, TvTarget};
+use crate::indexers::{self, Query, Release};
+use crate::library::{self, EpisodeRow, MovieRow, QualityProfile, SeriesRow};
+use crate::parser;
+use crate::search::{self, episode_wanted, GrabTarget};
+use crate::state::AppState;
+use futures::future::join_all;
+use std::collections::{HashMap, HashSet};
+
+pub async fn sync(state: &AppState) -> anyhow::Result<String> {
+    let ixs = indexers::usable(&state.db).await?;
+    if ixs.is_empty() {
+        return Ok("no indexers".into());
+    }
+    let q = Query::default();
+    let results = join_all(ixs.iter().map(|ix| indexers::search(&state.db, &state.http, ix, &q))).await;
+    let seen: HashSet<String> = sqlx::query_scalar::<_, Option<String>>("SELECT guid FROM downloads")
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
+    let releases: Vec<Release> = results.into_iter().flatten().flatten().filter(|r| !seen.contains(&r.guid)).collect();
+    let total = releases.len();
+
+    let profiles: HashMap<i64, QualityProfile> = library::profiles(&state.db).await?.into_iter().map(|p| (p.id, p)).collect();
+    let bl = search::blocklist(state).await?;
+    let min_seeders = state.settings().await.min_seeders as i64;
+    let downloading_movies = library::active_download_movie_ids(&state.db).await?;
+    let downloading_eps: HashSet<i64> = library::downloading_episode_ids(&state.db).await?.into_iter().collect();
+
+    // Wanted movies
+    let movies: Vec<MovieRow> = sqlx::query_as("SELECT * FROM movies WHERE monitored = 1").fetch_all(&state.db).await?;
+    let movies: Vec<MovieRow> = movies
+        .into_iter()
+        .filter(|m| !downloading_movies.contains(&m.id))
+        .filter(|m| match (&m.file_path, profiles.get(&m.quality_profile_id)) {
+            (None, _) => true,
+            (Some(_), Some(p)) => p.wants_upgrade(m.file_quality.as_deref().unwrap_or("unknown")),
+            _ => false,
+        })
+        .collect();
+    let series: Vec<SeriesRow> = sqlx::query_as("SELECT * FROM series WHERE monitored = 1").fetch_all(&state.db).await?;
+
+    let mut grabbed = 0;
+    // Movies
+    let mut best_movie: HashMap<i64, Vec<Release>> = HashMap::new();
+    for r in releases.iter().filter(|r| r.season.is_none()) {
+        let p = parser::parse(&r.title);
+        for m in movies.iter().filter(|m| decision::titles_match(&p.clean_title, &m.title, m.year)) {
+            let Some(profile) = profiles.get(&m.quality_profile_id) else { continue };
+            let c = Common { profile, blocklist: &bl, min_seeders };
+            if decision::evaluate_movie(r, m, &c).is_empty() {
+                let mut r = r.clone();
+                r.approved = Some(true);
+                best_movie.entry(m.id).or_default().push(r);
+            }
+        }
+    }
+    for (movie_id, mut rels) in best_movie {
+        decision::rank(&mut rels);
+        if search::grab(state, &rels[0], GrabTarget::Movie(movie_id)).await.is_ok() {
+            grabbed += 1;
+        }
+    }
+
+    // Series
+    for s in &series {
+        let Some(profile) = profiles.get(&s.quality_profile_id) else { continue };
+        let candidates: Vec<&Release> = releases
+            .iter()
+            .filter(|r| r.season.is_some() && decision::titles_match(&parser::parse(&r.title).clean_title, &s.title, s.year))
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        let eps = library::episodes(&state.db, s.id).await?;
+        let c = Common { profile, blocklist: &bl, min_seeders };
+        let seasons: HashSet<i64> = candidates.iter().filter_map(|r| r.season.map(|x| x as i64)).collect();
+        for season in seasons {
+            let in_season: Vec<&EpisodeRow> = eps.iter().filter(|e| e.season == season).collect();
+            let wanted: Vec<EpisodeRow> = in_season
+                .iter()
+                .filter(|e| e.monitored && e.aired() && !downloading_eps.contains(&e.id) && episode_wanted(e, profile))
+                .map(|e| (*e).clone())
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let aired = in_season.iter().filter(|e| e.aired()).count();
+            let pack_ok = wanted.len() >= 2 && wanted.len() * 2 >= aired;
+            let mut approved: Vec<Release> = Vec::new();
+            for r in candidates.iter().filter(|r| r.season == Some(season as i32)) {
+                let target = if r.full_season {
+                    if !pack_ok {
+                        continue;
+                    }
+                    TvTarget::Season { season, wanted: &wanted }
+                } else {
+                    TvTarget::Episodes(&wanted)
+                };
+                if decision::evaluate_tv(r, s, &target, &c).is_empty() {
+                    let mut r = (*r).clone();
+                    r.approved = Some(true);
+                    approved.push(r);
+                }
+            }
+            decision::rank(&mut approved);
+            let mut covered: HashSet<i64> = HashSet::new();
+            for r in approved {
+                let ids: Vec<i64> = if r.full_season {
+                    wanted.iter().map(|e| e.id).collect()
+                } else {
+                    wanted.iter().filter(|e| r.episodes.contains(&(e.episode as i32))).map(|e| e.id).collect()
+                };
+                if ids.is_empty() || ids.iter().any(|i| covered.contains(i)) {
+                    continue;
+                }
+                if search::grab(state, &r, GrabTarget::Episodes { series_id: s.id, episode_ids: ids.clone() }).await.is_ok() {
+                    grabbed += 1;
+                    covered.extend(ids);
+                }
+            }
+        }
+    }
+    Ok(format!("{total} new releases, grabbed {grabbed}"))
+}

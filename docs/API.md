@@ -1,0 +1,288 @@
+# argus-server HTTP API (v1 contract)
+
+Base path `/api`. JSON in, JSON out. Auth is a session cookie (`argus_session`, HttpOnly)
+set by `/api/auth/login` or `/api/auth/setup`; the frontend uses `fetch(..., {credentials: "include"})`.
+Errors: non-2xx status with body `{ "error": string }`. 401 = not logged in, 403 = not admin.
+Timestamps are ISO-8601 strings (UTC). IDs are integers.
+
+Roles: `admin` can do everything; `user` can only use Discover and their own Requests
+(endpoints marked **[user]**). Everything else is admin-only.
+
+## Types (TypeScript)
+
+```ts
+type Role = "admin" | "user";
+interface User { id: number; username: string; role: Role; created_at: string }
+
+type MediaType = "movie" | "tv";
+
+interface Settings {
+  tmdb_api_key: string;              // TMDB v3 API key (or v4 read token); empty = use the built-in key
+  readonly tmdb_built_in_key?: boolean; // read-only, returned by GET/PUT: this build has a TMDB key compiled in
+  torrent_url: string;               // e.g. "http://argus-torrent:9091"
+  torrent_api_key: string;
+  plex_url: string;                  // "" = disabled
+  plex_token: string;
+  flaresolverr_url: string;          // FlareSolverr for sites behind Cloudflare/DDoS-Guard bot checks; "" = off
+  import_mode: "hardlink" | "copy" | "move";
+  rss_interval_minutes: number;      // 0 = disabled
+  hunter_enabled: boolean;
+  hunter_interval_minutes: number;
+  hunter_missing_per_run: number;
+  hunter_upgrades_per_run: number;
+  hunter_max_searches_per_hour: number;
+  auto_approve_admin_requests: boolean;
+  min_seeders: number;
+}
+
+interface TestResult { ok: boolean; message: string }
+
+interface RootFolder { id: number; path: string; media_type: MediaType; free_space: number | null }
+
+interface Quality { id: string; name: string; resolution: number; source: string; rank: number }
+// id examples: "webdl-1080p", "bluray-2160p", "remux-1080p", "hdtv-720p", "unknown"
+
+interface QualityProfile {
+  id: number; name: string;
+  qualities: string[];        // allowed Quality ids
+  cutoff: string;             // Quality id; upgrades stop once reached
+  upgrade_allowed: boolean;
+}
+
+interface Indexer {
+  id: number; name: string;
+  kind: "torznab" | "definition"; // Torznab feed, or a built-in site definition (Cardigann YAML)
+  definition: string | null;  // kind "definition": catalog id, e.g. "1337x"
+  url: string;                // torznab: endpoint, e.g. "http://jackett:9117/api/v2.0/indexers/x/results/torznab/"
+                              // definition: the site address to use, one of CatalogEntry.links
+  api_key: string;            // torznab only
+  settings: Record<string, string | boolean | string[]>; // definition only: values for CatalogEntry.settings, by name
+  categories: number[];       // Torznab cats, e.g. [2000, 5000]; empty = movies and TV
+  enabled: boolean;
+  priority: number;           // lower = preferred on ties
+  // read-only status
+  last_error: string | null;
+  disabled_until: string | null;
+  added_at: string | null;
+  last_ok_at: string | null;  // last successful search or test (null = never)
+}
+
+/** A site Argus can search itself, from the definition catalog (Prowlarr's Cardigann definitions). */
+interface CatalogEntry {
+  id: string; name: string; description: string;
+  language: string;           // e.g. "en-US"
+  type: "public" | "semi-private" | "private";
+  links: string[];            // site addresses; the first is the default
+  settings: DefinitionSetting[];
+  supported: boolean;         // false = Argus can't use it yet (sites that need a login come later)
+}
+
+interface DefinitionSetting {
+  name: string;
+  // text/password: free text · checkbox: boolean · select: one of options · multi-select: several of options
+  // info*: read-only help shown in the form (label = heading, default = HTML text; info_flaresolverr/info_cookie/
+  // info_useragent/info_category_8000 have no text of their own, the UI shows a standard sentence)
+  type: "text" | "password" | "checkbox" | "select" | "multi-select" | "info" | string;
+  label: string | null;
+  default: string | boolean | string[] | null;
+  options: { value: string; label: string }[] | null;  // select / multi-select
+}
+
+interface Release {
+  guid: string;
+  title: string;
+  indexer_id: number; indexer: string;
+  download_url: string;       // magnet or http(s) .torrent url
+  info_url: string | null;
+  size: number; seeders: number; leechers: number;
+  published: string | null;
+  quality: Quality;
+  // parse results
+  parsed_title: string; year: number | null;
+  season: number | null; episodes: number[]; full_season: boolean;
+  // decision for the item it was searched for (absent for plain manual search)
+  approved?: boolean;
+  rejections?: string[];
+}
+
+type MovieStatus = "missing" | "downloading" | "downloaded";
+interface Movie {
+  id: number; tmdb_id: number; imdb_id: string | null;
+  title: string; year: number | null; overview: string;
+  poster_url: string | null; backdrop_url: string | null;
+  monitored: boolean; quality_profile_id: number; root_folder_id: number;
+  path: string; status: MovieStatus;
+  file: MediaFile | null;
+  added_at: string;
+}
+interface MediaFile { path: string; size: number; quality: Quality; imported_at: string }
+
+interface Series {
+  id: number; tmdb_id: number; title: string; year: number | null; overview: string;
+  poster_url: string | null; backdrop_url: string | null;
+  status: "continuing" | "ended" | "unknown";
+  monitored: boolean; quality_profile_id: number; root_folder_id: number; path: string;
+  episode_count: number; episode_file_count: number;   // counts exclude specials (season 0)
+  added_at: string;
+}
+interface Episode {
+  id: number; series_id: number; season: number; episode: number;
+  title: string; air_date: string | null; overview: string;
+  monitored: boolean; status: "missing" | "downloading" | "downloaded" | "unaired";
+  file: MediaFile | null;
+}
+interface SeriesDetail extends Series { seasons: { season: number; monitored: boolean; episodes: Episode[] }[] }
+
+interface DiscoverItem {
+  media_type: MediaType; tmdb_id: number; title: string; year: number | null;
+  overview: string; poster_url: string | null; backdrop_url: string | null;
+  vote_average: number | null;
+  library_id: number | null;                 // Movie.id / Series.id if in library
+  available: boolean;                        // in library with file(s)
+  request: Request | null;                   // latest request for this item, if any
+}
+interface DiscoverDetail extends DiscoverItem {
+  genres: string[]; runtime: number | null;
+  seasons: { season: number; name: string; episode_count: number; air_date: string | null }[];  // tv only
+}
+
+type RequestStatus = "pending" | "approved" | "declined" | "available";
+interface Request {
+  id: number; user: { id: number; username: string };
+  media_type: MediaType; tmdb_id: number; title: string; year: number | null; poster_url: string | null;
+  seasons: number[] | null;    // tv: requested seasons; null = all
+  status: RequestStatus; created_at: string; updated_at: string;
+}
+
+type DownloadStatus = "queued" | "downloading" | "importing" | "imported" | "failed" | "removed";
+interface QueueItem {
+  id: number; info_hash: string; title: string;
+  media_type: MediaType; movie_id: number | null; series_id: number | null; episode_ids: number[];
+  media_title: string;               // "The Matrix (1999)" or "Severance S02E03"
+  quality: Quality; size: number; indexer: string | null;
+  status: DownloadStatus;
+  progress: number;                  // 0..1, live from torrent daemon
+  download_rate: number; eta: number | null; torrent_state: string | null;
+  error: string | null; added_at: string;
+}
+
+interface TorrentInfo {             // straight from the torrent daemon
+  info_hash: string; name: string;
+  state: "metadata" | "checking" | "downloading" | "seeding" | "paused" | "completed" | "error";
+  category: string | null; save_path: string; content_path: string;
+  total_size: number; downloaded: number; uploaded: number; progress: number;
+  download_rate: number; upload_rate: number; peers: number; seeds: number; ratio: number;
+  eta: number | null; added_at: number; completed_at: number | null; error: string | null;
+  files: { path: string; size: number; downloaded: number }[];
+}
+
+type HistoryEvent = "grabbed" | "imported" | "download_failed" | "deleted" | "requested" | "approved" | "declined";
+interface HistoryItem {
+  id: number; event: HistoryEvent; media_type: MediaType | null;
+  movie_id: number | null; series_id: number | null; episode_id: number | null;
+  title: string; message: string; created_at: string;
+}
+
+interface WantedItem {                     // used by /wanted/*
+  media_type: MediaType; movie_id: number | null; episode_id: number | null; series_id: number | null;
+  title: string;                           // display title
+  air_date: string | null; current_quality: Quality | null; cutoff: string;
+}
+
+interface Task { name: string; label: string; interval_minutes: number; last_run: string | null; next_run: string | null; running: boolean; last_result: string | null }
+interface SystemStatus {
+  version: string; torrent: TestResult; plex: TestResult | null; tmdb: TestResult;
+  tasks: Task[];
+  hunter: { searches_last_hour: number; last_run: string | null };
+}
+
+interface Page<T> { items: T[]; total: number; page: number; page_size: number }
+```
+
+## Endpoints
+
+### Auth
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null }` |
+| POST | /api/auth/setup **[public]** | `{username,password}` | `User` (only when no users exist; logs in) |
+| POST | /api/auth/login **[public]** | `{username,password}` | `User` |
+| POST | /api/auth/logout **[user]** | | 204 |
+
+### Users
+GET /api/users → `User[]` · POST /api/users `{username,password,role}` → `User` · PUT /api/users/{id} `{password?, role?}` → `User` · DELETE /api/users/{id} → 204
+
+### Settings
+GET /api/settings → `Settings` · PUT /api/settings `Settings` → `Settings`
+POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses saved settings)
+
+### Root folders / qualities / profiles
+GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` · DELETE /api/rootfolders/{id}
+GET /api/qualities → `Quality[]` (sorted by rank ascending = worst first)
+GET /api/profiles → `QualityProfile[]` · POST (without id) · PUT /api/profiles/{id} · DELETE /api/profiles/{id}
+
+### Indexers
+GET /api/indexers → `Indexer[]` · POST · PUT /api/indexers/{id} · DELETE /api/indexers/{id}
+POST /api/indexers/test `Indexer` (id ignored) → `TestResult`
+POST /api/indexers/{id}/test → `TestResult` (tests the saved indexer and records the outcome: last_error / last_ok_at)
+GET /api/indexers/catalog → `CatalogEntry[]` (sorted by name; refreshed daily from Prowlarr's definition server)
+GET /api/search?q=&media_type=movie|tv → `Release[]` (manual search across all enabled indexers)
+POST /api/releases/grab `{ release: Release, movie_id?: number, series_id?: number, episode_ids?: number[] }` → `QueueItem`
+(no movie/series → added to the torrent client with category "manual", not tracked for import)
+
+### Discover **[user]**
+GET /api/discover/trending?media_type=movie|tv|all&page=1 → `DiscoverPage`
+GET /api/discover/search?q=&page=1 → `DiscoverPage`
+(`DiscoverPage = { results: DiscoverItem[]; page: number; total_pages: number }`; TMDB pages hold 20 items, at most 500 pages)
+GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{tmdb_id} → `DiscoverDetail`
+
+### Requests **[user]**
+GET /api/requests?status= → `Request[]` (users see only their own)
+POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on)
+POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id? }` → `Request` (admin) — adds to library and searches
+POST /api/requests/{id}/decline → `Request` (admin)
+DELETE /api/requests/{id} → 204 (own pending request, or admin)
+
+### Movies
+GET /api/movies → `Movie[]` · GET /api/movies/{id} → `Movie`
+POST /api/movies `{ tmdb_id, quality_profile_id, root_folder_id, monitored, search_now }` → `Movie`
+PUT /api/movies/{id} `{ monitored?, quality_profile_id? }` → `Movie`
+DELETE /api/movies/{id}?delete_files=bool → 204
+POST /api/movies/{id}/search → `{ grabbed: Release | null; message: string }` (automatic: grabs best approved)
+GET /api/movies/{id}/releases → `Release[]` (interactive; includes approved/rejections, best first)
+
+### Series
+GET /api/series → `Series[]` · GET /api/series/{id} → `SeriesDetail`
+POST /api/series `{ tmdb_id, quality_profile_id, root_folder_id, monitored, monitor: "all"|"future"|"none"|"seasons", seasons?: number[], search_now }` → `Series`
+PUT /api/series/{id} `{ monitored?, quality_profile_id? }` → `Series`
+DELETE /api/series/{id}?delete_files=bool → 204
+POST /api/series/{id}/refresh → `SeriesDetail` (re-fetch episodes from TMDB)
+PUT /api/series/{id}/seasons/{season} `{ monitored }` → `SeriesDetail` (sets all its episodes)
+PUT /api/episodes/{id} `{ monitored }` → `Episode`
+POST /api/series/{id}/search → `{ grabbed: Release[]; message }` (all missing monitored episodes; prefers season packs)
+POST /api/series/{id}/seasons/{season}/search → `{ grabbed: Release[]; message }`
+POST /api/episodes/{id}/search → `{ grabbed: Release[]; message }`
+GET /api/series/{id}/releases?season=N[&episode=M] → `Release[]`
+
+### Wanted
+GET /api/wanted/missing?page=&page_size= → `Page<WantedItem>`
+GET /api/wanted/cutoff?page=&page_size= → `Page<WantedItem>`
+
+### Activity
+GET /api/queue → `QueueItem[]` (active + failed, newest first)
+DELETE /api/queue/{id}?blocklist=bool&delete_files=bool → 204 (removes from torrent client; blocklist = never grab that release again and search for another)
+GET /api/history?page=&page_size=&event= → `Page<HistoryItem>`
+GET /api/blocklist → `{ id, title, indexer, created_at }[]` · DELETE /api/blocklist/{id}
+
+### Torrents (direct torrent client control)
+GET /api/torrents → `TorrentInfo[]`
+POST /api/torrents `{ magnet?: string; url?: string; category?: string }` → `TorrentInfo`
+POST /api/torrents/{hash}/pause · POST /api/torrents/{hash}/resume → 204
+DELETE /api/torrents/{hash}?delete_files=bool → 204
+
+### System
+GET /api/system/status → `SystemStatus`
+POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `hunter`, `refresh_series`, `plex_sync`)
+
+## Image URLs
+`poster_url`/`backdrop_url` are absolute TMDB image URLs (`https://image.tmdb.org/t/p/w500/...` and `/w1280/...`).

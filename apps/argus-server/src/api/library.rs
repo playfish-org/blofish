@@ -1,0 +1,390 @@
+//! Movies, series, episodes and wanted lists.
+
+use super::{Page, PageQuery};
+use crate::auth::Admin;
+use crate::error::{bad, AppResult};
+use crate::history;
+use crate::indexers::Release;
+use crate::library::{self, AddOptions, AddSeriesOptions, Episode, Movie, MonitorMode, Series, SeriesDetail};
+use crate::quality;
+use crate::search::{self, Source, TvScope};
+use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/movies", get(list_movies).post(add_movie))
+        .route("/movies/{id}", get(get_movie).put(update_movie).delete(delete_movie))
+        .route("/movies/{id}/search", post(search_movie))
+        .route("/movies/{id}/releases", get(movie_releases))
+        .route("/series", get(list_series).post(add_series))
+        .route("/series/{id}", get(get_series).put(update_series).delete(delete_series))
+        .route("/series/{id}/refresh", post(refresh_series))
+        .route("/series/{id}/seasons/{season}", put(monitor_season))
+        .route("/series/{id}/search", post(search_series))
+        .route("/series/{id}/seasons/{season}/search", post(search_season))
+        .route("/series/{id}/releases", get(series_releases))
+        .route("/episodes/{id}", put(update_episode))
+        .route("/episodes/{id}/search", post(search_episode))
+        .route("/wanted/missing", get(wanted_missing))
+        .route("/wanted/cutoff", get(wanted_cutoff))
+}
+
+fn spawn_search<F>(fut: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    tokio::spawn(fut);
+}
+
+async fn remove_dir(path: &str) {
+    if path.is_empty() || path == "/" {
+        return;
+    }
+    if let Err(e) = tokio::fs::remove_dir_all(path).await
+        && e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!("delete {path}: {e}");
+        }
+}
+
+#[derive(Deserialize)]
+struct DeleteQ {
+    delete_files: Option<bool>,
+}
+
+// ------------------------------------------------------------------ movies
+
+async fn list_movies(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Movie>>> {
+    let rows: Vec<library::MovieRow> = sqlx::query_as("SELECT * FROM movies ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
+    let dl = library::active_download_movie_ids(&s.db).await?;
+    Ok(Json(rows.into_iter().map(|r| library::movie_api(r, &dl)).collect()))
+}
+
+async fn get_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Movie>> {
+    Ok(Json(library::movie(&s.db, id).await?))
+}
+
+#[derive(Deserialize)]
+struct AddMovie {
+    tmdb_id: i64,
+    quality_profile_id: i64,
+    root_folder_id: i64,
+    #[serde(default = "yes")]
+    monitored: bool,
+    #[serde(default)]
+    search_now: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+async fn add_movie(State(s): State<AppState>, _a: Admin, Json(b): Json<AddMovie>) -> AppResult<Json<Movie>> {
+    let row = library::add_movie(
+        &s,
+        &AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored },
+    )
+    .await?;
+    if b.search_now {
+        let st = s.clone();
+        let id = row.id;
+        spawn_search(async move {
+            if let Err(e) = search::search_movie(&st, id, Source::Auto).await {
+                tracing::warn!("search after add: {e}");
+            }
+        });
+    }
+    Ok(Json(library::movie(&s.db, row.id).await?))
+}
+
+#[derive(Deserialize)]
+struct UpdateItem {
+    monitored: Option<bool>,
+    quality_profile_id: Option<i64>,
+}
+
+async fn update_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<UpdateItem>) -> AppResult<Json<Movie>> {
+    library::movie_row(&s.db, id).await?;
+    if let Some(m) = b.monitored {
+        sqlx::query("UPDATE movies SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
+    }
+    if let Some(p) = b.quality_profile_id {
+        library::profile(&s.db, p).await.map_err(|_| bad("unknown quality profile"))?;
+        sqlx::query("UPDATE movies SET quality_profile_id = ? WHERE id = ?").bind(p).bind(id).execute(&s.db).await?;
+    }
+    Ok(Json(library::movie(&s.db, id).await?))
+}
+
+async fn delete_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Query(q): Query<DeleteQ>) -> AppResult<StatusCode> {
+    let m = library::movie_row(&s.db, id).await?;
+    sqlx::query("DELETE FROM movies WHERE id = ?").bind(id).execute(&s.db).await?;
+    if q.delete_files.unwrap_or(false) {
+        remove_dir(&m.path).await;
+    }
+    history::add(
+        &s.db,
+        history::Entry { event: "deleted", media_type: Some("movie"), movie_id: None, series_id: None, episode_id: None, title: m.display(), message: String::new() },
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct SearchResult<T> {
+    grabbed: T,
+    message: String,
+}
+
+async fn search_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Option<Release>>>> {
+    let (grabbed, message) = search::search_movie(&s, id, Source::Manual).await?;
+    Ok(Json(SearchResult { grabbed, message }))
+}
+
+async fn movie_releases(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Vec<Release>>> {
+    Ok(Json(search::movie_releases(&s, id, Source::Manual).await?.1))
+}
+
+// ------------------------------------------------------------------ series
+
+async fn list_series(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Series>>> {
+    let rows: Vec<library::SeriesRow> = sqlx::query_as("SELECT * FROM series ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
+    let counts: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT series_id, COUNT(*), COUNT(file_path) FROM episodes WHERE season > 0 GROUP BY series_id",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| {
+                let c = counts.iter().find(|c| c.0 == r.id).map(|c| (c.1, c.2)).unwrap_or((0, 0));
+                library::series_api(r, c)
+            })
+            .collect(),
+    ))
+}
+
+async fn get_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SeriesDetail>> {
+    Ok(Json(library::series_detail(&s.db, id).await?))
+}
+
+#[derive(Deserialize)]
+struct AddSeries {
+    tmdb_id: i64,
+    quality_profile_id: i64,
+    root_folder_id: i64,
+    #[serde(default = "yes")]
+    monitored: bool,
+    monitor: Option<MonitorMode>,
+    seasons: Option<Vec<i64>>,
+    #[serde(default)]
+    search_now: bool,
+}
+
+async fn add_series(State(s): State<AppState>, _a: Admin, Json(b): Json<AddSeries>) -> AppResult<Json<Series>> {
+    let monitor = b.monitor.unwrap_or(MonitorMode::All);
+    if monitor == MonitorMode::Seasons && b.seasons.as_ref().is_none_or(|s| s.is_empty()) {
+        return Err(bad("choose at least one season"));
+    }
+    let row = library::add_series(
+        &s,
+        &AddSeriesOptions {
+            base: AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored },
+            monitor,
+            seasons: b.seasons.unwrap_or_default(),
+        },
+    )
+    .await?;
+    if b.search_now {
+        let st = s.clone();
+        let id = row.id;
+        spawn_search(async move {
+            if let Err(e) = search::search_series(&st, id, TvScope { season: None, episode_id: None }, Source::Auto).await {
+                tracing::warn!("search after add: {e}");
+            }
+        });
+    }
+    let counts = library::episode_counts(&s.db, row.id).await?;
+    Ok(Json(library::series_api(row, counts)))
+}
+
+async fn update_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<UpdateItem>) -> AppResult<Json<Series>> {
+    library::series_row(&s.db, id).await?;
+    if let Some(m) = b.monitored {
+        sqlx::query("UPDATE series SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
+    }
+    if let Some(p) = b.quality_profile_id {
+        library::profile(&s.db, p).await.map_err(|_| bad("unknown quality profile"))?;
+        sqlx::query("UPDATE series SET quality_profile_id = ? WHERE id = ?").bind(p).bind(id).execute(&s.db).await?;
+    }
+    let row = library::series_row(&s.db, id).await?;
+    let counts = library::episode_counts(&s.db, id).await?;
+    Ok(Json(library::series_api(row, counts)))
+}
+
+async fn delete_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Query(q): Query<DeleteQ>) -> AppResult<StatusCode> {
+    let row = library::series_row(&s.db, id).await?;
+    sqlx::query("DELETE FROM series WHERE id = ?").bind(id).execute(&s.db).await?;
+    if q.delete_files.unwrap_or(false) {
+        remove_dir(&row.path).await;
+    }
+    history::add(
+        &s.db,
+        history::Entry { event: "deleted", media_type: Some("tv"), movie_id: None, series_id: None, episode_id: None, title: row.title, message: String::new() },
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refresh_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SeriesDetail>> {
+    library::refresh_series(&s, id, None).await?;
+    Ok(Json(library::series_detail(&s.db, id).await?))
+}
+
+#[derive(Deserialize)]
+struct Monitored {
+    monitored: bool,
+}
+
+async fn monitor_season(State(s): State<AppState>, _a: Admin, Path((id, season)): Path<(i64, i64)>, Json(b): Json<Monitored>) -> AppResult<Json<SeriesDetail>> {
+    library::series_row(&s.db, id).await?;
+    sqlx::query("UPDATE episodes SET monitored = ? WHERE series_id = ? AND season = ?").bind(b.monitored).bind(id).bind(season).execute(&s.db).await?;
+    Ok(Json(library::series_detail(&s.db, id).await?))
+}
+
+async fn update_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<Monitored>) -> AppResult<Json<Episode>> {
+    sqlx::query("UPDATE episodes SET monitored = ? WHERE id = ?").bind(b.monitored).bind(id).execute(&s.db).await?;
+    let e = library::episode_row(&s.db, id).await?;
+    Ok(Json(library::episode_api(e, &library::downloading_episode_ids(&s.db).await?)))
+}
+
+async fn search_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
+    let (grabbed, message) = search::search_series(&s, id, TvScope { season: None, episode_id: None }, Source::Manual).await?;
+    Ok(Json(SearchResult { grabbed, message }))
+}
+
+async fn search_season(State(s): State<AppState>, _a: Admin, Path((id, season)): Path<(i64, i64)>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
+    let (grabbed, message) = search::search_series(&s, id, TvScope { season: Some(season), episode_id: None }, Source::Manual).await?;
+    Ok(Json(SearchResult { grabbed, message }))
+}
+
+async fn search_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<SearchResult<Vec<Release>>>> {
+    let e = library::episode_row(&s.db, id).await?;
+    let (grabbed, message) = search::search_series(&s, e.series_id, TvScope { season: None, episode_id: Some(id) }, Source::Manual).await?;
+    Ok(Json(SearchResult { grabbed, message }))
+}
+
+#[derive(Deserialize)]
+struct ReleasesQ {
+    season: i64,
+    episode: Option<i64>,
+}
+
+async fn series_releases(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Query(q): Query<ReleasesQ>) -> AppResult<Json<Vec<Release>>> {
+    Ok(Json(search::episode_releases(&s, id, q.season, q.episode).await?))
+}
+
+// ------------------------------------------------------------------ wanted
+
+#[derive(Serialize)]
+struct WantedItem {
+    media_type: &'static str,
+    movie_id: Option<i64>,
+    episode_id: Option<i64>,
+    series_id: Option<i64>,
+    title: String,
+    air_date: Option<String>,
+    current_quality: Option<quality::Quality>,
+    cutoff: String,
+}
+
+async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> {
+    let profiles = library::profiles(&s.db).await?;
+    let prof = |id: i64| profiles.iter().find(|p| p.id == id);
+    let mut out = Vec::new();
+    let movies: Vec<library::MovieRow> = sqlx::query_as("SELECT * FROM movies WHERE monitored = 1 ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
+    for m in movies {
+        let Some(p) = prof(m.quality_profile_id) else { continue };
+        let include = match (&m.file_path, cutoff_unmet) {
+            (None, false) => true,
+            (Some(_), true) => p.wants_upgrade(m.file_quality.as_deref().unwrap_or("unknown")),
+            _ => false,
+        };
+        if include {
+            out.push(WantedItem {
+                media_type: "movie",
+                movie_id: Some(m.id),
+                episode_id: None,
+                series_id: None,
+                title: m.display(),
+                air_date: None,
+                current_quality: m.file_quality.as_deref().filter(|_| m.file_path.is_some()).map(quality::by_id),
+                cutoff: p.cutoff.clone(),
+            });
+        }
+    }
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: i64,
+        series_id: i64,
+        season: i64,
+        episode: i64,
+        title: String,
+        air_date: Option<String>,
+        file_path: Option<String>,
+        file_quality: Option<String>,
+        series_title: String,
+        quality_profile_id: i64,
+    }
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT e.id, e.series_id, e.season, e.episode, e.title, e.air_date, e.file_path, e.file_quality,
+                s.title AS series_title, s.quality_profile_id
+         FROM episodes e JOIN series s ON s.id = e.series_id
+         WHERE s.monitored = 1 AND e.monitored = 1 AND e.season > 0 AND e.air_date IS NOT NULL AND e.air_date <= ?
+         ORDER BY e.air_date DESC",
+    )
+    .bind(&today)
+    .fetch_all(&s.db)
+    .await?;
+    for e in rows {
+        let Some(p) = prof(e.quality_profile_id) else { continue };
+        let include = match (&e.file_path, cutoff_unmet) {
+            (None, false) => true,
+            (Some(_), true) => p.wants_upgrade(e.file_quality.as_deref().unwrap_or("unknown")),
+            _ => false,
+        };
+        if include {
+            let ep_title = if e.title.is_empty() { String::new() } else { format!(" - {}", e.title) };
+            out.push(WantedItem {
+                media_type: "tv",
+                movie_id: None,
+                episode_id: Some(e.id),
+                series_id: Some(e.series_id),
+                title: format!("{} S{:02}E{:02}{ep_title}", e.series_title, e.season, e.episode),
+                air_date: e.air_date,
+                current_quality: e.file_quality.as_deref().filter(|_| e.file_path.is_some()).map(quality::by_id),
+                cutoff: p.cutoff.clone(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn paginate<T>(items: Vec<T>, q: &PageQuery) -> Page<T> {
+    let (page, page_size) = q.resolve();
+    let total = items.len() as i64;
+    let items = items.into_iter().skip(((page - 1) * page_size) as usize).take(page_size as usize).collect();
+    Page { items, total, page, page_size }
+}
+
+async fn wanted_missing(State(s): State<AppState>, _a: Admin, Query(q): Query<PageQuery>) -> AppResult<Json<Page<WantedItem>>> {
+    Ok(Json(paginate(wanted(&s, false).await?, &q)))
+}
+
+async fn wanted_cutoff(State(s): State<AppState>, _a: Admin, Query(q): Query<PageQuery>) -> AppResult<Json<Page<WantedItem>>> {
+    Ok(Json(paginate(wanted(&s, true).await?, &q)))
+}
+
