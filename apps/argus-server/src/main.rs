@@ -4,6 +4,7 @@ mod cardigann;
 mod db;
 mod decision;
 mod downloads;
+mod duplicates;
 mod error;
 mod history;
 mod hunter;

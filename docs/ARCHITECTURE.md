@@ -38,6 +38,7 @@ The React UI (`web/`) is built with Vite and embedded into the `argus-server` bi
 | `import` | Hardlinks, copies or moves video files into the library, named by `naming` |
 | `naming` | Radarr/Sonarr-style folder and file name formats (`{Movie Title} ({Release Year}) {Quality Full}`), colon and illegal-character handling, multi-episode styles |
 | `rename` | Previews and applies renames of existing folders and files to the naming formats (with sidecar subtitles/.nfo); shares a lock with `scan` so a scan never sees files mid-rename |
+| `duplicates` | Lists the extra copies the scan found of titles already in the library (with the kept copy and which is better) and deletes the chosen ones, only after checking the library uses nothing in them |
 | `rss` | Periodic RSS sync matched against wanted items |
 | `hunter` | Newtarr-style: periodic, rate-limited searches for missing items and cutoff upgrades |
 | `requests` | Seerr-style requests with approval |

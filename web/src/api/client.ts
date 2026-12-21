@@ -152,6 +152,8 @@ export const api = {
   library: {
     unmatched: () => get<T.Unmatched[]>("/library/unmatched"),
     renamePreview: (media_type: T.MediaType) => get<T.RenamePlan[]>("/library/rename", { media_type }),
+    duplicates: () => get<T.Duplicate[]>("/library/duplicates"),
+    deleteDuplicates: (paths: string[]) => post<T.DuplicatesOutcome>("/library/duplicates/delete", { paths }),
     rename: (media_type: T.MediaType, ids: number[]) => post<T.RenameOutcome>("/library/rename", { media_type, ids }),
   },
   wanted: {

@@ -34,6 +34,8 @@ pub fn routes() -> Router<AppState> {
         .route("/movies/{id}/rename", get(rename_movie_preview).post(rename_movie))
         .route("/series/{id}/rename", get(rename_series_preview).post(rename_series))
         .route("/library/rename", get(rename_preview).post(rename_many))
+        .route("/library/duplicates", get(duplicates_list))
+        .route("/library/duplicates/delete", post(duplicates_delete))
         .route("/wanted/missing", get(wanted_missing))
         .route("/wanted/cutoff", get(wanted_cutoff))
 }
@@ -480,4 +482,19 @@ async fn plans(s: &AppState, media_type: &str, ids: Option<&[i64]>) -> AppResult
         _ => return Err(bad("media_type must be movie or tv")),
     }
     Ok(out)
+}
+
+// ------------------------------------------------------------------ duplicate copies (see duplicates.rs)
+
+async fn duplicates_list(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<crate::duplicates::Duplicate>>> {
+    Ok(Json(crate::duplicates::list(&s).await?))
+}
+
+#[derive(Deserialize)]
+struct DeleteDuplicates {
+    paths: Vec<String>,
+}
+
+async fn duplicates_delete(State(s): State<AppState>, _a: Admin, Json(b): Json<DeleteDuplicates>) -> AppResult<Json<crate::duplicates::Outcome>> {
+    Ok(Json(crate::duplicates::delete(&s, &b.paths).await?))
 }

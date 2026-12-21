@@ -779,6 +779,14 @@ async function route(req, res, url) {
       return send(res, 200, f.e);
     }
     case "library": {
+      if (parts[1] === "duplicates") {
+        if (parts[2] === "delete") {
+          const gone = mockDuplicates.filter((d) => body.paths.includes(d.path));
+          mockDuplicates = mockDuplicates.filter((d) => !body.paths.includes(d.path));
+          return send(res, 200, { deleted: gone.length, freed: gone.reduce((n, d) => n + d.size, 0), failed: [] });
+        }
+        return send(res, 200, mockDuplicates);
+      }
       if (parts[1] === "rename") {
         if (method === "GET") {
           const mt = url.searchParams.get("media_type");
@@ -920,3 +928,12 @@ function applyRename(media_type, ids) {
   for (const i of ids) renamed.add(`${media_type}:${i}`);
   return { renamed: ids.length, failed: [] };
 }
+
+let mockDuplicates = [
+  { path: "/data/media/movies/Zombieland 2009 (1080p x265 Joy).mkv", name: "Zombieland 2009 (1080p x265 Joy).mkv", media_type: "movie", is_dir: false, size: 2.1e9, videos: 1, quality: "Bluray-1080p", better: false,
+    kept: { id: 2, title: "Zombieland (2009)", path: "/data/media/movies/Zombieland (2009)", file_path: "/data/media/movies/Zombieland (2009)/Zombieland (2009) Remux-2160p.mkv", size: 58e9, quality: "Remux-2160p" } },
+  { path: "/data/media/movies/X-Men.2000.4K.HDR.2160p.BDRip", name: "X-Men.2000.4K.HDR.2160p.BDRip", media_type: "movie", is_dir: true, size: 21e9, videos: 1, quality: "Bluray-2160p", better: true,
+    kept: { id: 3, title: "X-Men (2000)", path: "/data/media/movies/X-Men (2000)", file_path: "/data/media/movies/X-Men (2000)/X-Men (2000) Bluray-1080p.mkv", size: 9e9, quality: "Bluray-1080p" } },
+  { path: "/data/media/tv/The Office US", name: "The Office US", media_type: "tv", is_dir: true, size: 120e9, videos: 201, quality: "WEBDL-720p", better: false,
+    kept: { id: 1, title: "The Office", path: "/data/media/tv/The Office (2005)", file_path: null, size: 240e9, quality: null } },
+];

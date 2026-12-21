@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Series } from "../api/types";
+import DuplicatesDialog, { useDuplicates } from "../components/DuplicatesDialog";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
@@ -28,6 +29,9 @@ export default function SeriesList() {
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
+  const dups = useDuplicates("tv");
+  const dupCount = dups.data?.length ?? 0;
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
   const apply = (list: Series[]) => {
@@ -64,6 +68,11 @@ export default function SeriesList() {
         actions={
           <>
             <ScanFoldersButton />
+            {dupCount > 0 && (
+              <Button icon={Icons.alert} onClick={() => setDupOpen(true)} title="Copies of titles already in the library">
+                {dupCount} {dupCount === 1 ? "duplicate" : "duplicates"}
+              </Button>
+            )}
             <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename folders and files to the naming formats">
               Rename files
             </Button>
@@ -182,6 +191,7 @@ export default function SeriesList() {
           );
         }}
       </QueryView>
+      {dupOpen && <DuplicatesDialog mediaType="tv" onClose={() => setDupOpen(false)} />}
       {renaming && <RenameDialog mediaType="tv" onClose={() => setRenaming(false)} />}
     </div>
   );

@@ -289,7 +289,21 @@ GET /api/library/rename?media_type=movie|tv → `RenamePlan[]` (only items that 
 POST /api/library/rename `{ media_type, ids: number[] }` → `RenameOutcome`
 Folders are renamed to the folder format; video files to the file format when `rename_movies`/`rename_episodes` is on (else they keep their names but still move into the right folder). A loose movie file in the root moves into its own folder. Season folders left empty are removed. Plex is asked to rescan each renamed folder.
 
-GET /api/library/unmatched → `{ path, name, media_type, reason }[]` (admin): what the last library scan found in the root folders but could not add (no TMDB match, or another copy of something already in the library)
+### Duplicate copies (admin)
+What the last library scan found in a root folder that is another copy of a movie or series already in the library (it could not be added: Argus keeps one copy per title).
+```ts
+interface Duplicate {
+  path: string; name: string; media_type: MediaType; is_dir: boolean;
+  size: number; videos: number;          // bytes on disk (whole folder) and video files in it
+  quality: string | null;                // from the largest video's name
+  better: boolean;                       // higher quality than the copy the library keeps
+  kept: { id: number; title: string; path: string; file_path: string | null; size: number | null; quality: string | null };
+}
+```
+GET /api/library/duplicates → `Duplicate[]`
+POST /api/library/duplicates/delete `{ paths: string[] }` → `{ deleted, freed, failed: { path, error }[] }` — deletes from disk, permanently. Only paths on the current list, directly inside a root folder, holding nothing the library uses; logged as a "deleted" history event on the kept title.
+
+GET /api/library/unmatched → `{ path, name, media_type, reason, duplicate_of?: number }[]` (admin): what the last library scan found in the root folders but could not add (no TMDB match, or another copy of something already in the library)
 GET /api/qualities → `Quality[]` (sorted by rank ascending = worst first)
 GET /api/profiles → `QualityProfile[]` · POST (without id) · PUT /api/profiles/{id} · DELETE /api/profiles/{id}
 

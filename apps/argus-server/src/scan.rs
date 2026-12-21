@@ -37,7 +37,9 @@ const MOVIE_DEPTH: usize = 3;
 const SERIES_DEPTH: usize = 4;
 
 /// Folder path → (when it last failed to match, why).
-static UNMATCHED: Lazy<Mutex<HashMap<String, (Instant, String)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// When a path failed to match, why, and the library entry it copies (if it's a duplicate).
+type Failed = (Instant, String, Option<i64>);
+static UNMATCHED: Lazy<Mutex<HashMap<String, Failed>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 /// Held while the scan runs and while files are renamed (rename.rs), so neither sees the other's
 /// half-done work: a file mid-rename looks deleted to the scan.
 pub static LIBRARY_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
@@ -51,6 +53,31 @@ pub struct Unmatched {
     pub name: String,
     pub media_type: String,
     pub reason: String,
+    /// The library entry this is another copy of (see duplicates.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<i64>,
+}
+
+/// A folder or file that is another copy of something already in the library.
+#[derive(Debug)]
+struct AnotherCopy {
+    what: &'static str,
+    id: i64,
+    path: String,
+}
+
+impl std::fmt::Display for AnotherCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "another copy of the {} in {}", self.what, self.path)
+    }
+}
+
+impl std::error::Error for AnotherCopy {}
+
+/// Forget a folder or file the scan could not add (it was deleted).
+pub fn forget_unmatched(path: &str) {
+    UNMATCHED.lock().unwrap().remove(path);
+    LAST_UNMATCHED.lock().unwrap().retain(|u| u.path != path);
 }
 
 /// The folders and files the last scan could not add, sorted by name.
@@ -361,13 +388,13 @@ async fn find_on_tmdb(state: &AppState, g: &Guess, media_type: &str) -> anyhow::
 }
 
 /// Skip a folder that recently failed to match; returns the remembered reason.
-fn recently_unmatched(path: &str) -> Option<String> {
+fn recently_unmatched(path: &str) -> Option<(String, Option<i64>)> {
     let map = UNMATCHED.lock().unwrap();
-    map.get(path).filter(|(at, _)| at.elapsed() < RETRY_UNMATCHED).map(|(_, why)| why.clone())
+    map.get(path).filter(|(at, ..)| at.elapsed() < RETRY_UNMATCHED).map(|(_, why, dup)| (why.clone(), *dup))
 }
 
-fn remember_unmatched(path: &str, why: String) {
-    UNMATCHED.lock().unwrap().insert(path.to_string(), (Instant::now(), why));
+fn remember_unmatched(path: &str, why: String, duplicate_of: Option<i64>) {
+    UNMATCHED.lock().unwrap().insert(path.to_string(), (Instant::now(), why, duplicate_of));
 }
 
 async fn default_profile(state: &AppState) -> anyhow::Result<i64> {
@@ -452,8 +479,8 @@ async fn scan_movies(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         if known_dirs.contains(&norm(&key)) || known_files.contains(key.as_str()) || (!e.is_dir && !is_video(&e.path)) {
             continue;
         }
-        if let Some(why) = recently_unmatched(&key) {
-            r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "movie".into(), reason: why });
+        if let Some((why, duplicate_of)) = recently_unmatched(&key) {
+            r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "movie".into(), reason: why, duplicate_of });
             continue;
         }
         match add_movie_from_disk(state, root, e).await {
@@ -461,8 +488,9 @@ async fn scan_movies(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
             Ok(false) => {}
             Err(err) => {
                 let why = format!("{err:#}");
-                remember_unmatched(&key, why.clone());
-                r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "movie".into(), reason: why });
+                let duplicate_of = err.downcast_ref::<AnotherCopy>().map(|c| c.id);
+                remember_unmatched(&key, why.clone(), duplicate_of);
+                r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "movie".into(), reason: why, duplicate_of });
             }
         }
     }
@@ -550,8 +578,8 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) 
         (stem, Video { path: e.path.clone(), size })
     };
     let tmdb_id = match_movie(state, &name, &best.path).await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
-    if let Some(other) = sqlx::query_scalar::<_, String>("SELECT path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
-        return Err(anyhow!("another copy of the movie in {other}"));
+    if let Some((id, path)) = sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
+        return Err(AnotherCopy { what: "movie", id, path }.into());
     }
     let opts = AddOptions {
         tmdb_id,
@@ -606,8 +634,8 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         if known_dirs.contains(&norm(&key)) {
             continue;
         }
-        if let Some(why) = recently_unmatched(&key) {
-            r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "tv".into(), reason: why });
+        if let Some((why, duplicate_of)) = recently_unmatched(&key) {
+            r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "tv".into(), reason: why, duplicate_of });
             continue;
         }
         match add_series_from_disk(state, root, e, r).await {
@@ -615,8 +643,9 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
             Ok(false) => {}
             Err(err) => {
                 let why = format!("{err:#}");
-                remember_unmatched(&key, why.clone());
-                r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "tv".into(), reason: why });
+                let duplicate_of = err.downcast_ref::<AnotherCopy>().map(|c| c.id);
+                remember_unmatched(&key, why.clone(), duplicate_of);
+                r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "tv".into(), reason: why, duplicate_of });
             }
         }
     }
@@ -630,8 +659,8 @@ async fn add_series_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry,
     }
     let guess = identify(&e.name);
     let tmdb_id = find_on_tmdb(state, &guess, "tv").await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
-    if let Some(other) = sqlx::query_scalar::<_, String>("SELECT path FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
-        return Err(anyhow!("another copy of the series in {other}"));
+    if let Some((id, path)) = sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
+        return Err(AnotherCopy { what: "series", id, path }.into());
     }
     let opts = AddSeriesOptions {
         base: AddOptions {
