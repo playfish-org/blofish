@@ -101,10 +101,6 @@ pub struct MovieDetail {
     pub poster_path: Option<String>,
     pub backdrop_path: Option<String>,
     pub imdb_id: Option<String>,
-    #[serde(default)]
-    pub genres: Vec<Genre>,
-    pub runtime: Option<i64>,
-    pub vote_average: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -129,14 +125,9 @@ pub struct TvDetail {
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
-    pub genres: Vec<Genre>,
-    #[serde(default)]
     pub seasons: Vec<SeasonSummary>,
     #[serde(default)]
-    pub episode_run_time: Vec<i64>,
-    #[serde(default)]
     pub external_ids: ExternalIds,
-    pub vote_average: Option<f64>,
 }
 
 impl TvDetail {
@@ -168,6 +159,10 @@ pub struct SeasonDetail {
 impl Tmdb {
     pub fn new(http: reqwest::Client, key: &str) -> Self {
         Self { http, key: key.trim().to_string() }
+    }
+
+    pub(crate) async fn get_json<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> anyhow::Result<T> {
+        self.get(path, query).await
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> anyhow::Result<T> {

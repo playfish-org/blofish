@@ -21,6 +21,7 @@ mod state;
 mod static_files;
 mod tasks;
 mod tmdb;
+mod tmdb_details;
 
 use anyhow::Context;
 use axum::Router;

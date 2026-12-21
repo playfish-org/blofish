@@ -49,6 +49,10 @@ struct DiscoverDetail {
     genres: Vec<String>,
     runtime: Option<i64>,
     seasons: Vec<Season>,
+    #[serde(flatten)]
+    extended: crate::tmdb_details::ExtendedFields,
+    recommendations: Vec<DiscoverItem>,
+    similar: Vec<DiscoverItem>,
 }
 
 /// Library + request lookups for a batch of items.
@@ -147,47 +151,38 @@ fn up(e: anyhow::Error) -> AppError {
 }
 
 async fn movie(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<DiscoverDetail>> {
-    let d = s.tmdb().await.movie(id).await.map_err(up)?;
-    let st = status(&s).await?;
-    let base = SearchItem {
-        media_type: Some("movie".into()),
-        id: d.id,
-        title: Some(d.title.clone()),
-        release_date: d.release_date.clone(),
-        overview: d.overview.clone(),
-        poster_path: d.poster_path.clone(),
-        backdrop_path: d.backdrop_path.clone(),
-        vote_average: d.vote_average,
-    };
-    Ok(Json(DiscoverDetail {
-        item: item(&s, &st, base).await?,
-        genres: d.genres.into_iter().map(|g| g.name).collect(),
-        runtime: d.runtime,
-        seasons: vec![],
-    }))
+    let raw = s.tmdb().await.movie_details(id).await.map_err(up)?;
+    detail(&s, raw, "movie").await
 }
 
 async fn tv(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<DiscoverDetail>> {
-    let d = s.tmdb().await.tv(id).await.map_err(up)?;
-    let st = status(&s).await?;
-    let base = SearchItem {
-        media_type: Some("tv".into()),
-        id: d.id,
-        title: Some(d.name.clone()),
-        release_date: d.first_air_date.clone(),
-        overview: d.overview.clone(),
-        poster_path: d.poster_path.clone(),
-        backdrop_path: d.backdrop_path.clone(),
-        vote_average: d.vote_average,
-    };
+    let raw = s.tmdb().await.tv_details(id).await.map_err(up)?;
+    detail(&s, raw, "tv").await
+}
+
+async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: &str) -> AppResult<Json<DiscoverDetail>> {
+    let region = s.settings().await.region;
+    let e = crate::tmdb_details::extend(raw, media_type, &region);
+    let st = status(s).await?;
+    let mut recommendations = Vec::with_capacity(e.recommendations.len());
+    for r in e.recommendations {
+        recommendations.push(item(s, &st, r).await?);
+    }
+    let mut similar = Vec::with_capacity(e.similar.len());
+    for r in e.similar {
+        similar.push(item(s, &st, r).await?);
+    }
     Ok(Json(DiscoverDetail {
-        item: item(&s, &st, base).await?,
-        genres: d.genres.into_iter().map(|g| g.name).collect(),
-        runtime: d.episode_run_time.first().copied(),
-        seasons: d
+        item: item(s, &st, e.base).await?,
+        genres: e.genres,
+        runtime: e.runtime,
+        seasons: e
             .seasons
             .into_iter()
             .map(|x| Season { season: x.season_number, name: x.name, episode_count: x.episode_count, air_date: x.air_date })
             .collect(),
+        extended: e.fields,
+        recommendations,
+        similar,
     }))
 }

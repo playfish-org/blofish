@@ -20,6 +20,8 @@ pub struct Settings {
     pub min_seeders: u32,
     /// FlareSolverr address for sites behind Cloudflare/DDoS-Guard bot checks; empty = off.
     pub flaresolverr_url: String,
+    /// ISO 3166-1 country for age ratings, release dates and where to stream.
+    pub region: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,6 +50,7 @@ impl Default for Settings {
             auto_approve_admin_requests: true,
             min_seeders: 1,
             flaresolverr_url: std::env::var("ARGUS_FLARESOLVERR_URL").unwrap_or_default(),
+            region: "US".into(),
         }
     }
 }

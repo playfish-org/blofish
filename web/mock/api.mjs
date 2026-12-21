@@ -94,6 +94,19 @@ function posterSvg(title, seed, wide) {
 <path d="M0 ${h * 0.7} Q ${w * 0.3} ${h * 0.55} ${w * 0.6} ${h * 0.68} T ${w} ${h * 0.62} V ${h} H 0 Z" fill="#000" opacity="0.35"/>
 ${text}</svg>`;
 }
+// Cast photos ("h"): a tinted portrait with a head-and-shoulders shape. Provider logos ("l"): a square with initials.
+function headSvg(name, seed) {
+  const [a, b] = PALETTES[seed % PALETTES.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="185" height="278" viewBox="0 0 185 278">
+<rect width="185" height="278" fill="${a}"/><circle cx="92" cy="105" r="46" fill="${b}" opacity="0.9"/>
+<path d="M10 278c0-60 37-95 82-95s83 35 83 95z" fill="${b}" opacity="0.75"/><title>${esc(name)}</title></svg>`;
+}
+function logoSvg(name, seed) {
+  const [a, b] = PALETTES[(seed + 3) % PALETTES.length];
+  const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="92" height="92" viewBox="0 0 92 92">
+<rect width="92" height="92" fill="${a}"/><text x="46" y="58" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="${b}">${esc(initials)}</text></svg>`;
+}
 const img = (kind, title, seed) => `/mock-img/${kind}/${seed}/${encodeURIComponent(title)}.svg`;
 
 // ---------- static-ish data ----------
@@ -116,7 +129,7 @@ const state = {
     tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://argus-torrent:9091", torrent_api_key: "secret",
     plex_url: "http://192.168.1.10:32400", plex_token: "", flaresolverr_url: "http://flaresolverr:8191", import_mode: "hardlink", rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
-    hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1,
+    hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, region: "US",
   },
   rootfolders: [
     { id: 1, path: "/data/media/movies", media_type: "movie", free_space: 3.2e12 },
@@ -232,12 +245,74 @@ function discoverDetail(type, tmdbId) {
   if (idx < 0 || idx >= list.length) return null;
   const item = discoverItem(type, idx);
   const n = type === "tv" ? 2 + (idx % 3) : 0;
+  const movie = type === "movie";
+  const year = list[idx][1];
+  const seasons = movie ? [] : [{ season: 0, name: "Specials", episode_count: 2, air_date: null },
+    ...Array.from({ length: n }, (_, k) => ({ season: k + 1, name: `Season ${k + 1}`, episode_count: 8 + ((k + 1 + idx) % 3), air_date: `${year + k}-03-01` }))];
+  // Other titles from the catalogue, so their badges (requested, in library, available) vary.
+  const others = allDiscover().filter((o) => !(o.media_type === type && o.tmdb_id === tmdbId));
+  const rot = (k) => others.slice(k % others.length).concat(others.slice(0, k % others.length));
+  const providers = [
+    { name: "Fjordflix", kind: "stream" }, { name: "Moss+", kind: "stream" }, { name: "Troll TV", kind: "ads" },
+    { name: "Bridge Video", kind: "rent" }, { name: "Bridge Video", kind: "buy" }, { name: "Stonestore", kind: "buy" },
+    { name: "Ferry Free", kind: "free" },
+  ].filter((_, k) => (k + idx) % 3 !== 0).map((p) => ({ ...p, logo_url: p.name === "Ferry Free" ? null : img("l", p.name, p.name.length) }));
   return {
-    ...item, genres: [GENRES[idx % 6], GENRES[(idx + 2) % 6]], runtime: type === "movie" ? 95 + idx * 4 : 48,
-    seasons: type === "tv" ? [{ season: 0, name: "Specials", episode_count: 2, air_date: null },
-      ...Array.from({ length: n }, (_, k) => ({ season: k + 1, name: `Season ${k + 1}`, episode_count: 8 + ((k + 1 + idx) % 3), air_date: `${list[idx][1] + k}-03-01` }))] : [],
+    ...item, genres: [GENRES[idx % 6], GENRES[(idx + 2) % 6]], runtime: movie ? 95 + idx * 4 : 48, seasons,
+    tagline: idx % 5 === 4 ? null : TAGLINES[idx % TAGLINES.length],
+    status: movie ? (year >= 2025 ? "Post Production" : "Released") : idx % 2 ? "Ended" : "Returning Series",
+    certification: movie ? ["PG-13", "R", "PG", "G", null][idx % 5] : ["TV-MA", "TV-14", "TV-PG"][idx % 3],
+    vote_count: Math.round(800 + ((idx * 7919) % 24000)),
+    imdb_id: idx % 4 === 2 ? null : `tt${String(1000000 + idx * 4517).padStart(7, "0")}`,
+    original_language: idx % 4 === 3 ? "Norwegian" : "English",
+    production_countries: idx % 4 === 3 ? [{ code: "NO", name: "Norway" }, { code: "SE", name: "Sweden" }]
+      : idx % 3 === 1 ? [{ code: "GB", name: "United Kingdom" }, { code: "US", name: "United States of America" }] : [{ code: "US", name: "United States of America" }],
+    studios: ["Granite Pictures", "Lantern House Films", "Old Bridge Productions", "Fjordlight Studios"].slice(0, 1 + (idx % 3)),
+    networks: movie ? [] : [["Fjordflix"], ["NRK1", "Moss+"], ["Troll TV"]][idx % 3],
+    // One movie without money figures to exercise the empty case.
+    budget: movie && idx !== 1 && idx % 4 !== 3 ? (20 + idx * 9) * 1_000_000 : null,
+    revenue: movie && idx !== 1 ? (35 + idx * 31) * 1_000_000 + 412_337 : null,
+    release_dates: movie ? [
+      ...(idx % 2 ? [{ kind: "premiere", date: `${year}-02-11` }] : []),
+      { kind: "theatrical", date: `${year}-03-01` },
+      ...(year < 2025 ? [{ kind: "digital", date: `${year}-05-14` }, { kind: "physical", date: `${year}-07-02` }] : []),
+    ] : [],
+    first_air_date: movie ? null : `${year}-03-01`,
+    last_air_date: movie ? null : `${year + n - 1}-05-10`,
+    number_of_seasons: movie ? null : n,
+    number_of_episodes: movie ? null : seasons.filter((x) => x.season > 0).reduce((a, x) => a + x.episode_count, 0),
+    crew: movie ? [
+      { job: "Director", names: [CREW[idx % CREW.length]] },
+      { job: "Screenplay", names: [CREW[(idx + 1) % CREW.length], CREW[(idx + 2) % CREW.length]] },
+      ...(idx % 2 ? [{ job: "Novel", names: ["Peter Christen Asbjørnsen"] }] : []),
+      { job: "Editor", names: [CREW[(idx + 3) % CREW.length]] },
+      { job: "Producer", names: [CREW[(idx + 4) % CREW.length], CREW[(idx + 5) % CREW.length]] },
+      { job: "Original Music Composer", names: [CREW[(idx + 6) % CREW.length]] },
+    ] : [
+      { job: "Creator", names: [CREW[idx % CREW.length]] },
+      { job: "Executive Producer", names: [CREW[(idx + 4) % CREW.length], CREW[(idx + 5) % CREW.length], CREW[(idx + 7) % CREW.length]] },
+    ],
+    cast: Array.from({ length: movie ? 14 : 10 }, (_, k) => {
+      const [name, character] = CAST[(k + idx) % CAST.length];
+      return { name, character: character || null, profile_url: (k + idx) % 4 === 3 ? null : img("h", name, k + idx) };
+    }),
+    keywords: KEYWORDS.filter((_, k) => (k + idx) % 3 !== 1),
+    recommendations: rot(idx * 3).slice(0, 12),
+    similar: idx % 6 === 5 ? [] : rot(idx * 5 + 7).slice(0, 9),
+    watch_providers: providers,
+    watch_link: providers.length ? `https://www.themoviedb.org/${type}/${tmdbId}/watch?locale=${state.settings.region}` : null,
+    tmdb_url: `https://www.themoviedb.org/${type}/${tmdbId}`,
   };
 }
+const CAST = [
+  ["Ingrid Bergstrand", "Old Grete"], ["Tobias Lund", "The Troll"], ["Maren Solheim", "Billy (voice)"], ["Anders Kvist", "Ferryman"],
+  ["Sofia Halvorsen", "Lantern Keeper"], ["Jonas Eide", ""], ["Freya Dahl", "Middle Goat"], ["Henrik Berg", "Toll Collector"],
+  ["Astrid Nyberg", "The Moss Witch"], ["Lars Aune", "Villager #2"], ["Elin Fosse", "Young Grete"], ["Magnus Rød", "Biggest Goat"],
+  ["Kari Moen", "Narrator"], ["Ola Strand", "Bridge Inspector"], ["Sigrid Holm", "Herself"], ["Erik Vang", "Night Watchman"],
+];
+const CREW = ["Hanne Skog", "Petter Lie", "Vilde Aas", "Rune Haugen", "Nora Bakke", "Even Lunde", "Tuva Sæther", "Mats Engen"];
+const TAGLINES = ["Every bridge has a price.", "Some tolls are paid in moss.", "Don't look under the bridge.", "Three goats. One troll. No exceptions."];
+const KEYWORDS = ["troll", "bridge", "folklore", "norway", "goat", "based on fairy tale", "small town", "friendship", "moss"];
 
 // Queue + torrents with live-ish progress
 const T0 = Date.now();
@@ -751,7 +826,8 @@ export function handle(req, res, next) {
     const [, , kind, seed, name] = url.pathname.split("/");
     res.setHeader("Content-Type", "image/svg+xml");
     res.setHeader("Cache-Control", "max-age=3600");
-    return res.end(posterSvg(decodeURIComponent(name.replace(/\.svg$/, "")), Number(seed), kind === "b"));
+    const title = decodeURIComponent(name.replace(/\.svg$/, ""));
+    return res.end(kind === "h" ? headSvg(title, Number(seed)) : kind === "l" ? logoSvg(title, Number(seed)) : posterSvg(title, Number(seed), kind === "b"));
   }
   if (!url.pathname.startsWith("/api/")) return next();
   route(req, res, url).catch((e) => fail(res, 500, String(e?.message ?? e)));
