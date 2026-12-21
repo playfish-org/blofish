@@ -3,7 +3,8 @@
 use crate::db;
 use crate::downloads::DownloadRow;
 use crate::history;
-use crate::library::{self, folder_name, sanitize};
+use crate::library;
+use crate::naming;
 use crate::parser;
 use crate::quality;
 use crate::requests;
@@ -110,6 +111,11 @@ pub async fn import(state: &AppState, dl: &DownloadRow, t: &TorrentInfo) -> anyh
     Ok(summary)
 }
 
+/// The release's own file name, for when renaming is off.
+fn original_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 fn pick_quality(release: quality::Quality, file: &Path) -> quality::Quality {
     if release.id != "unknown" {
         return release;
@@ -121,7 +127,13 @@ async fn import_movie(state: &AppState, dl: &DownloadRow, movie_id: i64, files: 
     let m = library::movie_row(&state.db, movie_id).await.map_err(|_| anyhow!("movie was removed from the library"))?;
     let file = files.iter().max_by_key(|f| f.size).unwrap();
     let q = pick_quality(rq, &file.path);
-    let name = format!("{} [{}].{}", folder_name(&m.title, m.year), q.name, ext(&file.path));
+    let set = state.settings().await;
+    let name = if set.rename_movies {
+        let nm = naming::Movie { title: &m.title, year: m.year, imdb_id: m.imdb_id.as_deref(), tmdb_id: m.tmdb_id };
+        format!("{}.{}", naming::movie_file(&set, &nm, q.name), ext(&file.path))
+    } else {
+        original_name(&file.path)
+    };
     let dest = Path::new(&m.path).join(name);
     transfer(&file.path, &dest, mode).await?;
     remove_old(m.file_path.as_deref(), &dest).await;
@@ -156,6 +168,8 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
     let eps = library::episodes(&state.db, series_id).await?;
     let grabbed: Vec<i64> = serde_json::from_str(&dl.episode_ids).unwrap_or_default();
     let release = parser::parse(&dl.title);
+    let set = state.settings().await;
+    let series_name = naming::Series { title: &s.title, year: s.year, imdb_id: s.imdb_id.as_deref(), tvdb_id: s.tvdb_id, tmdb_id: s.tmdb_id };
     let mut imported = 0;
     let mut skipped = Vec::new();
     for f in files {
@@ -196,9 +210,14 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
         } else {
             first.code()
         };
-        let ep_title = if targets.len() == 1 && !first.title.is_empty() { format!(" - {}", first.title) } else { String::new() };
-        let name = sanitize(&format!("{} - {code}{ep_title} [{}]", s.title, q.name));
-        let dest = Path::new(&s.path).join(format!("Season {season:02}")).join(format!("{name}.{}", ext(&f.path)));
+        let name = if set.rename_episodes {
+            let eps: Vec<naming::Episode> =
+                targets.iter().map(|e| naming::Episode { episode: e.episode, title: &e.title, air_date: e.air_date.as_deref() }).collect();
+            format!("{}.{}", naming::episode_file(&set, &series_name, season, &eps, q.name), ext(&f.path))
+        } else {
+            fname.clone()
+        };
+        let dest = Path::new(&s.path).join(naming::season_folder(&set, season)).join(name);
         transfer(&f.path, &dest, mode).await?;
         for e in &targets {
             remove_old(e.file_path.as_deref(), &dest).await;

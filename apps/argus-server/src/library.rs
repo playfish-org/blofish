@@ -2,6 +2,7 @@
 
 use crate::db;
 use crate::error::{bad, AppError, AppResult};
+use crate::naming;
 use crate::quality;
 use crate::state::AppState;
 use crate::tmdb;
@@ -149,30 +150,6 @@ pub async fn adopt(db: &SqlitePool, media_type: &str, id: i64) -> AppResult<()> 
     Ok(())
 }
 
-// ------------------------------------------------------------------ naming
-
-pub fn sanitize(name: &str) -> String {
-    let s: String = name
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' => '-',
-            ':' => ' ',
-            '<' | '>' | '"' | '|' | '?' | '*' => ' ',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect();
-    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    s.trim_matches(|c: char| c == '.' || c == ' ').to_string()
-}
-
-pub fn folder_name(title: &str, year: Option<i64>) -> String {
-    match year {
-        Some(y) => sanitize(&format!("{title} ({y})")),
-        None => sanitize(title),
-    }
-}
-
 pub fn join(root: &str, name: &str) -> String {
     PathBuf::from(root).join(name).to_string_lossy().into_owned()
 }
@@ -313,7 +290,13 @@ pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> 
     }
     let d = state.tmdb().await.movie(o.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.release_date);
-    let path = o.path.clone().unwrap_or_else(|| join(&root.path, &folder_name(&d.title, year)));
+    let path = match &o.path {
+        Some(p) => p.clone(),
+        None => {
+            let m = naming::Movie { title: &d.title, year, imdb_id: d.imdb_id.as_deref(), tmdb_id: d.id };
+            join(&root.path, &naming::movie_folder(&state.settings().await, &m))
+        }
+    };
     let id = sqlx::query(
         "INSERT INTO movies (tmdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, monitored,
          quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -559,7 +542,13 @@ pub async fn add_series(state: &AppState, o: &AddSeriesOptions) -> AppResult<Ser
     }
     let d = state.tmdb().await.tv(o.base.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.first_air_date);
-    let path = o.base.path.clone().unwrap_or_else(|| join(&root.path, &folder_name(&d.name, year)));
+    let path = match &o.base.path {
+        Some(p) => p.clone(),
+        None => {
+            let x = naming::Series { title: &d.name, year, imdb_id: d.external_ids.imdb_id.as_deref(), tvdb_id: d.external_ids.tvdb_id, tmdb_id: d.id };
+            join(&root.path, &naming::series_folder(&state.settings().await, &x))
+        }
+    };
     let id = sqlx::query(
         "INSERT INTO series (tmdb_id, tvdb_id, imdb_id, title, year, overview, poster_url, backdrop_url, status, monitored,
          quality_profile_id, root_folder_id, path, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -649,13 +638,6 @@ pub async fn refresh_series(state: &AppState, id: i64, initial: Option<(MonitorM
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sanitizes() {
-        assert_eq!(sanitize("Mission: Impossible / Fallout?"), "Mission Impossible - Fallout");
-        assert_eq!(folder_name("Alien", Some(1979)), "Alien (1979)");
-        assert_eq!(sanitize("  ...Hidden.  "), "Hidden");
-    }
 
     #[test]
     fn profile_logic() {

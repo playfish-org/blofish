@@ -36,6 +36,28 @@ interface Settings {
   hunter_max_searches_per_hour: number;
   auto_approve_admin_requests: boolean;
   min_seeders: number;
+  // Naming: Radarr/Sonarr-style formats for new folders and imported files (existing files keep their names).
+  rename_movies: boolean;            // false = keep the release's file name (default true)
+  rename_episodes: boolean;          // (default true)
+  replace_illegal_characters: boolean; // / → +, ? → !, * → -; false = remove them (default true)
+  colon_replacement: "delete" | "dash" | "space_dash" | "space_dash_space" | "smart"; // smart: "A: B" → "A - B" (default)
+  movie_folder_format: string;       // default "{Movie Title} ({Release Year})"
+  movie_file_format: string;         // default "{Movie Title} ({Release Year}) {Quality Full}"; needs a movie title token
+  series_folder_format: string;      // default "{Series Title} ({Series Year})"
+  season_folder_format: string;      // default "Season {season:00}"; season 0 is always "Specials"
+  episode_file_format: string;       // default "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}"; needs {season} and {episode}
+  multi_episode_style: "extend" | "duplicate" | "repeat" | "scene" | "range" | "prefixed_range"; // S01E01-02-03 · S01E01.S01E02 · S01E01E02 · S01E01-E02 · S01E01-03 · S01E01-E03
+}
+// Tokens (case-insensitive; "{Movie.Title}" / "{Movie_Title}" also joins the words with . or _; "{season:00}" pads):
+//   movies:   {Movie Title} {Movie CleanTitle} {Movie TitleThe} {Release Year} {Quality Full} {Quality Title} {ImdbId} {TmdbId}
+//   series:   {Series Title} {Series CleanTitle} {Series TitleThe} {Series Year} {ImdbId} {TvdbId} {TmdbId}
+//   episodes: {season} {episode} {Episode Title} {Episode CleanTitle} {Air-Date} {Air Date} {Quality Full} {Quality Title}
+// Brackets left empty by a missing value are dropped. Quality tokens aren't allowed in folder formats.
+
+export interface NamingExamples {
+  movie_folder: string; movie_file: string; series_folder: string; season_folder: string;
+  single_episode: string; multi_episode: string;
+  errors: string[];                  // what's wrong with the formats; PUT /api/settings refuses the first with 400
 }
 
 interface TestResult { ok: boolean; message: string }
@@ -245,6 +267,7 @@ GET /api/users → `User[]` · POST /api/users `{username,password,role}` → `U
 ### Settings
 GET /api/settings → `Settings` · PUT /api/settings `Settings` → `Settings`
 POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses saved settings)
+POST /api/settings/naming/examples `Settings` (unsaved) → `NamingExamples` (the formats applied to sample titles)
 
 ### Root folders / qualities / profiles
 GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` (starts a library scan) · DELETE /api/rootfolders/{id}

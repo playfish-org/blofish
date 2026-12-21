@@ -26,6 +26,44 @@ pub struct Settings {
     pub library_scan_interval_minutes: u32,
     /// Add folders the scan doesn't know to the library (matched on TMDB by name).
     pub library_scan_add_new: bool,
+
+    // Naming (see naming.rs). Formats use Radarr/Sonarr tokens.
+    /// Name imported movie files with `movie_file_format`; off keeps the release's file name.
+    pub rename_movies: bool,
+    /// Name imported episode files with `episode_file_format`; off keeps the release's file name.
+    pub rename_episodes: bool,
+    /// Swap characters Windows shares refuse for look-alikes (/ → +, ? → !); off removes them.
+    pub replace_illegal_characters: bool,
+    pub colon_replacement: ColonReplacement,
+    pub movie_folder_format: String,
+    pub movie_file_format: String,
+    pub series_folder_format: String,
+    pub season_folder_format: String,
+    pub episode_file_format: String,
+    pub multi_episode_style: MultiEpisodeStyle,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ColonReplacement {
+    Delete,
+    Dash,
+    SpaceDash,
+    SpaceDashSpace,
+    Smart,
+}
+
+/// How a file holding several episodes is named: S01E01-02-03 (extend), S01E01.S01E02 (duplicate),
+/// S01E01E02 (repeat), S01E01-E02 (scene), S01E01-03 (range), S01E01-E03 (prefixed range).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiEpisodeStyle {
+    Extend,
+    Duplicate,
+    Repeat,
+    Scene,
+    Range,
+    PrefixedRange,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,6 +95,16 @@ impl Default for Settings {
             region: "US".into(),
             library_scan_interval_minutes: 30,
             library_scan_add_new: true,
+            rename_movies: true,
+            rename_episodes: true,
+            replace_illegal_characters: true,
+            colon_replacement: ColonReplacement::Smart,
+            movie_folder_format: "{Movie Title} ({Release Year})".into(),
+            movie_file_format: "{Movie Title} ({Release Year}) {Quality Full}".into(),
+            series_folder_format: "{Series Title} ({Series Year})".into(),
+            season_folder_format: "Season {season:00}".into(),
+            episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}".into(),
+            multi_episode_style: MultiEpisodeStyle::Extend,
         }
     }
 }

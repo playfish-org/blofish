@@ -78,6 +78,7 @@ export const api = {
     get: () => get<T.Settings>("/settings"),
     save: (s: T.Settings) => put<T.Settings>("/settings", s),
     test: (target: T.TestTarget) => post<T.TestResult>(`/settings/test/${target}`),
+    namingExamples: (s: T.Settings) => post<T.NamingExamples>("/settings/naming/examples", s),
   },
   rootFolders: {
     list: () => get<T.RootFolder[]>("/rootfolders"),

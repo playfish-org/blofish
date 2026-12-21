@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useDeferredValue, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { MediaType, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, User } from "../api/types";
+import type { ColonReplacement, MediaType, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, User } from "../api/types";
 import { Icons } from "../components/icons";
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -394,8 +394,137 @@ function MediaTab() {
   return (
     <>
       <RootFoldersPanel />
+      <NamingPanel />
       <LibraryScanPanel />
     </>
+  );
+}
+
+const COLON_OPTIONS: [ColonReplacement, string][] = [
+  ["smart", "Smart replace (“Title: Sub” → “Title - Sub”)"],
+  ["dash", "Replace with dash"],
+  ["space_dash", "Replace with space dash"],
+  ["space_dash_space", "Replace with space dash space"],
+  ["delete", "Delete"],
+];
+
+const MULTI_OPTIONS: [MultiEpisodeStyle, string][] = [
+  ["extend", "Extend: S01E01-02-03"],
+  ["duplicate", "Duplicate: S01E01.S01E02"],
+  ["repeat", "Repeat: S01E01E02E03"],
+  ["scene", "Scene: S01E01-E02-E03"],
+  ["range", "Range: S01E01-03"],
+  ["prefixed_range", "Prefixed range: S01E01-E03"],
+];
+
+const MOVIE_TOKENS = ["{Movie Title}", "{Movie CleanTitle}", "{Movie TitleThe}", "{Release Year}", "{Quality Full}", "{ImdbId}", "{TmdbId}"];
+const SERIES_TOKENS = ["{Series Title}", "{Series CleanTitle}", "{Series TitleThe}", "{Series Year}", "{ImdbId}", "{TvdbId}", "{TmdbId}"];
+const EPISODE_TOKENS = ["{season:00}", "{episode:00}", "{Episode Title}", "{Episode CleanTitle}", "{Air-Date}", "{Quality Full}"];
+
+const NAMING_KEYS = [
+  "rename_movies", "rename_episodes", "replace_illegal_characters", "colon_replacement", "movie_folder_format", "movie_file_format",
+  "series_folder_format", "season_folder_format", "episode_file_format", "multi_episode_style",
+] as const;
+
+/** Radarr/Sonarr-style naming, with each format shown applied to a sample title as you type. */
+function NamingPanel() {
+  const form = useSettingsForm();
+  // Only the naming fields drive the examples, so other edits don't refetch them.
+  const naming = form.value ? JSON.stringify(NAMING_KEYS.map((k) => form.value![k])) : "";
+  const deferred = useDeferredValue(naming);
+  const examples = useQuery({
+    queryKey: ["settings", "naming", deferred],
+    queryFn: () => api.settings.namingExamples(form.value!),
+    enabled: !!form.value,
+    placeholderData: (prev) => prev,
+  });
+  const ex = examples.data;
+  const errorFor = (label: string) => ex?.errors.find((e) => e.startsWith(label));
+  const example = (label: string, ...lines: (string | undefined)[]) => {
+    const err = errorFor(label);
+    if (err) return <span className="naming-error">{err}</span>;
+    return lines.filter(Boolean).map((l) => (
+      <span key={l} className="naming-example">
+        {l}
+      </span>
+    ));
+  };
+  return (
+    <SettingsShell form={form}>
+      {(s) => (
+        <section className="panel">
+          <h3>Naming</h3>
+          <p className="muted small">
+            How Argus names the folders it creates and the files it imports. Tokens work as in Radarr and Sonarr; brackets left empty by a
+            missing value are dropped. Files already in the library keep their names.
+          </p>
+          <div className="toggle-list">
+            <Toggle checked={s.rename_movies} onChange={(v) => form.set("rename_movies", v)} label="Rename movies (off keeps the release's file name)" />
+            <Toggle checked={s.rename_episodes} onChange={(v) => form.set("rename_episodes", v)} label="Rename episodes (off keeps the release's file name)" />
+            <Toggle
+              checked={s.replace_illegal_characters}
+              onChange={(v) => form.set("replace_illegal_characters", v)}
+              label="Replace illegal characters (/ becomes +, ? becomes !); off removes them"
+            />
+          </div>
+          <div className="form-grid">
+            <Field label="Colon replacement">
+              <select value={s.colon_replacement} onChange={(e) => form.set("colon_replacement", e.target.value as ColonReplacement)}>
+                {COLON_OPTIONS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Multi-episode style">
+              <select value={s.multi_episode_style} onChange={(e) => form.set("multi_episode_style", e.target.value as MultiEpisodeStyle)}>
+                {MULTI_OPTIONS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <div className="naming-fields">
+            <Field label="Movie folder format" hint={example("Movie folder format", ex?.movie_folder)}>
+              <input className="mono" value={s.movie_folder_format} onChange={(e) => form.set("movie_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Movie file format" hint={example("Movie file format", ex?.movie_file)}>
+              <input className="mono" value={s.movie_file_format} onChange={(e) => form.set("movie_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Series folder format" hint={example("Series folder format", ex?.series_folder)}>
+              <input className="mono" value={s.series_folder_format} onChange={(e) => form.set("series_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Season folder format" hint={example("Season folder format", ex?.season_folder)}>
+              <input className="mono" value={s.season_folder_format} onChange={(e) => form.set("season_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field
+              label="Episode file format"
+              hint={example("Episode file format", ex && `Single: ${ex.single_episode}`, ex && `Multi: ${ex.multi_episode}`)}
+            >
+              <input className="mono" value={s.episode_file_format} onChange={(e) => form.set("episode_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+          </div>
+          <details className="naming-tokens">
+            <summary>Tokens</summary>
+            <dl>
+              <dt>Movies</dt>
+              <dd>{MOVIE_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Series</dt>
+              <dd>{SERIES_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Episodes</dt>
+              <dd>{EPISODE_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+            </dl>
+            <p className="muted small">
+              Names ignore case. Write <code>{"{Movie.Title}"}</code> or <code>{"{Movie_Title}"}</code> to put dots or underscores between the
+              words. Numbers pad with zeros: <code>{"{season:00}"}</code> gives 01. Season 0 always goes in “Specials”.
+            </p>
+          </details>
+        </section>
+      )}
+    </SettingsShell>
   );
 }
 

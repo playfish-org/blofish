@@ -310,10 +310,19 @@ fn pick(results: &[SearchItem], g: &Guess, year_slack: i64) -> Option<i64> {
         return Some(r.id);
     }
     // A folder named in another language: trust TMDB's top hit when the year agrees exactly.
+    // Not when the hit's title holds every word of ours: then it's a longer title about the same
+    // thing ("James Bond Spectre" → "James Bond's Spectre with Jonathan Ross", a TV special).
     match (results.first(), g.year) {
-        (Some(r), Some(y)) if tmdb::year_of(&r.release_date) == Some(y) => Some(r.id),
+        (Some(r), Some(y)) if tmdb::year_of(&r.release_date) == Some(y) && !extends(r.title.as_deref().unwrap_or(""), &g.title) => Some(r.id),
         _ => None,
     }
+}
+
+/// Every word of `ours` is in `theirs`.
+fn extends(theirs: &str, ours: &str) -> bool {
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<HashSet<_>>();
+    let (theirs, ours) = (words(theirs), words(ours));
+    !ours.is_empty() && ours.is_subset(&theirs)
 }
 
 async fn find_on_tmdb(state: &AppState, g: &Guess, media_type: &str) -> anyhow::Result<Option<i64>> {
@@ -782,6 +791,11 @@ mod tests {
         // Same title, several years: the closest one.
         let res = vec![item(10, "Dracula", "2025-07-30"), item(11, "Dracula", "1931-02-12"), item(12, "Dracula", "1992-11-13")];
         assert_eq!(pick(&res, &identify("Dracula (1992)"), 2), Some(12));
+        // Top hit of the same year: trusted for another language, not for a longer title on ours.
+        let res = vec![item(20, "James Bond's Spectre with Jonathan Ross", "2015-10-25")];
+        assert_eq!(pick(&res, &identify("James.Bond.Spectre 2015 1080p BluRay x264 DTS-JYK"), 0), None);
+        let res = vec![item(21, "The Intouchables", "2011-11-02")];
+        assert_eq!(pick(&res, &identify("Intouchables (2011)"), 0), Some(21));
     }
 
     #[test]

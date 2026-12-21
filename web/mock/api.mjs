@@ -131,6 +131,10 @@ const state = {
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
     hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, region: "US",
     library_scan_interval_minutes: 30, library_scan_add_new: true,
+    rename_movies: true, rename_episodes: true, replace_illegal_characters: true, colon_replacement: "smart",
+    movie_folder_format: "{Movie Title} ({Release Year})", movie_file_format: "{Movie Title} ({Release Year}) {Quality Full}",
+    series_folder_format: "{Series Title} ({Series Year})", season_folder_format: "Season {season:00}",
+    episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}", multi_episode_style: "extend",
   },
   rootfolders: [
     { id: 1, path: "/data/media/movies", media_type: "movie", free_space: 3.2e12 },
@@ -579,7 +583,12 @@ async function route(req, res, url) {
           return send(res, 200, state.settings.flaresolverr_url ? { ok: true, message: "FlareSolverr is ready (version 3.5.2)" } : { ok: false, message: "FlareSolverr URL is not set" });
         return send(res, 200, { ok: true, message: t === "tmdb" ? "TMDB key works" : "Connected to Plex (2 library sections)" });
       }
-      if (method === "PUT") state.settings = { ...state.settings, ...body };
+      if (parts[1] === "naming") return send(res, 200, namingExamples({ ...state.settings, ...body }));
+      if (method === "PUT") {
+        const errors = namingExamples({ ...state.settings, ...body }).errors;
+        if (errors.length) return send(res, 400, { error: errors[0] });
+        state.settings = { ...state.settings, ...body };
+      }
       return send(res, 200, state.settings);
     }
     case "rootfolders": {
@@ -843,4 +852,35 @@ export function handle(req, res, next) {
   }
   if (!url.pathname.startsWith("/api/")) return next();
   route(req, res, url).catch((e) => fail(res, 500, String(e?.message ?? e)));
+}
+
+// A rough copy of naming.rs, enough to try the settings page.
+function namingExamples(s) {
+  const colon = { delete: "", dash: "-", space_dash: " -", space_dash_space: " - " };
+  const clean = (v) => {
+    v = s.colon_replacement === "smart" ? v.replaceAll(": ", " - ").replaceAll(":", "-") : v.replaceAll(":", colon[s.colon_replacement]);
+    return s.replace_illegal_characters ? v.replaceAll("/", "+").replaceAll("?", "!") : v.replace(/[/?]/g, "");
+  };
+  const values = {
+    "movie title": "The Movie: Title", "release year": "2010", "quality full": "Bluray-1080p", "quality title": "Bluray-1080p", imdbid: "tt0066921", tmdbid: "345691",
+    "series title": "The Series Title's!", "series year": "2010", "episode title": "Episode Title (1)", "air-date": "2013-10-30", tvdbid: "12345",
+  };
+  const render = (f, extra = {}) =>
+    f.replace(/\{([^{}:]+)(?::(0*))?\}/g, (all, name, pad) => {
+      const k = name.trim().toLowerCase().replace(/[._]/g, " ");
+      if (k === "season" || k === "episode") return String(extra[k] ?? 1).padStart(pad?.length || 1, "0");
+      const v = extra[k] ?? values[k];
+      return v === undefined ? all : clean(v);
+    }).replace(/\s+/g, " ").trim();
+  const errors = [];
+  if (!/\{movie[ ._]?(title|cleantitle|titlethe)\}/i.test(s.movie_file_format)) errors.push("Movie file format needs {Movie Title}");
+  if (!/\{season/i.test(s.episode_file_format) || !/\{episode(:0*)?\}/i.test(s.episode_file_format)) errors.push("Episode file format needs {season} and {episode}");
+  const multi = { extend: "S01E01-02-03", duplicate: "S01E01.S01E02.S01E03", repeat: "S01E01E02E03", scene: "S01E01-E02-E03", range: "S01E01-03", prefixed_range: "S01E01-E03" }[s.multi_episode_style];
+  return {
+    movie_folder: render(s.movie_folder_format), movie_file: render(s.movie_file_format) + ".mkv",
+    series_folder: render(s.series_folder_format), season_folder: render(s.season_folder_format),
+    single_episode: render(s.episode_file_format, { "quality full": "WEBDL-1080p" }) + ".mkv",
+    multi_episode: render(s.episode_file_format.replace(/S\{season(:0*)?\}E\{episode(:0*)?\}/i, multi), { "episode title": "Episode Title", "quality full": "WEBDL-1080p" }) + ".mkv",
+    errors,
+  };
 }

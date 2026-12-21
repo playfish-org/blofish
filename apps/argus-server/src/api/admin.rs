@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}", put(update_user).delete(delete_user))
         .route("/settings", get(get_settings).put(put_settings))
         .route("/settings/test/{what}", post(test_settings))
+        .route("/settings/naming/examples", post(naming_examples))
         .route("/rootfolders", get(list_roots).post(add_root))
         .route("/rootfolders/{id}", axum::routing::delete(delete_root))
         .route("/qualities", get(qualities))
@@ -124,10 +125,18 @@ async fn put_settings(State(s): State<AppState>, _a: Admin, Json(new): Json<Sett
     if new.rss_interval_minutes != 0 && new.rss_interval_minutes < 5 {
         return Err(bad("RSS interval must be 0 (off) or at least 5 minutes"));
     }
+    if let Some(e) = crate::naming::validate(&new).into_iter().next() {
+        return Err(bad(&e));
+    }
     settings::save(&s.db, &new).await?;
     cardigann::flaresolverr::configure(&new.flaresolverr_url);
     *s.settings.write().await = new.clone();
     Ok(Json(new.into()))
+}
+
+/// The naming formats in `s` (unsaved) applied to sample titles, with any problems.
+async fn naming_examples(_a: Admin, Json(s): Json<Settings>) -> Json<crate::naming::Examples> {
+    Json(crate::naming::examples(&s))
 }
 
 async fn test_settings(State(s): State<AppState>, _a: Admin, Path(what): Path<String>) -> AppResult<Json<TestResult>> {

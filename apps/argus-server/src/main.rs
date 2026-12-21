@@ -10,6 +10,7 @@ mod hunter;
 mod import;
 mod indexers;
 mod library;
+mod naming;
 mod parser;
 mod plex;
 mod quality;
