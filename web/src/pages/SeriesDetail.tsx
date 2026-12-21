@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RenameDialog from "../components/RenameDialog";
 import { useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -139,6 +140,7 @@ function SeriesView({ s }: { s: SeriesDetail }) {
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const [interactive, setInteractive] = useState<Interactive>(null);
   const [deleting, setDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const setDetail = (d: SeriesDetail) => {
     qc.setQueryData(["series", s.id], d);
     void qc.invalidateQueries({ queryKey: ["series"], exact: true });
@@ -203,6 +205,9 @@ function SeriesView({ s }: { s: SeriesDetail }) {
             <Button icon={Icons.refresh} loading={refresh.isPending} onClick={() => refresh.mutate()}>
               Refresh
             </Button>
+            <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename the folder and files to the naming formats">
+              Rename
+            </Button>
             <Button variant="ghost" icon={Icons.trash} onClick={() => setDeleting(true)}>
               Delete
             </Button>
@@ -255,6 +260,7 @@ function SeriesView({ s }: { s: SeriesDetail }) {
           onClose={() => setInteractive(null)}
         />
       )}
+      {renaming && <RenameDialog mediaType="tv" id={s.id} onClose={() => setRenaming(false)} />}
       {deleting && (
         <ConfirmDialog
           title={`Delete ${s.title}?`}

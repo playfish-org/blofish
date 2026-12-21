@@ -3,10 +3,11 @@ import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Movie, MovieStatus } from "../api/types";
+import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { MediaStatusBadge, QualityTag } from "../components/status";
-import { EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
+import { Button, EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
 import { formatBytes } from "../lib/format";
 import { useViewMode } from "../lib/useViewMode";
 
@@ -19,6 +20,7 @@ export default function Movies() {
   const [mode, setMode] = useViewMode("movies");
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [renaming, setRenaming] = useState(false);
 
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
@@ -52,6 +54,9 @@ export default function Movies() {
         actions={
           <>
             <ScanFoldersButton />
+            <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename folders and files to the naming formats">
+              Rename files
+            </Button>
             <Link className="btn btn-primary" to="/movies/add">
               <span className="btn-icon">{Icons.plus}</span>
               <span>Add movie</span>
@@ -159,6 +164,7 @@ export default function Movies() {
           );
         }}
       </QueryView>
+      {renaming && <RenameDialog mediaType="movie" onClose={() => setRenaming(false)} />}
     </div>
   );
 }

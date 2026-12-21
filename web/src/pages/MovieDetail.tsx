@@ -1,4 +1,5 @@
 import { useState } from "react";
+import RenameDialog from "../components/RenameDialog";
 import { useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -18,6 +19,7 @@ function MovieView({ m }: { m: Movie }) {
   const queue = useQuery({ queryKey: ["queue"], queryFn: api.queue.list, refetchInterval: m.status === "downloading" ? 5000 : false });
   const [interactive, setInteractive] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
 
   const inv = [["movies"], ["discover"]];
   const update = useApiMutation((u: { monitored?: boolean; quality_profile_id?: number }) => api.movies.update(m.id, u), {
@@ -70,6 +72,9 @@ function MovieView({ m }: { m: Movie }) {
             </Button>
             <Button icon={Icons.search} onClick={() => setInteractive(true)}>
               Interactive search
+            </Button>
+            <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename the folder and files to the naming formats">
+              Rename
             </Button>
             <Button variant="ghost" icon={Icons.trash} onClick={() => setDeleting(true)}>
               Delete
@@ -143,6 +148,7 @@ function MovieView({ m }: { m: Movie }) {
           onClose={() => setInteractive(false)}
         />
       )}
+      {renaming && <RenameDialog mediaType="movie" id={m.id} onClose={() => setRenaming(false)} />}
       {deleting && (
         <ConfirmDialog
           title={`Delete ${m.title}?`}

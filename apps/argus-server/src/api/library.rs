@@ -31,6 +31,9 @@ pub fn routes() -> Router<AppState> {
         .route("/episodes/{id}", put(update_episode))
         .route("/episodes/{id}/search", post(search_episode))
         .route("/library/unmatched", get(unmatched))
+        .route("/movies/{id}/rename", get(rename_movie_preview).post(rename_movie))
+        .route("/series/{id}/rename", get(rename_series_preview).post(rename_series))
+        .route("/library/rename", get(rename_preview).post(rename_many))
         .route("/wanted/missing", get(wanted_missing))
         .route("/wanted/cutoff", get(wanted_cutoff))
 }
@@ -402,4 +405,79 @@ async fn wanted_cutoff(State(s): State<AppState>, _a: Admin, Query(q): Query<Pag
 /// Folders and files in the root folders that the last library scan could not add.
 async fn unmatched(_a: Admin) -> Json<Vec<crate::scan::Unmatched>> {
     Json(crate::scan::unmatched())
+}
+
+// ------------------------------------------------------------------ renaming (see rename.rs)
+
+use crate::rename::{self, Outcome, Plan};
+
+async fn rename_movie_preview(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Plan>> {
+    let m = library::movie_row(&s.db, id).await?;
+    Ok(Json(rename::plan_movie(&s, &m).await?))
+}
+
+async fn rename_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Outcome>> {
+    let m = library::movie_row(&s.db, id).await?;
+    let plan = rename::plan_movie(&s, &m).await?;
+    Ok(Json(rename::apply_all(&s, &[plan]).await))
+}
+
+async fn rename_series_preview(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Plan>> {
+    let x = library::series_row(&s.db, id).await?;
+    Ok(Json(rename::plan_series(&s, &x).await?))
+}
+
+async fn rename_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Outcome>> {
+    let x = library::series_row(&s.db, id).await?;
+    let plan = rename::plan_series(&s, &x).await?;
+    Ok(Json(rename::apply_all(&s, &[plan]).await))
+}
+
+#[derive(Deserialize)]
+struct RenameQ {
+    media_type: String,
+}
+
+/// Every movie or series whose names would change, with what would change.
+async fn rename_preview(State(s): State<AppState>, _a: Admin, Query(q): Query<RenameQ>) -> AppResult<Json<Vec<Plan>>> {
+    Ok(Json(plans(&s, &q.media_type, None).await?))
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    media_type: String,
+    ids: Vec<i64>,
+}
+
+/// Rename the chosen items. Plans are made afresh from the database, never taken from the client.
+async fn rename_many(State(s): State<AppState>, _a: Admin, Json(b): Json<RenameBody>) -> AppResult<Json<Outcome>> {
+    let list = plans(&s, &b.media_type, Some(&b.ids)).await?;
+    Ok(Json(rename::apply_all(&s, &list).await))
+}
+
+async fn plans(s: &AppState, media_type: &str, ids: Option<&[i64]>) -> AppResult<Vec<Plan>> {
+    let wanted = |id: i64| ids.is_none_or(|ids| ids.contains(&id));
+    let mut out = Vec::new();
+    match media_type {
+        "movie" => {
+            let rows: Vec<library::MovieRow> = sqlx::query_as("SELECT * FROM movies ORDER BY title").fetch_all(&s.db).await?;
+            for m in rows.iter().filter(|m| wanted(m.id)) {
+                let p = rename::plan_movie(s, m).await?;
+                if !p.is_empty() || !p.problems.is_empty() {
+                    out.push(p);
+                }
+            }
+        }
+        "tv" => {
+            let rows: Vec<library::SeriesRow> = sqlx::query_as("SELECT * FROM series ORDER BY title").fetch_all(&s.db).await?;
+            for x in rows.iter().filter(|x| wanted(x.id)) {
+                let p = rename::plan_series(s, x).await?;
+                if !p.is_empty() || !p.problems.is_empty() {
+                    out.push(p);
+                }
+            }
+        }
+        _ => return Err(bad("media_type must be movie or tv")),
+    }
+    Ok(out)
 }

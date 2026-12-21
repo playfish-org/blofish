@@ -121,6 +121,8 @@ export const api = {
   movies: {
     list: () => get<T.Movie[]>("/movies"),
     get: (id: number) => get<T.Movie>(`/movies/${id}`),
+    renamePreview: (id: number) => get<T.RenamePlan>(`/movies/${id}/rename`),
+    rename: (id: number) => post<T.RenameOutcome>(`/movies/${id}/rename`),
     add: (m: T.NewMovie) => post<T.Movie>("/movies", m),
     update: (id: number, u: T.MediaUpdate) => put<T.Movie>(`/movies/${id}`, u),
     remove: (id: number, delete_files: boolean) => del(`/movies/${id}`, { delete_files }),
@@ -130,6 +132,8 @@ export const api = {
   series: {
     list: () => get<T.Series[]>("/series"),
     get: (id: number) => get<T.SeriesDetail>(`/series/${id}`),
+    renamePreview: (id: number) => get<T.RenamePlan>(`/series/${id}/rename`),
+    rename: (id: number) => post<T.RenameOutcome>(`/series/${id}/rename`),
     add: (s: T.NewSeries) => post<T.Series>("/series", s),
     update: (id: number, u: T.MediaUpdate) => put<T.Series>(`/series/${id}`, u),
     remove: (id: number, delete_files: boolean) => del(`/series/${id}`, { delete_files }),
@@ -147,6 +151,8 @@ export const api = {
   },
   library: {
     unmatched: () => get<T.Unmatched[]>("/library/unmatched"),
+    renamePreview: (media_type: T.MediaType) => get<T.RenamePlan[]>("/library/rename", { media_type }),
+    rename: (media_type: T.MediaType, ids: number[]) => post<T.RenameOutcome>("/library/rename", { media_type, ids }),
   },
   wanted: {
     missing: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/missing", { page, page_size }),

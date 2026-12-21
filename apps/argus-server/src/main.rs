@@ -14,6 +14,7 @@ mod naming;
 mod parser;
 mod plex;
 mod quality;
+mod rename;
 mod requests;
 mod scan;
 mod rss;

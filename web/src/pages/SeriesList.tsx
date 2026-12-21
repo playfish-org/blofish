@@ -3,9 +3,10 @@ import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Series } from "../api/types";
+import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
-import { Badge, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
+import { Badge, Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
 import { useViewMode } from "../lib/useViewMode";
 
 type Filter = "all" | "missing" | "complete" | "continuing" | "ended" | "unmonitored";
@@ -26,6 +27,7 @@ export default function SeriesList() {
   const [mode, setMode] = useViewMode("series");
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
   const apply = (list: Series[]) => {
@@ -62,6 +64,9 @@ export default function SeriesList() {
         actions={
           <>
             <ScanFoldersButton />
+            <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename folders and files to the naming formats">
+              Rename files
+            </Button>
             <Link className="btn btn-primary" to="/tv/add">
               <span className="btn-icon">{Icons.plus}</span>
               <span>Add series</span>
@@ -177,6 +182,7 @@ export default function SeriesList() {
           );
         }}
       </QueryView>
+      {renaming && <RenameDialog mediaType="tv" onClose={() => setRenaming(false)} />}
     </div>
   );
 }

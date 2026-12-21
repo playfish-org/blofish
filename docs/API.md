@@ -228,7 +228,8 @@ interface TorrentInfo {             // straight from the torrent daemon
 }
 
 type HistoryEvent = "grabbed" | "imported" | "download_failed" | "deleted" | "requested" | "approved" | "declined"
-  | "found" | "missing";  // library scan: files found on disk / files gone from disk
+  | "found" | "missing"   // library scan: files found on disk / files gone from disk
+  | "renamed";            // folder/files renamed to the naming formats
 interface HistoryItem {
   id: number; event: HistoryEvent; media_type: MediaType | null;
   movie_id: number | null; series_id: number | null; episode_id: number | null;
@@ -271,6 +272,23 @@ POST /api/settings/naming/examples `Settings` (unsaved) → `NamingExamples` (th
 
 ### Root folders / qualities / profiles
 GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` (starts a library scan) · DELETE /api/rootfolders/{id}
+### Renaming (admin)
+Brings files already in the library in line with the naming formats in `Settings`. Previews change nothing; renaming re-plans from the database (paths are never taken from the client), never overwrites, holds off while a library scan runs, and refuses an item a download is being imported into.
+```ts
+interface RenamePlan {
+  media_type: MediaType; id: number; title: string;
+  path: string; new_path: string;          // folder now / after (equal when it stays: name taken, or shared with another entry)
+  files: { from: string; to: string }[];   // absolute; videos plus subtitles/.nfo sharing their name; files that only move with the folder are left out
+  problems: string[];                      // why something stays as it is
+}
+interface RenameOutcome { renamed: number; failed: { title: string; error: string }[] }
+```
+GET /api/movies/{id}/rename → `RenamePlan` · POST /api/movies/{id}/rename → `RenameOutcome`
+GET /api/series/{id}/rename → `RenamePlan` · POST /api/series/{id}/rename → `RenameOutcome`
+GET /api/library/rename?media_type=movie|tv → `RenamePlan[]` (only items that would change or have problems)
+POST /api/library/rename `{ media_type, ids: number[] }` → `RenameOutcome`
+Folders are renamed to the folder format; video files to the file format when `rename_movies`/`rename_episodes` is on (else they keep their names but still move into the right folder). A loose movie file in the root moves into its own folder. Season folders left empty are removed. Plex is asked to rescan each renamed folder.
+
 GET /api/library/unmatched → `{ path, name, media_type, reason }[]` (admin): what the last library scan found in the root folders but could not add (no TMDB match, or another copy of something already in the library)
 GET /api/qualities → `Quality[]` (sorted by rank ascending = worst first)
 GET /api/profiles → `QualityProfile[]` · POST (without id) · PUT /api/profiles/{id} · DELETE /api/profiles/{id}

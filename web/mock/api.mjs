@@ -699,6 +699,7 @@ async function route(req, res, url) {
       }
       const m = state.movies.find((x) => x.id === Number(parts[1]));
       if (!m) return fail(res, 404, "Movie not found");
+      if (parts[2] === "rename") return method === "GET" ? send(res, 200, renamePlan("movie", m)) : send(res, 200, applyRename("movie", [m.id]));
       if (parts[2] === "search") {
         await sleep(700);
         return send(res, 200, m.id % 2 ? { grabbed: releasesFor(m.title)[1], message: "Grabbed 1 release" } : { grabbed: null, message: "No release met the quality profile" });
@@ -729,6 +730,7 @@ async function route(req, res, url) {
       }
       const s = state.series.find((x) => x.id === Number(parts[1]));
       if (!s) return fail(res, 404, "Series not found");
+      if (parts[2] === "rename") return method === "GET" ? send(res, 200, renamePlan("tv", s)) : send(res, 200, applyRename("tv", [s.id]));
       if (parts[2] === "seasons") {
         const se = s.seasons.find((x) => x.season === Number(parts[3]));
         if (!se) return fail(res, 404, "No such season");
@@ -777,6 +779,14 @@ async function route(req, res, url) {
       return send(res, 200, f.e);
     }
     case "library": {
+      if (parts[1] === "rename") {
+        if (method === "GET") {
+          const mt = url.searchParams.get("media_type");
+          const list = mt === "movie" ? state.movies : state.series;
+          return send(res, 200, list.map((x) => renamePlan(mt, x)).filter((p) => p.path !== p.new_path || p.files.length || p.problems.length));
+        }
+        return send(res, 200, applyRename(body.media_type, body.ids));
+      }
       if (parts[1] === "unmatched") {
         return send(res, 200, [
           { path: "/data/media/movies/Zombieland 2009 (1080p x265 Joy).mkv", name: "Zombieland 2009 (1080p x265 Joy).mkv", media_type: "movie", reason: "another copy of the movie in /data/media/movies/Zombieland (2009)" },
@@ -883,4 +893,30 @@ function namingExamples(s) {
     multi_episode: render(s.episode_file_format.replace(/S\{season(:0*)?\}E\{episode(:0*)?\}/i, multi), { "episode title": "Episode Title", "quality full": "WEBDL-1080p" }) + ".mkv",
     errors,
   };
+}
+
+// Rename previews: odd movies have release-style file names, every third a messy folder; the
+// first series lacks its year. Renaming clears them.
+const renamed = new Set();
+function renamePlan(media_type, x) {
+  const key = `${media_type}:${x.id}`;
+  const plan = { media_type, id: x.id, title: x.year ? `${x.title} (${x.year})` : x.title, path: x.path, new_path: x.path, files: [], problems: [] };
+  if (renamed.has(key)) return plan;
+  if (media_type === "movie") {
+    if (x.id % 3 === 0) plan.path = `${x.path} [1080p]`;
+    if (x.file && x.id % 2) plan.files.push({ from: `${plan.path}/${x.title.toLowerCase().replace(/[^a-z0-9]+/g, ".")}.${x.year}.1080p.BluRay.x264-GRP.mkv`, to: x.file.path });
+    if (x.file && x.id === 5) plan.files.push({ from: `${plan.path}/${x.title.toLowerCase().replace(/[^a-z0-9]+/g, ".")}.${x.year}.1080p.BluRay.x264-GRP.en.srt`, to: x.file.path.replace(/\.mkv$/, ".en.srt") });
+    if (x.id === 8) plan.problems.push(`${x.path} (Director's Cut) already exists`);
+  } else if (x.id === state.series[0].id) {
+    plan.new_path = `${x.path} (${x.year})`;
+    for (const ep of (x.seasons?.[0]?.episodes ?? []).filter((e) => e.file).slice(0, 4)) {
+      const code = `S${String(ep.season).padStart(2, "0")}E${String(ep.episode).padStart(2, "0")}`;
+      plan.files.push({ from: `${x.path}/Season ${ep.season}/${x.title.replace(/ /g, ".")}.${code}.720p.HDTV.mkv`, to: `${plan.new_path}/Season 01/${x.title} - ${code} - ${ep.title} HDTV-720p.mkv` });
+    }
+  }
+  return plan;
+}
+function applyRename(media_type, ids) {
+  for (const i of ids) renamed.add(`${media_type}:${i}`);
+  return { renamed: ids.length, failed: [] };
 }

@@ -37,6 +37,7 @@ The React UI (`web/`) is built with Vite and embedded into the `argus-server` bi
 | `scan` | Library scan: on a timer (network shares send no change events), at start-up and when a root folder is added, matches the root folders against the database: forgets deleted files, attaches files found in library folders, adds unknown folders (TMDB match by "Title (Year)" or a `{tmdb-123}` tag). Removes entries it added itself (`source = scan`) once their folder and files are gone, unless they are requested, downloading, or someone has changed or searched for them since. Skips a root that is unreadable or empty, so an unmounted share never empties the library |
 | `import` | Hardlinks, copies or moves video files into the library, named by `naming` |
 | `naming` | Radarr/Sonarr-style folder and file name formats (`{Movie Title} ({Release Year}) {Quality Full}`), colon and illegal-character handling, multi-episode styles |
+| `rename` | Previews and applies renames of existing folders and files to the naming formats (with sidecar subtitles/.nfo); shares a lock with `scan` so a scan never sees files mid-rename |
 | `rss` | Periodic RSS sync matched against wanted items |
 | `hunter` | Newtarr-style: periodic, rate-limited searches for missing items and cutoff upgrades |
 | `requests` | Seerr-style requests with approval |

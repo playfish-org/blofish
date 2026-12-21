@@ -38,6 +38,9 @@ const SERIES_DEPTH: usize = 4;
 
 /// Folder path → (when it last failed to match, why).
 static UNMATCHED: Lazy<Mutex<HashMap<String, (Instant, String)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// Held while the scan runs and while files are renamed (rename.rs), so neither sees the other's
+/// half-done work: a file mid-rename looks deleted to the scan.
+pub static LIBRARY_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
 /// What the last finished scan could not add.
 static LAST_UNMATCHED: Lazy<Mutex<Vec<Unmatched>>> = Lazy::new(|| Mutex::new(Vec::new()));
 
@@ -82,6 +85,7 @@ impl Report {
 }
 
 pub async fn run(state: &AppState) -> anyhow::Result<String> {
+    let _lock = LIBRARY_LOCK.lock().await;
     let roots: Vec<RootFolder> = sqlx::query_as("SELECT id, path, media_type FROM root_folders ORDER BY id").fetch_all(&state.db).await?;
     if roots.is_empty() {
         return Ok("no root folders".into());

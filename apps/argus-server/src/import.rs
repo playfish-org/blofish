@@ -253,7 +253,7 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
     Ok(format!("imported {imported} episode(s)"))
 }
 
-async fn after_import(state: &AppState, media_type: &str, folder: &str) {
+pub(crate) async fn after_import(state: &AppState, media_type: &str, folder: &str) {
     let s = state.settings().await;
     if s.plex_url.is_empty() {
         return;
