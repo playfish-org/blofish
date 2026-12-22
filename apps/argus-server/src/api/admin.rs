@@ -162,7 +162,7 @@ pub async fn test_torrent(s: &AppState) -> Result<String, String> {
 // ------------------------------------------------------------------ root folders
 
 async fn list_roots(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<RootFolder>>> {
-    let mut v: Vec<RootFolder> = sqlx::query_as("SELECT id, path, media_type FROM root_folders ORDER BY media_type, path").fetch_all(&s.db).await?;
+    let mut v: Vec<RootFolder> = sqlx::query_as("SELECT id, path, media_type, library_id FROM root_folders ORDER BY media_type, path").fetch_all(&s.db).await?;
     for r in &mut v {
         r.free_space = library::free_space(&r.path);
     }
@@ -172,7 +172,11 @@ async fn list_roots(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<
 #[derive(Deserialize)]
 struct NewRoot {
     path: String,
-    media_type: String,
+    /// The library it belongs to. Without one, the default library of `media_type`.
+    #[serde(default)]
+    library_id: Option<i64>,
+    #[serde(default)]
+    media_type: Option<String>,
 }
 
 async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) -> AppResult<Json<RootFolder>> {
@@ -180,11 +184,30 @@ async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) 
     if !path.starts_with('/') {
         return Err(bad("path must be absolute, e.g. /data/media/movies"));
     }
-    if b.media_type != "movie" && b.media_type != "tv" {
-        return Err(bad("media_type must be movie or tv"));
+    let libs = crate::libraries::all(&s.db).await?;
+    let lib = match (b.library_id, b.media_type.as_deref()) {
+        (Some(id), _) => libs.iter().find(|l| l.id == id).ok_or_else(|| bad("no such library"))?,
+        (None, Some(kind)) => libs.iter().find(|l| l.kind == kind && l.is_default).ok_or_else(|| bad("media_type must be movie or tv"))?,
+        (None, None) => return Err(bad("say which library the folder is for")),
+    };
+    // A root inside another (or around one) would make each scan claim the other's folders.
+    for r in libs.iter().flat_map(|l| &l.root_folders) {
+        let (a, b) = (format!("{}/", r.path.trim_end_matches('/')), format!("{path}/"));
+        if a == b {
+            return Err(bad(format!("{path} is already a root folder")));
+        }
+        if a.starts_with(&b) || b.starts_with(&a) {
+            return Err(bad(format!("{path} overlaps the root folder {}: root folders can't be inside each other", r.path)));
+        }
     }
     std::fs::create_dir_all(&path).map_err(|e| bad(format!("cannot create {path}: {e}")))?;
-    let id = sqlx::query("INSERT INTO root_folders (path, media_type) VALUES (?, ?)").bind(&path).bind(&b.media_type).execute(&s.db).await?.last_insert_rowid();
+    let id = sqlx::query("INSERT INTO root_folders (path, media_type, library_id) VALUES (?, ?, ?)")
+        .bind(&path)
+        .bind(&lib.kind)
+        .bind(lib.id)
+        .execute(&s.db)
+        .await?
+        .last_insert_rowid();
     let mut r = library::root_folder(&s.db, id).await?;
     r.free_space = library::free_space(&r.path);
     // Pick up whatever is already in the folder.

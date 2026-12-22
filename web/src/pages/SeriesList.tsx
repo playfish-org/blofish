@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Series } from "../api/types";
+import type { Series, Library } from "../api/types";
 import DuplicatesDialog, { useDuplicates } from "../components/DuplicatesDialog";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { Badge, Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
+import { libraryPath } from "../lib/libraries";
 import { useViewMode } from "../lib/useViewMode";
 
 type Filter = "all" | "missing" | "complete" | "continuing" | "ended" | "unmonitored";
@@ -21,16 +22,20 @@ export function seriesCompletion(s: Series): { tone: Tone; label: string; frac: 
   return { tone: s.episode_file_count === 0 ? "bad" : "warn", label: "missing", frac };
 }
 
-export default function SeriesList() {
+/** All series, or one library's when `library` is given. */
+export default function SeriesList({ library }: { library?: Library } = {}) {
   const navigate = useNavigate();
-  const series = useQuery({ queryKey: ["series"], queryFn: api.series.list });
+  const seriesAll = useQuery({ queryKey: ["series"], queryFn: api.series.list });
+  // Only this library's titles: those in its root folders.
+  const inLibrary = (x: Series) => !library || library.root_folders.some((r) => r.id === x.root_folder_id);
+  const series = { ...seriesAll, data: seriesAll.data?.filter(inLibrary) } as typeof seriesAll;
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const [mode, setMode] = useViewMode("series");
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
-  const dups = useDuplicates("tv");
+  const dups = useDuplicates("tv", library);
   const dupCount = dups.data?.length ?? 0;
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
@@ -60,7 +65,7 @@ export default function SeriesList() {
   return (
     <div className="page">
       <PageHeader
-        title="TV"
+        title={library?.name ?? "Series"}
         subtitle={
           series.data &&
           `${series.data.length} series · ${series.data.reduce((n, s) => n + s.episode_file_count, 0)} / ${series.data.reduce((n, s) => n + s.episode_count, 0)} episodes on disk`
@@ -76,7 +81,7 @@ export default function SeriesList() {
             <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename folders and files to the naming formats">
               Rename files
             </Button>
-            <Link className="btn btn-primary" to="/tv/add">
+            <Link className="btn btn-primary" to={library ? `${libraryPath(library)}/add` : "/tv/add"}>
               <span className="btn-icon">{Icons.plus}</span>
               <span>Add series</span>
             </Link>
@@ -115,7 +120,7 @@ export default function SeriesList() {
                 title="No series yet"
                 hint="Add one, or approve a request."
                 action={
-                  <Link className="btn btn-primary" to="/tv/add">
+                  <Link className="btn btn-primary" to={library ? `${libraryPath(library)}/add` : "/tv/add"}>
                     Add series
                   </Link>
                 }
@@ -191,7 +196,7 @@ export default function SeriesList() {
           );
         }}
       </QueryView>
-      {dupOpen && <DuplicatesDialog mediaType="tv" onClose={() => setDupOpen(false)} />}
+      {dupOpen && <DuplicatesDialog mediaType="tv" library={library} onClose={() => setDupOpen(false)} />}
       {renaming && <RenameDialog mediaType="tv" onClose={() => setRenaming(false)} />}
     </div>
   );

@@ -69,14 +69,20 @@ pub async fn sync(state: &AppState) -> anyhow::Result<String> {
     // Series
     for s in &series {
         let Some(profile) = profiles.get(&s.quality_profile_id) else { continue };
-        let candidates: Vec<&Release> = releases
-            .iter()
-            .filter(|r| r.season.is_some() && decision::titles_match(&parser::parse(&r.title).clean_title, &s.title, s.year))
-            .collect();
-        if candidates.is_empty() {
+        let mine: Vec<Release> = releases.iter().filter(|r| decision::titles_match(&parser::parse(&r.title).clean_title, &s.title, s.year)).cloned().collect();
+        if mine.is_empty() {
             continue;
         }
         let eps = library::episodes(&state.db, s.id).await?;
+        // Anime named by absolute number ("[Group] Show - 1071") gets its season and episodes here.
+        let mut mine = mine;
+        if mine.iter().any(|r| r.season.is_none()) {
+            search::map_anime(&mut mine, &eps);
+        }
+        let candidates: Vec<&Release> = mine.iter().filter(|r| r.season.is_some()).collect();
+        if candidates.is_empty() {
+            continue;
+        }
         let c = Common { profile, blocklist: &bl, min_seeders };
         let seasons: HashSet<i64> = candidates.iter().filter_map(|r| r.season.map(|x| x as i64)).collect();
         for season in seasons {

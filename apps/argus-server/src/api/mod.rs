@@ -3,6 +3,7 @@
 mod activity;
 mod admin;
 mod discover;
+mod libraries;
 mod library;
 mod requests;
 mod session;
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
         .merge(discover::routes())
         .merge(requests::routes())
         .merge(library::routes())
+        .merge(libraries::routes())
         .merge(activity::routes())
         .merge(system::routes())
         .fallback(|| async { crate::error::AppError::NotFound })

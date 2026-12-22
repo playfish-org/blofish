@@ -42,13 +42,17 @@ struct NewRequest {
     media_type: String,
     tmdb_id: i64,
     seasons: Option<Vec<i64>>,
+    /// Admins only: the library it goes to (else routed by library rules).
+    #[serde(default)]
+    library_id: Option<i64>,
 }
 
 async fn create(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewRequest>) -> AppResult<Json<Request>> {
     if b.media_type == "movie" && b.seasons.is_some() {
-        return Err(bad("seasons only apply to TV"));
+        return Err(bad("seasons only apply to series"));
     }
-    let r = requests::create(&s, &u, &b.media_type, b.tmdb_id, b.seasons).await?;
+    let library = if u.is_admin() { b.library_id } else { None };
+    let r = requests::create(&s, &u, &b.media_type, b.tmdb_id, b.seasons, library).await?;
     Ok(Json(requests::to_api(&s, r).await?))
 }
 
@@ -56,11 +60,12 @@ async fn create(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b):
 struct ApproveBody {
     quality_profile_id: Option<i64>,
     root_folder_id: Option<i64>,
+    library_id: Option<i64>,
 }
 
 async fn approve(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, body: Option<Json<ApproveBody>>) -> AppResult<Json<Request>> {
     let b = body.map(|Json(b)| b).unwrap_or_default();
-    let r = requests::approve(&s, id, b.quality_profile_id, b.root_folder_id).await?;
+    let r = requests::approve(&s, id, b.quality_profile_id, b.root_folder_id, b.library_id).await?;
     Ok(Json(requests::to_api(&s, r).await?))
 }
 

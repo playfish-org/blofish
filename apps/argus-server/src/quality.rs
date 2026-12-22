@@ -19,24 +19,30 @@ macro_rules! q {
 
 pub const ALL: &[Quality] = &[
     q!("unknown", "Unknown", 0, "unknown", 0),
-    q!("sdtv", "SDTV", 480, "tv", 1),
-    q!("dvd", "DVD", 480, "dvd", 2),
-    q!("webrip-480p", "WEBRip-480p", 480, "webrip", 3),
-    q!("webdl-480p", "WEBDL-480p", 480, "webdl", 4),
-    q!("hdtv-720p", "HDTV-720p", 720, "tv", 5),
-    q!("webrip-720p", "WEBRip-720p", 720, "webrip", 6),
-    q!("webdl-720p", "WEBDL-720p", 720, "webdl", 7),
-    q!("bluray-720p", "Bluray-720p", 720, "bluray", 8),
-    q!("hdtv-1080p", "HDTV-1080p", 1080, "tv", 9),
-    q!("webrip-1080p", "WEBRip-1080p", 1080, "webrip", 10),
-    q!("webdl-1080p", "WEBDL-1080p", 1080, "webdl", 11),
-    q!("bluray-1080p", "Bluray-1080p", 1080, "bluray", 12),
-    q!("remux-1080p", "Remux-1080p", 1080, "remux", 13),
-    q!("hdtv-2160p", "HDTV-2160p", 2160, "tv", 14),
-    q!("webrip-2160p", "WEBRip-2160p", 2160, "webrip", 15),
-    q!("webdl-2160p", "WEBDL-2160p", 2160, "webdl", 16),
-    q!("bluray-2160p", "Bluray-2160p", 2160, "bluray", 17),
-    q!("remux-2160p", "Remux-2160p", 2160, "remux", 18),
+    // Pre-release copies, ranked below everything else as in Radarr. No default profile allows them.
+    q!("workprint", "WORKPRINT", 0, "workprint", 1),
+    q!("cam", "CAM", 0, "cam", 2),
+    q!("telesync", "TELESYNC", 0, "telesync", 3),
+    q!("telecine", "TELECINE", 0, "telecine", 4),
+    q!("dvdscr", "DVDSCR", 480, "screener", 5),
+    q!("sdtv", "SDTV", 480, "tv", 6),
+    q!("dvd", "DVD", 480, "dvd", 7),
+    q!("webrip-480p", "WEBRip-480p", 480, "webrip", 8),
+    q!("webdl-480p", "WEBDL-480p", 480, "webdl", 9),
+    q!("hdtv-720p", "HDTV-720p", 720, "tv", 10),
+    q!("webrip-720p", "WEBRip-720p", 720, "webrip", 11),
+    q!("webdl-720p", "WEBDL-720p", 720, "webdl", 12),
+    q!("bluray-720p", "Bluray-720p", 720, "bluray", 13),
+    q!("hdtv-1080p", "HDTV-1080p", 1080, "tv", 14),
+    q!("webrip-1080p", "WEBRip-1080p", 1080, "webrip", 15),
+    q!("webdl-1080p", "WEBDL-1080p", 1080, "webdl", 16),
+    q!("bluray-1080p", "Bluray-1080p", 1080, "bluray", 17),
+    q!("remux-1080p", "Remux-1080p", 1080, "remux", 18),
+    q!("hdtv-2160p", "HDTV-2160p", 2160, "tv", 19),
+    q!("webrip-2160p", "WEBRip-2160p", 2160, "webrip", 20),
+    q!("webdl-2160p", "WEBDL-2160p", 2160, "webdl", 21),
+    q!("bluray-2160p", "Bluray-2160p", 2160, "bluray", 22),
+    q!("remux-2160p", "Remux-2160p", 2160, "remux", 23),
 ];
 
 pub const UNKNOWN: Quality = ALL[0];
@@ -59,6 +65,12 @@ pub fn from_parts(source: &str, resolution: u32) -> Quality {
         _ => Some(480),
     };
     let id = match (source, res) {
+        // Whatever resolution they claim, these stay what they are.
+        ("workprint", _) => "workprint",
+        ("cam", _) => "cam",
+        ("telesync", _) => "telesync",
+        ("telecine", _) => "telecine",
+        ("screener", _) => "dvdscr",
         ("remux", Some(2160)) => "remux-2160p",
         ("remux", _) => "remux-1080p",
         ("bluray", Some(2160)) => "bluray-2160p",
@@ -105,5 +117,6 @@ mod tests {
         assert_eq!(from_parts("tv", 480).id, "sdtv");
         assert_eq!(from_parts("", 0).id, "unknown");
         assert_eq!(from_parts("", 720).id, "webdl-720p");
+        assert_eq!(from_parts("cam", 1080).id, "cam");
     }
 }

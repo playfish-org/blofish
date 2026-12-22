@@ -3,6 +3,7 @@ import { NavLink, Outlet } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../lib/auth";
+import { libraryPath, useLibraries, visibleLibraries } from "../lib/libraries";
 import { Icons, ArgusMark } from "./icons";
 
 interface NavItem { to: string; label: string; icon: ReactNode; admin?: boolean; count?: number }
@@ -18,6 +19,7 @@ export default function Layout() {
     refetchInterval: 60_000,
   });
   const queue = useQuery({ queryKey: ["queue"], queryFn: api.queue.list, enabled: isAdmin, refetchInterval: 30_000 });
+  const libraries = useLibraries(isAdmin);
   const activeQueue = queue.data?.filter((q) => q.status !== "imported" && q.status !== "removed").length;
 
   const sections: { title: string; items: NavItem[] }[] = [
@@ -31,8 +33,17 @@ export default function Layout() {
     {
       title: "Library",
       items: [
-        { to: "/movies", label: "Movies", icon: Icons.movies, admin: true },
-        { to: "/tv", label: "TV", icon: Icons.tv, admin: true },
+        ...(libraries.data
+          ? visibleLibraries(libraries.data).map((l) => ({
+              to: libraryPath(l),
+              label: l.name,
+              icon: (Icons as Record<string, ReactNode>)[l.icon] ?? Icons.movies,
+              admin: true,
+            }))
+          : [
+              { to: "/movies", label: "Movies", icon: Icons.movies, admin: true },
+              { to: "/tv", label: "Series", icon: Icons.tv, admin: true },
+            ]),
         { to: "/wanted", label: "Wanted", icon: Icons.wanted, admin: true },
       ],
     },

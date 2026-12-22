@@ -17,9 +17,11 @@ use torrent_api::TorrentInfo;
 pub(crate) const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg"];
 pub(crate) const SAMPLE_MAX: u64 = 300 * 1024 * 1024;
 
-/// Does this path have a video file extension?
+/// Does this path have a video file extension? Hidden files never count: macOS writes "._name.mp4"
+/// metadata files next to videos on network shares, and partial copies are hidden too.
 pub(crate) fn is_video(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
+    !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        && p.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Debug, Clone)]
@@ -60,14 +62,26 @@ async fn transfer(src: &Path, dest: &Path, mode: ImportMode) -> anyhow::Result<(
     if src == dest {
         return Ok(());
     }
-    if tokio::fs::try_exists(dest).await.unwrap_or(false) {
-        tokio::fs::remove_file(dest).await.with_context(|| format!("replace {}", dest.display()))?;
-    }
+    // Copies go to a hidden file next to the destination and are renamed into place when complete,
+    // so Plex never sees a half-written file and an upgrade replaces the old file in one step.
     let copy = || async {
-        tokio::fs::copy(src, dest).await.with_context(|| format!("copy {} → {}", src.display(), dest.display())).map(|_| ())
+        let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let tmp = dest.with_file_name(format!(".{name}.argus-partial"));
+        let done = async {
+            tokio::fs::copy(src, &tmp).await.with_context(|| format!("copy {} → {}", src.display(), dest.display()))?;
+            tokio::fs::rename(&tmp, dest).await.with_context(|| format!("rename {} → {}", tmp.display(), dest.display()))
+        }
+        .await;
+        if done.is_err() {
+            tokio::fs::remove_file(&tmp).await.ok();
+        }
+        done
     };
     match mode {
         ImportMode::Hardlink => {
+            if tokio::fs::try_exists(dest).await.unwrap_or(false) {
+                tokio::fs::remove_file(dest).await.with_context(|| format!("replace {}", dest.display()))?;
+            }
             if let Err(e) = tokio::fs::hard_link(src, dest).await {
                 tracing::warn!("hardlink failed ({e}); copying instead — put downloads and media on the same filesystem to avoid this");
                 copy().await?;
@@ -169,12 +183,20 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
     let grabbed: Vec<i64> = serde_json::from_str(&dl.episode_ids).unwrap_or_default();
     let release = parser::parse(&dl.title);
     let set = state.settings().await;
+    let anime = crate::libraries::of_root(&state.db, s.root_folder_id).await?.is_some_and(|l| l.anime);
     let series_name = naming::Series { title: &s.title, year: s.year, imdb_id: s.imdb_id.as_deref(), tvdb_id: s.tvdb_id, tmdb_id: s.tmdb_id };
     let mut imported = 0;
     let mut skipped = Vec::new();
     for f in files {
         let fname = f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut p = parser::parse(&fname);
+        // Anime: "[Group] Show - 1071.mkv" by absolute number.
+        if p.season.is_none()
+            && let Some((season, episodes)) = library::map_absolute(&eps, &p.absolute)
+        {
+            p.season = Some(season);
+            p.episodes = episodes;
+        }
         if p.season.is_none() || p.episodes.is_empty() {
             // Single-file release named only by its folder.
             if files.len() == 1 && release.season.is_some() && !release.episodes.is_empty() {
@@ -212,8 +234,8 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
         };
         let name = if set.rename_episodes {
             let eps: Vec<naming::Episode> =
-                targets.iter().map(|e| naming::Episode { episode: e.episode, title: &e.title, air_date: e.air_date.as_deref() }).collect();
-            format!("{}.{}", naming::episode_file(&set, &series_name, season, &eps, q.name), ext(&f.path))
+                targets.iter().map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() }).collect();
+            format!("{}.{}", naming::episode_file(&set, &series_name, season, &eps, q.name, anime), ext(&f.path))
         } else {
             fname.clone()
         };
@@ -284,6 +306,33 @@ mod tests {
         let v = video_files(&t);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].path, PathBuf::from("/dl/n/movie.mkv"));
+    }
+
+    #[test]
+    fn hidden_files_are_not_videos() {
+        assert!(is_video(Path::new("/m/Dune (2026)/Dune (2026) WEBDL-1080p.mp4")));
+        assert!(!is_video(Path::new("/m/Dune (2026)/._Dune (2026) WEBDL-1080p.mp4")));
+        assert!(!is_video(Path::new("/m/Dune (2026)/.Dune (2026).mkv.argus-partial")));
+    }
+
+    #[tokio::test]
+    async fn copy_transfer_replaces_in_place() {
+        let dir = std::env::temp_dir().join(format!("argus-copy-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.mkv");
+        std::fs::write(&src, b"new video").unwrap();
+        let dest = dir.join("lib/Movie (2000)/Movie (2000) [WEBDL-1080p].mkv");
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::write(&dest, b"old").unwrap();
+        transfer(&src, &dest, ImportMode::Copy).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new video");
+        assert!(src.exists(), "the download stays to seed");
+        let left: Vec<_> = std::fs::read_dir(dest.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 1, "no partial file left: {left:?}");
+        // A real copy, not a link: changing the download leaves the library file alone.
+        std::fs::write(&src, b"changed").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new video");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

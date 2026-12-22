@@ -1,5 +1,6 @@
 import { useState } from "react";
 import RenameDialog from "../components/RenameDialog";
+import { LibraryPicker } from "./Libraries";
 import { useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -103,6 +104,8 @@ function MovieView({ m }: { m: Movie }) {
                   </option>
                 ))}
               </select>
+              <span>Library</span>
+              <LibraryPicker mediaType="movie" id={m.id} rootFolderId={m.root_folder_id} />
               <span>Root folder</span>
               <code>{folder?.path ?? `#${m.root_folder_id}`}</code>
               <span>Path</span>

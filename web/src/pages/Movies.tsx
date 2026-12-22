@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Movie, MovieStatus } from "../api/types";
+import type { Movie, MovieStatus, Library } from "../api/types";
 import DuplicatesDialog, { useDuplicates } from "../components/DuplicatesDialog";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
@@ -10,20 +10,25 @@ import { Icons } from "../components/icons";
 import { MediaStatusBadge, QualityTag } from "../components/status";
 import { Button, EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
 import { formatBytes } from "../lib/format";
+import { libraryPath } from "../lib/libraries";
 import { useViewMode } from "../lib/useViewMode";
 
 type Filter = MovieStatus | "all" | "unmonitored";
 
-export default function Movies() {
+/** All movies, or one library's when `library` is given. */
+export default function Movies({ library }: { library?: Library } = {}) {
   const navigate = useNavigate();
-  const movies = useQuery({ queryKey: ["movies"], queryFn: api.movies.list });
+  const moviesAll = useQuery({ queryKey: ["movies"], queryFn: api.movies.list });
+  // Only this library's titles: those in its root folders.
+  const inLibrary = (x: Movie) => !library || library.root_folders.some((r) => r.id === x.root_folder_id);
+  const movies = { ...moviesAll, data: moviesAll.data?.filter(inLibrary) } as typeof moviesAll;
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const [mode, setMode] = useViewMode("movies");
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
-  const dups = useDuplicates("movie");
+  const dups = useDuplicates("movie", library);
   const dupCount = dups.data?.length ?? 0;
 
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
@@ -47,7 +52,7 @@ export default function Movies() {
   return (
     <div className="page">
       <PageHeader
-        title="Movies"
+        title={library?.name ?? "Movies"}
         subtitle={
           movies.data &&
           (() => {
@@ -66,7 +71,7 @@ export default function Movies() {
             <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename folders and files to the naming formats">
               Rename files
             </Button>
-            <Link className="btn btn-primary" to="/movies/add">
+            <Link className="btn btn-primary" to={library ? `${libraryPath(library)}/add` : "/movies/add"}>
               <span className="btn-icon">{Icons.plus}</span>
               <span>Add movie</span>
             </Link>
@@ -104,7 +109,7 @@ export default function Movies() {
                 title="No movies yet"
                 hint="Add one, or approve a request."
                 action={
-                  <Link className="btn btn-primary" to="/movies/add">
+                  <Link className="btn btn-primary" to={library ? `${libraryPath(library)}/add` : "/movies/add"}>
                     Add movie
                   </Link>
                 }
@@ -173,7 +178,7 @@ export default function Movies() {
           );
         }}
       </QueryView>
-      {dupOpen && <DuplicatesDialog mediaType="movie" onClose={() => setDupOpen(false)} />}
+      {dupOpen && <DuplicatesDialog mediaType="movie" library={library} onClose={() => setDupOpen(false)} />}
       {renaming && <RenameDialog mediaType="movie" onClose={() => setRenaming(false)} />}
     </div>
   );

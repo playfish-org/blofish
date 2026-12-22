@@ -51,7 +51,7 @@ export default function ManualSearch() {
         <select value={type} onChange={(e) => setType(e.target.value as MediaType | "")} aria-label="Media type">
           <option value="">Any type</option>
           <option value="movie">Movies</option>
-          <option value="tv">TV</option>
+          <option value="tv">Series</option>
         </select>
         <Button type="submit" variant="primary" loading={q.isFetching} disabled={!input.trim()}>
           Search

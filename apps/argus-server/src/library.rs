@@ -114,12 +114,15 @@ pub struct RootFolder {
     pub id: i64,
     pub path: String,
     pub media_type: String,
+    /// The library it belongs to (every root folder has one; NULL only before migration 0005).
+    #[sqlx(default)]
+    pub library_id: Option<i64>,
     #[sqlx(skip)]
     pub free_space: Option<u64>,
 }
 
 pub async fn root_folder(db: &SqlitePool, id: i64) -> AppResult<RootFolder> {
-    Ok(sqlx::query_as("SELECT id, path, media_type FROM root_folders WHERE id = ?").bind(id).fetch_one(db).await?)
+    Ok(sqlx::query_as("SELECT id, path, media_type, library_id FROM root_folders WHERE id = ?").bind(id).fetch_one(db).await?)
 }
 
 pub fn free_space(path: &str) -> Option<u64> {
@@ -286,7 +289,7 @@ pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> 
     profile(&state.db, o.quality_profile_id).await.map_err(|_| bad("unknown quality profile"))?;
     let root = root_folder(&state.db, o.root_folder_id).await.map_err(|_| bad("unknown root folder"))?;
     if root.media_type != "movie" {
-        return Err(bad("that root folder is for TV"));
+        return Err(bad("that root folder is for series"));
     }
     let d = state.tmdb().await.movie(o.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.release_date);
@@ -360,6 +363,9 @@ pub struct EpisodeRow {
     pub file_quality: Option<String>,
     pub file_imported_at: Option<String>,
     pub last_search_at: Option<String>,
+    /// Counted across the regular seasons (anime); set when the series is refreshed.
+    #[sqlx(default)]
+    pub absolute_number: Option<i64>,
 }
 
 impl EpisodeRow {
@@ -631,13 +637,46 @@ pub async fn refresh_series(state: &AppState, id: i64, initial: Option<(MonitorM
             .await?;
         }
     }
+    // Absolute numbers (anime): episodes counted across the regular seasons in order.
+    sqlx::query(
+        "UPDATE episodes SET absolute_number = (
+             SELECT n FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY season, episode) AS n FROM episodes WHERE series_id = ?1 AND season > 0) x
+             WHERE x.id = episodes.id)
+         WHERE series_id = ?1 AND season > 0",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The season and episode numbers that anime absolute numbers stand for, if they are all
+/// known and in one season.
+pub fn map_absolute(eps: &[EpisodeRow], absolute: &[i32]) -> Option<(i32, Vec<i32>)> {
+    let hits: Vec<&EpisodeRow> = absolute.iter().map(|a| eps.iter().find(|e| e.absolute_number == Some(*a as i64))).collect::<Option<_>>()?;
+    let season = hits.first()?.season;
+    hits.iter().all(|e| e.season == season).then(|| (season as i32, hits.iter().map(|e| e.episode as i32).collect()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absolute_numbers_map_to_seasons() {
+        let ep = |id: i64, season: i64, episode: i64, abs: i64| EpisodeRow {
+            id, series_id: 1, season, episode, title: String::new(), overview: String::new(), air_date: None, monitored: true,
+            file_path: None, file_size: None, file_quality: None, file_imported_at: None, last_search_at: None, absolute_number: Some(abs),
+        };
+        // Season 1 has 12 episodes, so absolute 13 is S02E01.
+        let eps: Vec<EpisodeRow> = (1..=12).map(|e| ep(e, 1, e, e)).chain((1..=12).map(|e| ep(100 + e, 2, e, 12 + e))).collect();
+        assert_eq!(map_absolute(&eps, &[13]), Some((2, vec![1])));
+        assert_eq!(map_absolute(&eps, &[3, 4]), Some((1, vec![3, 4])));
+        assert_eq!(map_absolute(&eps, &[12, 13]), None, "a file across two seasons isn't mapped");
+        assert_eq!(map_absolute(&eps, &[99]), None);
+        assert_eq!(map_absolute(&eps, &[]), None);
+    }
 
     #[test]
     fn profile_logic() {

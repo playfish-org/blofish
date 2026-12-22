@@ -89,6 +89,16 @@ struct DiscoverDetail {
     extended: crate::tmdb_details::ExtendedFields,
     recommendations: Vec<DiscoverItem>,
     similar: Vec<DiscoverItem>,
+    /// The library it's in, or would go to when requested (by the libraries' rules).
+    library: Option<LibraryRef>,
+}
+
+#[derive(Serialize)]
+struct LibraryRef {
+    id: i64,
+    name: String,
+    /// Already in it (false: where a request would put it).
+    current: bool,
 }
 
 /// Library + request lookups for a batch of items.
@@ -211,6 +221,13 @@ async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: 
         similar.push(item(s, &st, r).await?);
     }
     let seasons = if media_type == "tv" { season_status(s, e.base.id).await? } else { HashMap::new() };
+    let libs = crate::libraries::all(&s.db).await?;
+    let table = if media_type == "tv" { "series" } else { "movies" };
+    let root: Option<i64> = sqlx::query_scalar(&format!("SELECT root_folder_id FROM {table} WHERE tmdb_id = ?")).bind(e.base.id).fetch_optional(&s.db).await?;
+    let library = match root {
+        Some(r) => libs.iter().find(|l| l.root_folders.iter().any(|f| f.id == r)).map(|l| LibraryRef { id: l.id, name: l.name.clone(), current: true }),
+        None => crate::libraries::route(&libs, media_type, Some(&e.facts)).map(|l| LibraryRef { id: l.id, name: l.name.clone(), current: false }),
+    };
     let all_requested = seasons.get(&-1).is_some_and(|x| x.1);
     Ok(Json(DiscoverDetail {
         item: item(s, &st, e.base).await?,
@@ -234,5 +251,6 @@ async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: 
         extended: e.fields,
         recommendations,
         similar,
+        library,
     }))
 }

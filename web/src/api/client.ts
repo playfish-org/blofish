@@ -80,6 +80,19 @@ export const api = {
     test: (target: T.TestTarget) => post<T.TestResult>(`/settings/test/${target}`),
     namingExamples: (s: T.Settings) => post<T.NamingExamples>("/settings/naming/examples", s),
   },
+  libraries: {
+    list: () => get<T.Library[]>("/libraries"),
+    meta: () => get<T.LibraryMeta>("/libraries/meta"),
+    create: (l: T.NewLibrary) => post<T.Library>("/libraries", l),
+    update: (id: number, l: T.LibraryUpdate) => put<T.Library>(`/libraries/${id}`, l),
+    remove: (id: number) => del(`/libraries/${id}`),
+    sortPreview: (media_type: T.MediaType) => get<T.SortPreview>("/libraries/sort", { media_type }),
+    sort: (media_type: T.MediaType, moves: { id: number; library_id: number }[]) => post<T.MoveOutcome>("/libraries/sort", { media_type, moves }),
+    movePreview: (media_type: T.MediaType, id: number, library_id: number) =>
+      get<T.LibraryMove>(`/${media_type === "movie" ? "movies" : "series"}/${id}/library`, { library_id }),
+    move: (media_type: T.MediaType, id: number, library_id: number) =>
+      post<T.MoveOutcome>(`/${media_type === "movie" ? "movies" : "series"}/${id}/library`, { library_id }),
+  },
   rootFolders: {
     list: () => get<T.RootFolder[]>("/rootfolders"),
     create: (f: T.NewRootFolder) => post<T.RootFolder>("/rootfolders", f),

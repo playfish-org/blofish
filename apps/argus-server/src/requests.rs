@@ -23,6 +23,9 @@ pub struct RequestRow {
     pub status: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Where it goes when approved (NULL: routed by library rules).
+    #[sqlx(default)]
+    pub library_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,6 +47,7 @@ pub struct Request {
     pub status: String,
     pub created_at: String,
     pub updated_at: String,
+    pub library_id: Option<i64>,
 }
 
 pub async fn to_api(state: &AppState, r: RequestRow) -> AppResult<Request> {
@@ -64,6 +68,7 @@ pub async fn to_api(state: &AppState, r: RequestRow) -> AppResult<Request> {
         status: r.status,
         created_at: r.created_at,
         updated_at: r.updated_at,
+        library_id: r.library_id,
     })
 }
 
@@ -71,9 +76,15 @@ pub async fn row(state: &AppState, id: i64) -> AppResult<RequestRow> {
     Ok(sqlx::query_as("SELECT * FROM requests WHERE id = ?").bind(id).fetch_one(&state.db).await?)
 }
 
-pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i64, seasons: Option<Vec<i64>>) -> AppResult<RequestRow> {
+pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i64, seasons: Option<Vec<i64>>, library_id: Option<i64>) -> AppResult<RequestRow> {
     if media_type != "movie" && media_type != "tv" {
         return Err(bad("media_type must be movie or tv"));
+    }
+    if let Some(id) = library_id {
+        let lib = crate::libraries::get(&state.db, id).await.map_err(|_| bad("no such library"))?;
+        if lib.kind != media_type {
+            return Err(bad(format!("{} is not a {} library", lib.name, if media_type == "tv" { "series" } else { "movie" })));
+        }
     }
     let open: Vec<RequestRow> = sqlx::query_as(
         "SELECT * FROM requests WHERE media_type = ? AND tmdb_id = ? AND status IN ('pending','approved','available')",
@@ -122,8 +133,8 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
     };
     let now = db::now();
     let id = sqlx::query(
-        "INSERT INTO requests (user_id, media_type, tmdb_id, title, year, poster_url, seasons, status, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,'pending',?,?)",
+        "INSERT INTO requests (user_id, media_type, tmdb_id, title, year, poster_url, seasons, status, created_at, updated_at, library_id)
+         VALUES (?,?,?,?,?,?,?,'pending',?,?,?)",
     )
     .bind(user.id)
     .bind(media_type)
@@ -134,6 +145,7 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
     .bind(seasons.as_ref().filter(|s| !s.is_empty()).map(|s| serde_json::to_string(s).unwrap()))
     .bind(&now)
     .bind(&now)
+    .bind(library_id)
     .execute(&state.db)
     .await?
     .last_insert_rowid();
@@ -151,7 +163,7 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
     )
     .await;
     if user.is_admin() && state.settings().await.auto_approve_admin_requests {
-        return approve(state, id, None, None).await;
+        return approve(state, id, None, None, None).await;
     }
     row(state, id).await
 }
@@ -163,15 +175,22 @@ async fn default_profile(state: &AppState) -> AppResult<i64> {
         .ok_or_else(|| bad("create a quality profile first"))
 }
 
-async fn default_root(state: &AppState, media_type: &str) -> AppResult<i64> {
-    sqlx::query_scalar("SELECT id FROM root_folders WHERE media_type = ? ORDER BY id LIMIT 1")
-        .bind(media_type)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| bad(format!("add a {} root folder first (Settings → Media Management)", if media_type == "tv" { "TV" } else { "movie" })))
+/// The root folder and quality profile an approved request's title is added with: what the
+/// approver chose, else the request's library, else the library its rules route it to; the
+/// library's profile, else the first profile.
+async fn destination(state: &AppState, kind: &str, r: &RequestRow, profile: Option<i64>, root: Option<i64>, library: Option<i64>) -> AppResult<(i64, i64)> {
+    let (root, lib_profile) = match root {
+        Some(root) => (root, crate::libraries::of_root(&state.db, root).await?.and_then(|l| l.quality_profile_id)),
+        None => crate::libraries::destination(state, kind, r.tmdb_id, library.or(r.library_id)).await?,
+    };
+    let profile = match profile.or(lib_profile) {
+        Some(p) => p,
+        None => default_profile(state).await?,
+    };
+    Ok((root, profile))
 }
 
-pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Option<i64>) -> AppResult<RequestRow> {
+pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Option<i64>, library: Option<i64>) -> AppResult<RequestRow> {
     let r = row(state, id).await?;
     if r.status != "pending" && r.status != "declined" {
         return Err(bad(format!("request is already {}", r.status)));
@@ -185,10 +204,11 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
                 mid
             }
             None => {
+                let (root_folder_id, profile) = destination(state, "movie", &r, profile, root, library).await?;
                 let opts = AddOptions {
                     tmdb_id: r.tmdb_id,
-                    quality_profile_id: match profile { Some(p) => p, None => default_profile(state).await? },
-                    root_folder_id: match root { Some(p) => p, None => default_root(state, "movie").await? },
+                    quality_profile_id: profile,
+                    root_folder_id,
                     monitored: true,
                     path: None,
                 };
@@ -226,11 +246,12 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
                 sid
             }
             None => {
+                let (root_folder_id, profile) = destination(state, "tv", &r, profile, root, library).await?;
                 let opts = AddSeriesOptions {
                     base: AddOptions {
                         tmdb_id: r.tmdb_id,
-                        quality_profile_id: match profile { Some(p) => p, None => default_profile(state).await? },
-                        root_folder_id: match root { Some(p) => p, None => default_root(state, "tv").await? },
+                        quality_profile_id: profile,
+                        root_folder_id,
                         monitored: true,
                         path: None,
                     },

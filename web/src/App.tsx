@@ -15,6 +15,7 @@ import Requests from "./pages/Requests";
 import Movies from "./pages/Movies";
 import MovieDetail from "./pages/MovieDetail";
 import AddMedia from "./pages/AddMedia";
+import { LibraryPage } from "./pages/Libraries";
 import SeriesList from "./pages/SeriesList";
 import SeriesDetailPage from "./pages/SeriesDetail";
 import Wanted from "./pages/Wanted";
@@ -81,6 +82,8 @@ export default function App() {
           <Route path="tv" element={admin(<SeriesList />)} />
           <Route path="tv/add" element={admin(<AddMedia kind="tv" />)} />
           <Route path="tv/:id" element={admin(<SeriesDetailPage />)} />
+          <Route path="library/:slug" element={admin(<LibraryPage />)} />
+          <Route path="library/:slug/add" element={admin(<LibraryPage add />)} />
           <Route path="wanted" element={admin(<Wanted />)} />
           <Route path="activity" element={admin(<Activity />)} />
           <Route path="torrents" element={admin(<Torrents />)} />

@@ -16,6 +16,8 @@ pub struct ParsedRelease {
     pub multi_season: bool,
     pub quality: Quality,
     pub proper: bool,
+    /// Anime-style absolute episode numbers ("[Group] Show - 1071"), when there's no season.
+    pub absolute: Vec<i32>,
 }
 
 static SXXEYY: Lazy<Regex> =
@@ -31,6 +33,14 @@ static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(19[2-9]\d|20\d{2})\b").u
 static RES: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\b(2160p|4k|uhd|1080[pi]|720p|576p|480p|360p)\b").unwrap());
 static PROPER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(proper|repack|rerip)\b").unwrap());
+// Pre-release sources. "TS"/"TC" need a separator on both sides, so a ".ts" file extension doesn't count.
+static CAM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(cam|camrip|cam-rip|hdcam|hd-cam)\b").unwrap());
+static TELESYNC: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(telesync|hdts|hd-ts|pdvd|predvdrip)\b|[ ._\[(-]ts[ ._\])-]").unwrap());
+static TELECINE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(telecine|hdtc|hd-tc)\b|[ ._\[(-]tc[ ._\])-]").unwrap());
+static SCREENER: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(dvdscr|dvd-scr|bdscr|bd-scr|webscr|scr|screener)\b").unwrap());
+static WORKPRINT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(workprint|wp)\b").unwrap());
 static REMUX: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bremux\b").unwrap());
 static BLURAY: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\b(blu-?ray|bdrip|brrip|bd25|bd50|bdremux|uhd[ ._-]?bluray)\b").unwrap());
@@ -39,6 +49,11 @@ static WEBDL: Lazy<Regex> =
 static WEBRIP: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(web-?rip|webrip)\b").unwrap());
 static HDTV: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(hdtv|pdtv|sdtv|dsr|tvrip)\b").unwrap());
 static DVD: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(dvdrip|dvd|dvd5|dvd9|dvdr)\b").unwrap());
+/// A fansub group in front: "[SubsPlease] One Piece - 1071 (1080p)".
+static LEADING_GROUP: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*\[[^\]]*\]\s*").unwrap());
+/// "Show - 05", "Show - 01-12", "Show - 1071v2", "Show E05", "Show Ep 05": absolute numbering.
+static ABSOLUTE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)(?:\s-\s|\bE(?:p(?:isode)?)?[ .]?)(\d{2,4})(?:v\d)?(?:\s?[-~]\s?(\d{2,4})(?:v\d)?)?(?:[\s\[(.]|$)").unwrap());
 /// Tokens that mark the end of the title part when no year/episode marker exists.
 static TITLE_END: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)\b(2160p|4k|uhd|1080[pi]|720p|576p|480p|bluray|blu-ray|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h\.?264|h\.?265|hevc)\b").unwrap()
@@ -46,6 +61,8 @@ static TITLE_END: Lazy<Regex> = Lazy::new(|| {
 
 pub fn parse(raw: &str) -> ParsedRelease {
     let name = raw.trim();
+    // The title starts after a fansub group tag.
+    let start = LEADING_GROUP.find(name).map(|m| m.end()).filter(|&e| e < name.len()).unwrap_or(0);
     let mut cut = name.len();
     let mut season = None;
     let mut episodes = Vec::new();
@@ -81,6 +98,23 @@ pub fn parse(raw: &str) -> ParsedRelease {
         }
     }
 
+    // Anime: "[Group] Show - 1071 (1080p)". Only without a season, and never a year.
+    let mut absolute = Vec::new();
+    if season.is_none() && !multi_season
+        && let Some(c) = ABSOLUTE.captures(&name[start..])
+    {
+        let first: i32 = c[1].parse().unwrap_or(0);
+        let last: Option<i32> = c.get(2).and_then(|m| m.as_str().parse().ok());
+        let is_year = |n: i32| c[1].len() == 4 && (1900..2100).contains(&n);
+        if first > 0 && !is_year(first) {
+            absolute = match last {
+                Some(l) if l > first && l - first < 500 => (first..=l).collect(),
+                _ => vec![first],
+            };
+            cut = cut.min(start + c.get(0).unwrap().start());
+        }
+    }
+
     // Year: the last year-looking token before the quality tokens (so "Blade Runner 2049 2017" works).
     // A year at position 0 is part of the title ("2001 A Space Odyssey").
     let mut year = None;
@@ -100,16 +134,17 @@ pub fn parse(raw: &str) -> ParsedRelease {
         year_start = Some(m.start());
     }
     if season.is_none()
-        && let Some(start) = year_start {
-            cut = cut.min(start);
+        && let Some(ys) = year_start {
+            cut = cut.min(ys);
         }
     if season.is_none() && year.is_none()
         && let Some(m) = TITLE_END.find(name) {
             cut = cut.min(m.start());
         }
 
-    let title = clean_spacing(&name[..cut]);
-    let quality = detect_quality(name);
+    let title = clean_spacing(&name[start.min(cut)..cut]);
+    // Pre-release tags only count after the title, so a film called "Cam" isn't a camcorder copy.
+    let quality = detect_quality(name, &name[cut.min(name.len())..]);
     ParsedRelease {
         clean_title: clean_title(&title),
         title,
@@ -120,6 +155,7 @@ pub fn parse(raw: &str) -> ParsedRelease {
         multi_season,
         quality,
         proper: PROPER.is_match(name),
+        absolute,
     }
 }
 
@@ -136,7 +172,7 @@ fn expand_episodes(eps: &[i32], range_end: Option<i32>) -> Vec<i32> {
     out
 }
 
-fn detect_quality(name: &str) -> Quality {
+fn detect_quality(name: &str, after_title: &str) -> Quality {
     let resolution = RES
         .captures(name)
         .map(|c| match c[1].to_ascii_lowercase().as_str() {
@@ -146,7 +182,18 @@ fn detect_quality(name: &str) -> Quality {
             _ => 480,
         })
         .unwrap_or(0);
-    let source = if REMUX.is_match(name) {
+    // Pre-release sources first: "1080p.HDCAM" or "WEB.TS" is still a camcorder copy.
+    let source = if WORKPRINT.is_match(after_title) {
+        "workprint"
+    } else if CAM.is_match(after_title) {
+        "cam"
+    } else if TELESYNC.is_match(after_title) {
+        "telesync"
+    } else if TELECINE.is_match(after_title) {
+        "telecine"
+    } else if SCREENER.is_match(after_title) {
+        "screener"
+    } else if REMUX.is_match(name) {
         "remux"
     } else if BLURAY.is_match(name) {
         "bluray"
@@ -206,6 +253,41 @@ fn deunicode_basic(w: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_release_sources() {
+        let q = |n: &str| parse(n).quality.id;
+        assert_eq!(q("Dune.Part.Three.2026.1080p.CAM.EN-OnlyFlix"), "cam");
+        assert_eq!(q("Dune.Part.Three.2026.camrip.1080p.mp4"), "cam");
+        assert_eq!(q("Some.Movie.2026.HDCAM.x264-GRP"), "cam");
+        assert_eq!(q("Some Movie 2026 1080p HDTS x264"), "telesync");
+        assert_eq!(q("Some.Movie.2026.TS.XviD-GRP"), "telesync");
+        assert_eq!(q("Some.Movie.2026.TELECINE.x264"), "telecine");
+        assert_eq!(q("Some.Movie.2026.DVDSCR.x264"), "dvdscr");
+        assert_eq!(q("Some.Movie.2026.WORKPRINT.XviD"), "workprint");
+        // Titles and file extensions are not sources.
+        assert_eq!(q("Cam.2018.1080p.WEB-DL.DDP5.1-GRP"), "webdl-1080p");
+        assert_eq!(q("Some.Show.S01E01.1080p.WEB-DL.ts"), "webdl-1080p");
+        assert_eq!(q("Scream.1996.1080p.BluRay.x264"), "bluray-1080p");
+    }
+
+    #[test]
+    fn anime_absolute_numbers() {
+        let p = parse("[SubsPlease] One Piece - 1071 (1080p) [ABCD1234].mkv");
+        assert_eq!((p.title.as_str(), p.season, p.absolute.clone()), ("One Piece", None, vec![1071]));
+        assert!(p.quality.id.ends_with("1080p"));
+        let p = parse("[Erai-raws] Jujutsu Kaisen - 05v2 [1080p][Multiple Subtitle]");
+        assert_eq!((p.title.as_str(), p.absolute.clone()), ("Jujutsu Kaisen", vec![5]));
+        let p = parse("[Judas] Mob Psycho 100 - 01-12 (Batch) [1080p]");
+        assert_eq!((p.title.as_str(), p.absolute.len()), ("Mob Psycho 100", 12));
+        // A season wins, and a group tag no longer sticks to the title.
+        let p = parse("[SubsPlease] Frieren S01E05 (1080p)");
+        assert_eq!((p.title.as_str(), p.season, p.episodes.clone(), p.absolute.len()), ("Frieren", Some(1), vec![5], 0));
+        // Movies keep their years and numbers.
+        assert!(parse("Blade.Runner.2049.2017.1080p.BluRay.x264").absolute.is_empty());
+        assert!(parse("Ocean's Eleven - 2001 1080p").absolute.is_empty());
+        assert_eq!(parse("300 - Rise of an Empire 2014 1080p").absolute, Vec::<i32>::new());
+    }
 
     #[test]
     fn movie() {

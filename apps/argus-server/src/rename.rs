@@ -109,6 +109,7 @@ pub async fn plan_series(state: &AppState, s: &SeriesRow) -> anyhow::Result<Plan
             plan.new_path = wanted;
         }
     }
+    let anime = crate::libraries::of_root(&state.db, s.root_folder_id).await?.is_some_and(|l| l.anime);
     // One file can hold several episodes.
     let mut files: BTreeMap<String, Vec<EpisodeRow>> = BTreeMap::new();
     for e in library::episodes(&state.db, s.id).await? {
@@ -125,8 +126,8 @@ pub async fn plan_series(state: &AppState, s: &SeriesRow) -> anyhow::Result<Plan
         let video = Path::new(&fp);
         let name = if set.rename_episodes && eps.iter().all(|e| e.season == season) {
             let q = quality::by_id(eps[0].file_quality.as_deref().unwrap_or("unknown"));
-            let list: Vec<naming::Episode> = eps.iter().map(|e| naming::Episode { episode: e.episode, title: &e.title, air_date: e.air_date.as_deref() }).collect();
-            format!("{}{}", naming::episode_file(&set, &nx, season, &list, q.name), dot_ext(video))
+            let list: Vec<naming::Episode> = eps.iter().map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() }).collect();
+            format!("{}{}", naming::episode_file(&set, &nx, season, &list, q.name, anime), dot_ext(video))
         } else {
             file_name(video)
         };

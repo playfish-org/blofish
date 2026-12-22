@@ -1,5 +1,6 @@
 import { useState } from "react";
 import RenameDialog from "../components/RenameDialog";
+import { LibraryPicker } from "./Libraries";
 import { useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -228,6 +229,8 @@ function SeriesView({ s }: { s: SeriesDetail }) {
                 </option>
               ))}
             </select>
+            <span>Library</span>
+            <LibraryPicker mediaType="tv" id={s.id} rootFolderId={s.root_folder_id} />
             <span>Path</span>
             <code className="break">{s.path}</code>
           </div>

@@ -36,6 +36,9 @@ The React UI (`web/`) is built with Vite and embedded into the `argus-server` bi
 | `downloads` | Polls the daemon, detects completion and failure, triggers import |
 | `scan` | Library scan: on a timer (network shares send no change events), at start-up and when a root folder is added, matches the root folders against the database: forgets deleted files, attaches files found in library folders, adds unknown folders (TMDB match by "Title (Year)" or a `{tmdb-123}` tag). Removes entries it added itself (`source = scan`) once their folder and files are gone, unless they are requested, downloading, or someone has changed or searched for them since. Skips a root that is unreadable or empty, so an unmounted share never empties the library |
 | `import` | Hardlinks, copies or moves video files into the library, named by `naming` |
+| `libraries` | Libraries (named root folders of one kind, like Plex), their routing rules on TMDB facts (genres, original language, keywords, age rating), and the `library_facts` task that looks those facts up for existing titles |
+| `sorting` | Moves titles between libraries (folder into the other library's root) and suggests moves for titles in a default library that another library's rules claim |
+| anime | Series in an anime library get absolute episode numbers (counted across regular seasons on refresh). Release names like "[Group] Show - 1071" are mapped to season/episode by them in search, RSS, import and the library scan; searches also try "Show 1071"; `{absolute}` names files |
 | `naming` | Radarr/Sonarr-style folder and file name formats (`{Movie Title} ({Release Year}) {Quality Full}`), colon and illegal-character handling, multi-episode styles |
 | `rename` | Previews and applies renames of existing folders and files to the naming formats (with sidecar subtitles/.nfo); shares a lock with `scan` so a scan never sees files mid-rename |
 | `duplicates` | Lists the extra copies the scan found of titles already in the library (with the kept copy and which is better) and deletes the chosen ones, only after checking the library uses nothing in them; for a movie, can keep the extra copy instead (moved in before the old file is deleted) |
@@ -48,8 +51,14 @@ The React UI (`web/`) is built with Vite and embedded into the `argus-server` bi
 ## Paths / volumes (Unraid)
 Mount the same host share at `/data` in both containers, e.g.
 `/mnt/user/data:/data`, with `/data/torrents` (daemon download dir) and
-`/data/media/movies`, `/data/media/tv` (root folders). That keeps hardlinks working
-and avoids remote path mapping.
+`/data/media/movies`, `/data/media/tv` (root folders). That avoids remote path mapping.
+Finished downloads are copied into the library under their new names (import mode Copy, the
+default) and keep seeding from `/data/torrents`. The copy is written to a hidden
+`.<name>.argus-partial` file and renamed into place, so Plex never sees half a file. Hardlink
+(saves the space, same filesystem needed) and Move (stops seeding) are the other modes.
+The `seeding` task (every 5 minutes) removes an imported download's torrent and deletes its files once
+it reaches a limit from Settings → Torrent client → Seeding (ratio, hours seeded, GB uploaded). It
+only touches torrents Argus grabbed and imported, never files inside a root folder.
 
 ## Roadmap
 1. **M1 (now):** torrent daemon, Torznab indexers, movies and TV, requests, hunter, Plex refresh.

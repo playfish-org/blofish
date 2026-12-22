@@ -747,7 +747,12 @@ async fn sync_series(state: &AppState, root: &RootFolder, s: &SeriesRow, r: &mut
         if known.contains(&path) {
             continue;
         }
-        let Some((season, numbers)) = episode_of(&v.path) else { continue };
+        // Anime files named by absolute number ("Show - 1071.mkv") when nothing else fits.
+        let anime = || {
+            let p = parser::parse(&file_name(&v.path));
+            library::map_absolute(&eps, &p.absolute).map(|(s, e)| (s as i64, e.into_iter().map(i64::from).collect::<Vec<_>>()))
+        };
+        let Some((season, numbers)) = episode_of(&v.path).or_else(anime) else { continue };
         let q = quality_of(&v.path);
         for e in eps.iter_mut().filter(|e| e.season == season && numbers.contains(&e.episode) && e.file_path.is_none()) {
             sqlx::query("UPDATE episodes SET file_path = ?, file_size = ?, file_quality = ?, file_imported_at = ? WHERE id = ?")

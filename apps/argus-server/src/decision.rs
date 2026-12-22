@@ -100,7 +100,12 @@ pub enum TvTarget<'a> {
 }
 
 pub fn evaluate_tv(r: &Release, s: &SeriesRow, target: &TvTarget, c: &Common) -> Vec<String> {
-    let p = parser::parse(&r.title);
+    let mut p = parser::parse(&r.title);
+    // Anime: absolute numbers already mapped to season/episodes by the search (search::map_anime).
+    if p.season.is_none() && r.season.is_some() && !p.absolute.is_empty() {
+        p.season = r.season;
+        p.episodes = r.episodes.clone();
+    }
     let mut out = Vec::new();
     if !titles_match(&p.clean_title, &s.title, s.year) {
         out.push(format!("title \"{}\" does not match", p.title));
@@ -216,7 +221,7 @@ mod tests {
         EpisodeRow {
             id: episode, series_id: 1, season, episode, title: String::new(), overview: String::new(),
             air_date: Some("2020-01-01".into()), monitored: true, file_path: file.map(|_| "/x".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None,
+            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, absolute_number: Some(episode),
         }
     }
 

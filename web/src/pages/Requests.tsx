@@ -92,7 +92,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
           {titleYear(r.title, r.year)}
         </Link>
         <div className="request-meta">
-          <span className={`type-chip type-${r.media_type}`}>{r.media_type === "movie" ? "Movie" : "TV"}</span>
+          <span className={`type-chip type-${r.media_type}`}>{r.media_type === "movie" ? "Movie" : "Series"}</span>
           {r.media_type === "tv" && (
             <span className="muted small">{r.seasons ? `Season${r.seasons.length > 1 ? "s" : ""} ${r.seasons.join(", ")}` : "All seasons"}</span>
           )}

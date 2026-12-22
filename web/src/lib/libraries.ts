@@ -1,0 +1,25 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { Library, MediaType } from "../api/types";
+
+/** Every library, in sidebar order. */
+export function useLibraries(enabled = true) {
+  return useQuery({ queryKey: ["libraries"], queryFn: api.libraries.list, staleTime: 60_000, enabled });
+}
+
+/** Libraries shown in the sidebar: those with a root folder, and each kind's default (so a new
+ *  install still has somewhere to start). */
+export const visibleLibraries = (libs: Library[]) =>
+  libs
+    .filter((l) => l.root_folders.length > 0 || l.is_default)
+    // Movies first, then TV; each kind's default library leads its group.
+    .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || Number(b.is_default) - Number(a.is_default) || a.position - b.position || a.name.localeCompare(b.name));
+
+const KIND_ORDER: MediaType[] = ["movie", "tv"];
+
+/** The library a title's root folder belongs to. */
+export const libraryOf = (libs: Library[] | undefined, rootFolderId: number) => libs?.find((l) => l.root_folders.some((r) => r.id === rootFolderId));
+
+export const libraryPath = (l: Library) => `/library/${l.slug}`;
+
+export const kindLabel = (k: MediaType) => (k === "movie" ? "Movies" : "Series");

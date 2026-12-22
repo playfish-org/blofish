@@ -2,20 +2,22 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { DiscoverItem, MediaType, MonitorOption } from "../api/types";
+import type { DiscoverItem, Library, MediaType, MonitorOption } from "../api/types";
 import { Button, Checkbox, EmptyState, Field, Loading, Modal, PageHeader, Poster, QueryView, SearchInput, Toggle, useDebounced } from "../components/ui";
 import { formatBytes, titleYear } from "../lib/format";
+import { useLibraries } from "../lib/libraries";
 import { useApiMutation } from "../lib/mutation";
 
-function AddDialog({ item, onClose }: { item: DiscoverItem; onClose: () => void }) {
+function AddDialog({ item, library, onClose }: { item: DiscoverItem; library?: Library; onClose: () => void }) {
   const kind = item.media_type;
   const navigate = useNavigate();
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const folders = useQuery({ queryKey: ["rootfolders"], queryFn: api.rootFolders.list });
+  const libs = useLibraries();
+  // Also tells which library the title's rules route it to.
   const detail = useQuery({
     queryKey: ["discover", "detail", kind, item.tmdb_id],
     queryFn: () => api.discover.detail(kind, item.tmdb_id),
-    enabled: kind === "tv",
   });
 
   const [profile, setProfile] = useState<number | null>(null);
@@ -25,9 +27,12 @@ function AddDialog({ item, onClose }: { item: DiscoverItem; onClose: () => void 
   const [monitor, setMonitor] = useState<MonitorOption>("all");
   const [seasons, setSeasons] = useState<Set<number>>(new Set());
 
-  const kindFolders = folders.data?.filter((f) => f.media_type === kind) ?? [];
-  const profileId = profile ?? profiles.data?.[0]?.id ?? null;
-  const folderId = folder ?? kindFolders[0]?.id ?? null;
+  // Root folders of this library, or of every library of this kind (labelled by library).
+  const kindFolders = (folders.data?.filter((f) => f.media_type === kind) ?? []).filter((f) => !library || f.library_id === library.id);
+  const libName = (id: number | null) => libs.data?.find((l) => l.id === id)?.name;
+  const routed = library ?? libs.data?.find((l) => l.id === detail.data?.library?.id);
+  const profileId = profile ?? routed?.quality_profile_id ?? profiles.data?.[0]?.id ?? null;
+  const folderId = folder ?? routed?.root_folders[0]?.id ?? kindFolders[0]?.id ?? null;
 
   const add = useApiMutation(
     async () => {
@@ -74,8 +79,8 @@ function AddDialog({ item, onClose }: { item: DiscoverItem; onClose: () => void 
         <Loading />
       ) : missingSetup ? (
         <div className="notice notice-warn">
-          You need at least one quality profile and a {kind === "movie" ? "movie" : "TV"} root folder.{" "}
-          <Link to="/settings/media">Set them up in Settings</Link>.
+          You need at least one quality profile and a {kind === "movie" ? "movie" : "series"} root folder.{" "}
+          <Link to="/settings/libraries">Set them up in Settings → Libraries</Link>.
         </div>
       ) : (
         <div className="form-grid">
@@ -88,10 +93,11 @@ function AddDialog({ item, onClose }: { item: DiscoverItem; onClose: () => void 
               ))}
             </select>
           </Field>
-          <Field label="Root folder">
+          <Field label="Root folder" hint={!library && detail.data?.library && !detail.data.library.current ? `Its library by the rules: ${detail.data.library.name}` : undefined}>
             <select value={folderId ?? ""} onChange={(e) => setFolder(Number(e.target.value))}>
               {kindFolders.map((f) => (
                 <option key={f.id} value={f.id}>
+                  {!library && libName(f.library_id) ? `${libName(f.library_id)}: ` : ""}
                   {f.path}
                   {f.free_space !== null ? ` (${formatBytes(f.free_space)} free)` : ""}
                 </option>
@@ -144,7 +150,7 @@ function AddDialog({ item, onClose }: { item: DiscoverItem; onClose: () => void 
   );
 }
 
-export default function AddMedia({ kind }: { kind: MediaType }) {
+export default function AddMedia({ kind, library }: { kind: MediaType; library?: Library }) {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const term = useDebounced(q.trim());
@@ -159,7 +165,7 @@ export default function AddMedia({ kind }: { kind: MediaType }) {
 
   return (
     <div className="page">
-      <PageHeader title={`Add ${noun}`} subtitle={`Search TMDB for a ${noun} to add to the library`} />
+      <PageHeader title={library ? `Add to ${library.name}` : `Add ${noun}`} subtitle={`Search TMDB for a ${noun} to add to ${library?.name ?? "the library"}`} />
       <div className="toolbar">
         <SearchInput autoFocus value={q} onChange={(v) => setParams(v ? { q: v } : {}, { replace: true })} placeholder={`Search for a ${noun}…`} />
       </div>
@@ -197,7 +203,7 @@ export default function AddMedia({ kind }: { kind: MediaType }) {
           }}
         </QueryView>
       )}
-      {selected && <AddDialog item={selected} onClose={() => setSelected(null)} />}
+      {selected && <AddDialog item={selected} library={library} onClose={() => setSelected(null)} />}
     </div>
   );
 }

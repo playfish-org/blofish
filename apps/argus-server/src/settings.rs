@@ -18,6 +18,12 @@ pub struct Settings {
     pub hunter_max_searches_per_hour: u32,
     pub auto_approve_admin_requests: bool,
     pub min_seeders: u32,
+    /// Seeding limits for imported downloads: when one is reached the torrent is removed and its
+    /// downloaded files deleted (the library copy stays). None = no limit.
+    /// Defaults: ratio 2, one week (168 h), no upload limit.
+    pub seed_ratio_limit: Option<f64>,
+    pub seed_time_limit_hours: Option<u32>,
+    pub seed_upload_limit_gb: Option<f64>,
     /// FlareSolverr address for sites behind Cloudflare/DDoS-Guard bot checks; empty = off.
     pub flaresolverr_url: String,
     /// ISO 3166-1 country for age ratings, release dates and where to stream.
@@ -40,6 +46,8 @@ pub struct Settings {
     pub series_folder_format: String,
     pub season_folder_format: String,
     pub episode_file_format: String,
+    /// Series in an anime library (absolute numbers).
+    pub anime_episode_file_format: String,
     pub multi_episode_style: MultiEpisodeStyle,
 }
 
@@ -82,7 +90,7 @@ impl Default for Settings {
             torrent_api_key: std::env::var("ARGUS_TORRENT_API_KEY").unwrap_or_default(),
             plex_url: String::new(),
             plex_token: String::new(),
-            import_mode: ImportMode::Hardlink,
+            import_mode: ImportMode::Copy,
             rss_interval_minutes: 15,
             hunter_enabled: true,
             hunter_interval_minutes: 30,
@@ -91,6 +99,9 @@ impl Default for Settings {
             hunter_max_searches_per_hour: 20,
             auto_approve_admin_requests: true,
             min_seeders: 1,
+            seed_ratio_limit: Some(2.0),
+            seed_time_limit_hours: Some(168),
+            seed_upload_limit_gb: None,
             flaresolverr_url: std::env::var("ARGUS_FLARESOLVERR_URL").unwrap_or_default(),
             region: "US".into(),
             library_scan_interval_minutes: 30,
@@ -104,6 +115,7 @@ impl Default for Settings {
             series_folder_format: "{Series Title} ({Series Year})".into(),
             season_folder_format: "Season {season:00}".into(),
             episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}".into(),
+            anime_episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode Title} {Quality Full}".into(),
             multi_episode_style: MultiEpisodeStyle::Extend,
         }
     }

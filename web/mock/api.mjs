@@ -111,7 +111,8 @@ const img = (kind, title, seed) => `/mock-img/${kind}/${seed}/${encodeURICompone
 
 // ---------- static-ish data ----------
 const QUALITIES = [
-  ["unknown", "Unknown", 0, "unknown"], ["sdtv", "SDTV", 480, "tv"], ["dvd", "DVD", 480, "dvd"],
+  ["unknown", "Unknown", 0, "unknown"], ["workprint", "WORKPRINT", 0, "workprint"], ["cam", "CAM", 0, "cam"],
+  ["telesync", "TELESYNC", 0, "telesync"], ["telecine", "TELECINE", 0, "telecine"], ["dvdscr", "DVDSCR", 480, "screener"], ["sdtv", "SDTV", 480, "tv"], ["dvd", "DVD", 480, "dvd"],
   ["hdtv-720p", "HDTV-720p", 720, "tv"], ["webdl-720p", "WEBDL-720p", 720, "web"], ["bluray-720p", "Bluray-720p", 720, "bluray"],
   ["hdtv-1080p", "HDTV-1080p", 1080, "tv"], ["webdl-1080p", "WEBDL-1080p", 1080, "web"], ["bluray-1080p", "Bluray-1080p", 1080, "bluray"],
   ["remux-1080p", "Remux-1080p", 1080, "remux"], ["webdl-2160p", "WEBDL-2160p", 2160, "web"], ["bluray-2160p", "Bluray-2160p", 2160, "bluray"],
@@ -127,7 +128,7 @@ const state = {
   sessions: new Map(),
   settings: {
     tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://argus-torrent:9091", torrent_api_key: "secret",
-    plex_url: "http://192.168.1.10:32400", plex_token: "", flaresolverr_url: "http://flaresolverr:8191", import_mode: "hardlink", rss_interval_minutes: 15,
+    plex_url: "http://192.168.1.10:32400", plex_token: "", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
     hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, region: "US",
     library_scan_interval_minutes: 30, library_scan_add_new: true,
@@ -135,10 +136,12 @@ const state = {
     movie_folder_format: "{Movie Title} ({Release Year})", movie_file_format: "{Movie Title} ({Release Year}) {Quality Full}",
     series_folder_format: "{Series Title} ({Series Year})", season_folder_format: "Season {season:00}",
     episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}", multi_episode_style: "extend",
+    anime_episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode Title} {Quality Full}",
   },
   rootfolders: [
-    { id: 1, path: "/data/media/movies", media_type: "movie", free_space: 3.2e12 },
-    { id: 2, path: "/data/media/tv", media_type: "tv", free_space: 3.2e12 },
+    { id: 1, path: "/data/media/movies", media_type: "movie", library_id: 1, free_space: 3.2e12 },
+    { id: 2, path: "/data/media/tv", media_type: "tv", library_id: 2, free_space: 3.2e12 },
+    { id: 3, path: "/data/media/anime-movies", media_type: "movie", library_id: 3, free_space: 3.2e12 },
   ],
   profiles: [
     { id: 1, name: "HD-1080p", qualities: ["hdtv-1080p", "webdl-1080p", "bluray-1080p"], cutoff: "bluray-1080p", upgrade_allowed: true },
@@ -309,6 +312,7 @@ function discoverDetail(type, tmdbId) {
     watch_providers: providers,
     watch_link: providers.length ? `https://www.themoviedb.org/${type}/${tmdbId}/watch?locale=${state.settings.region}` : null,
     tmdb_url: `https://www.themoviedb.org/${type}/${tmdbId}`,
+    library: type === "movie" ? { id: tmdbId % 3 === 0 ? 3 : 1, name: tmdbId % 3 === 0 ? "Anime Movies" : "Movies", current: false } : { id: 2, name: "Series", current: false },
   };
 }
 const CAST = [
@@ -377,7 +381,7 @@ state.history = Array.from({ length: 73 }, (_, i) => {
   const m = state.movies[i % state.movies.length];
   return {
     id: 73 - i, event: ev, media_type: "movie", movie_id: m.id, series_id: null, episode_id: null, title: `${m.title} (${m.year})`,
-    message: ev === "grabbed" ? `${m.title.replace(/ /g, ".")}.${m.year}.1080p.WEB-DL from Bridge Tracker` : ev === "imported" ? `Hardlinked to ${m.path}` : ev === "download_failed" ? "Torrent stalled with no seeders" : ev === "requested" ? "Requested by goat" : "",
+    message: ev === "grabbed" ? `${m.title.replace(/ /g, ".")}.${m.year}.1080p.WEB-DL from Bridge Tracker` : ev === "imported" ? `Copied to ${m.path}` : ev === "download_failed" ? "Torrent stalled with no seeders" : ev === "requested" ? "Requested by goat" : "",
     created_at: ago(i * 47 + 3),
   };
 });
@@ -591,11 +595,52 @@ async function route(req, res, url) {
       }
       return send(res, 200, state.settings);
     }
+    case "libraries": {
+      if (parts[1] === "meta")
+        return send(res, 200, {
+          kinds: ["movie", "tv"], icons: ["movies", "tv", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"],
+          genres: { movie: ["Action", "Animation", "Comedy", "Documentary", "Family", "Music"], tv: ["Animation", "Documentary", "Kids", "Reality"] },
+        });
+      if (parts[1] === "sort") {
+        if (method === "GET") {
+          const kind = url.searchParams.get("media_type");
+          const anime = mockLibraries.find((l) => l.slug === "anime-movies");
+          const moves = kind === "movie" ? state.movies.filter((m) => m.root_folder_id === 1).slice(1, 3).map((m) => ({ media_type: "movie", id: m.id, title: `${m.title} (${m.year})`, from_library: "Movies", library_id: anime.id, to_library: anime.name, path: m.path, new_path: m.path.replace("/movies/", "/anime-movies/"), file: null })) : [];
+          return send(res, 200, { moves, pending: kind === "movie" ? 12 : 0 });
+        }
+        for (const mv of body.moves) {
+          const m = state.movies.find((x) => x.id === mv.id);
+          const lib = mockLibraries.find((l) => l.id === mv.library_id);
+          const root = state.rootfolders.find((r) => r.library_id === lib.id);
+          if (m && root) { m.root_folder_id = root.id; m.path = `${root.path}/${m.path.split("/").pop()}`; }
+        }
+        return send(res, 200, { moved: body.moves.length, failed: [] });
+      }
+      if (parts.length === 1 && method === "GET") return send(res, 200, librariesView());
+      if (parts.length === 1 && method === "POST") {
+        if (!body.name?.trim()) return fail(res, 400, "a library needs a name (up to 60 characters)");
+        const l = { id: id(), name: body.name.trim(), slug: body.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"), kind: body.kind, icon: body.icon ?? "movies", position: body.position ?? 50, is_default: false, anime: !!body.anime, quality_profile_id: body.quality_profile_id ?? null, rules: body.rules ?? [], built_in: false };
+        mockLibraries.push(l);
+        return send(res, 200, librariesView().find((x) => x.id === l.id));
+      }
+      const l = mockLibraries.find((x) => x.id === Number(parts[1]));
+      if (!l) return fail(res, 404, "Not found");
+      if (method === "PUT") {
+        if (body.is_default) mockLibraries.filter((x) => x.kind === l.kind).forEach((x) => (x.is_default = false));
+        Object.assign(l, body);
+        return send(res, 200, librariesView().find((x) => x.id === l.id));
+      }
+      if (state.rootfolders.some((r) => r.library_id === l.id)) return fail(res, 400, `remove ${l.name}'s root folders first`);
+      mockLibraries = mockLibraries.filter((x) => x !== l);
+      return send(res, 204);
+    }
     case "rootfolders": {
       if (method === "GET") return send(res, 200, state.rootfolders);
       if (method === "POST") {
         if (!String(body.path).startsWith("/")) return fail(res, 400, "Path must be absolute");
-        const f = { id: id(), path: body.path, media_type: body.media_type, free_space: 1.1e12 };
+        const lib = mockLibraries.find((l) => l.id === body.library_id);
+        if (!lib) return fail(res, 400, "say which library the folder is for");
+        const f = { id: id(), path: body.path, media_type: lib.kind, library_id: lib.id, free_space: 1.1e12 };
         state.rootfolders.push(f);
         return send(res, 200, f);
       }
@@ -700,6 +745,7 @@ async function route(req, res, url) {
       const m = state.movies.find((x) => x.id === Number(parts[1]));
       if (!m) return fail(res, 404, "Movie not found");
       if (parts[2] === "rename") return method === "GET" ? send(res, 200, renamePlan("movie", m)) : send(res, 200, applyRename("movie", [m.id]));
+      if (parts[2] === "library") return mockMove("movie", m, method === "GET" ? Number(url.searchParams.get("library_id")) : body.library_id, method === "GET", res);
       if (parts[2] === "search") {
         await sleep(700);
         return send(res, 200, m.id % 2 ? { grabbed: releasesFor(m.title)[1], message: "Grabbed 1 release" } : { grabbed: null, message: "No release met the quality profile" });
@@ -731,6 +777,7 @@ async function route(req, res, url) {
       const s = state.series.find((x) => x.id === Number(parts[1]));
       if (!s) return fail(res, 404, "Series not found");
       if (parts[2] === "rename") return method === "GET" ? send(res, 200, renamePlan("tv", s)) : send(res, 200, applyRename("tv", [s.id]));
+      if (parts[2] === "library") return mockMove("tv", s, method === "GET" ? Number(url.searchParams.get("library_id")) : body.library_id, method === "GET", res);
       if (parts[2] === "seasons") {
         const se = s.seasons.find((x) => x.season === Number(parts[3]));
         if (!se) return fail(res, 404, "No such season");
@@ -904,6 +951,7 @@ function namingExamples(s) {
     movie_folder: render(s.movie_folder_format), movie_file: render(s.movie_file_format) + ".mkv",
     series_folder: render(s.series_folder_format), season_folder: render(s.season_folder_format),
     single_episode: render(s.episode_file_format, { "quality full": "WEBDL-1080p" }) + ".mkv",
+    anime_episode: render(s.anime_episode_file_format.replace(/\{absolute(:0*)?\}/i, "001"), { "quality full": "WEBDL-1080p" }) + ".mkv",
     multi_episode: render(s.episode_file_format.replace(/S\{season(:0*)?\}E\{episode(:0*)?\}/i, multi), { "episode title": "Episode Title", "quality full": "WEBDL-1080p" }) + ".mkv",
     errors,
   };
@@ -943,3 +991,27 @@ let mockDuplicates = [
   { path: "/data/media/tv/The Office US", name: "The Office US", media_type: "tv", is_dir: true, size: 120e9, videos: 201, quality: "WEBDL-720p", better: false,
     kept: { id: 1, title: "The Office", path: "/data/media/tv/The Office (2005)", file_path: null, size: 240e9, quality: null } },
 ];
+
+// Libraries (see libraries.rs): the built-ins, with root folders for Movies, TV and Anime Movies.
+let mockLibraries = [
+  { id: 1, name: "Movies", slug: "movies", kind: "movie", icon: "movies", position: 100, is_default: true, anime: false, quality_profile_id: null, rules: [], built_in: true },
+  { id: 2, name: "Series", slug: "series", kind: "tv", icon: "tv", position: 100, is_default: true, anime: false, quality_profile_id: null, rules: [], built_in: true },
+  { id: 3, name: "Anime Movies", slug: "anime-movies", kind: "movie", icon: "star", position: 10, is_default: false, anime: false, quality_profile_id: 2, rules: [{ genres: ["Animation"], languages: ["ja"], keywords: [], certifications: [] }], built_in: true },
+  { id: 4, name: "Anime Series", slug: "anime-series", kind: "tv", icon: "star", position: 10, is_default: false, anime: true, quality_profile_id: null, rules: [{ genres: ["Animation"], languages: ["ja"], keywords: [], certifications: [] }], built_in: true },
+  { id: 5, name: "Kids Movies", slug: "kids-movies", kind: "movie", icon: "kids", position: 20, is_default: false, anime: false, quality_profile_id: null, rules: [{ genres: ["Family"], languages: [], keywords: [], certifications: ["G", "PG"] }], built_in: true },
+  { id: 6, name: "Concerts & Stand-up", slug: "concerts", kind: "movie", icon: "disc", position: 25, is_default: false, anime: false, quality_profile_id: null, rules: [{ genres: ["Music"], languages: [], keywords: ["concert"], certifications: [] }, { genres: [], languages: [], keywords: ["stand-up comedy"], certifications: [] }], built_in: true },
+];
+function librariesView() {
+  return [...mockLibraries].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)).map((l) => ({ ...l, root_folders: state.rootfolders.filter((r) => r.library_id === l.id) }));
+}
+function mockMove(kind, item, libraryId, preview, res) {
+  const lib = mockLibraries.find((l) => l.id === libraryId && l.kind === kind);
+  const root = lib && state.rootfolders.find((r) => r.library_id === lib.id);
+  if (!root) return fail(res, 400, `${lib?.name ?? "That library"} has no root folder yet (Settings → Libraries)`);
+  const from = mockLibraries.find((l) => state.rootfolders.some((r) => r.id === item.root_folder_id && r.library_id === l.id));
+  const newPath = `${root.path}/${item.path.split("/").pop()}`;
+  if (preview) return send(res, 200, { media_type: kind, id: item.id, title: item.title, from_library: from?.name ?? null, library_id: lib.id, to_library: lib.name, path: item.path, new_path: newPath, file: null });
+  item.root_folder_id = root.id;
+  item.path = newPath;
+  return send(res, 200, { moved: 1, failed: [] });
+}

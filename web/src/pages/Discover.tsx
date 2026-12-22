@@ -12,7 +12,7 @@ export function DiscoverCard({ item }: { item: DiscoverItem }) {
       <div className="media-card-poster">
         <Poster url={item.poster_url} title={item.title} />
         <div className="media-card-badges">
-          <span className={`type-chip type-${item.media_type}`}>{item.media_type === "movie" ? "Movie" : "TV"}</span>
+          <span className={`type-chip type-${item.media_type}`}>{item.media_type === "movie" ? "Movie" : "Series"}</span>
           <CardStatusIcon item={item} />
         </div>
         {item.vote_average !== null && item.vote_average > 0 && (
@@ -86,14 +86,14 @@ export default function Discover() {
     <div className="page">
       <PageHeader title="Discover" subtitle={debounced ? `Results for “${debounced}”` : "What's trending this week"} />
       <div className="toolbar">
-        <SearchInput value={q} onChange={(v) => update({ q: v })} placeholder="Search movies and TV…" />
+        <SearchInput value={q} onChange={(v) => update({ q: v })} placeholder="Search movies and series…" />
         <Segmented
           value={type}
           onChange={(v) => update({ type: v })}
           options={[
             { key: "all", label: "All" },
             { key: "movie", label: "Movies" },
-            { key: "tv", label: "TV" },
+            { key: "tv", label: "Series" },
           ]}
         />
       </div>

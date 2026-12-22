@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Duplicate, MediaType } from "../api/types";
+import type { Duplicate, Library, MediaType } from "../api/types";
 import { formatBytes } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import { Icons } from "./icons";
 import { Button, Checkbox, Modal } from "./ui";
 
-/** The duplicate copies of one media type, as the last library scan found them. */
-export function useDuplicates(mediaType: MediaType) {
+/** The duplicate copies of one media type (in one library's root folders, when given), as the
+ *  last library scan found them. */
+export function useDuplicates(mediaType: MediaType, library?: Library) {
   const q = useQuery({ queryKey: ["library", "duplicates"], queryFn: api.library.duplicates, staleTime: 60_000 });
-  return { ...q, data: q.data?.filter((d) => d.media_type === mediaType) };
+  const inLibrary = (d: Duplicate) => !library || library.root_folders.some((r) => d.path.startsWith(`${r.path}/`));
+  return { ...q, data: q.data?.filter((d) => d.media_type === mediaType && inLibrary(d)) };
 }
 
 /**
@@ -20,10 +22,10 @@ export function useDuplicates(mediaType: MediaType) {
  * kept one start unticked. For a movie, "Keep this copy" swaps: the library takes this copy and
  * the one it had is deleted.
  */
-export default function DuplicatesDialog({ mediaType, onClose }: { mediaType: MediaType; onClose: () => void }) {
+export default function DuplicatesDialog({ mediaType, library, onClose }: { mediaType: MediaType; library?: Library; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const dups = useDuplicates(mediaType);
+  const dups = useDuplicates(mediaType, library);
   const list = dups.data ?? [];
   // Ticked by default unless the copy is better than the one kept.
   const [picked, setPicked] = useState<Record<string, boolean>>({});

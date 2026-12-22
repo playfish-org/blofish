@@ -2,22 +2,24 @@ import { useDeferredValue, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { ColonReplacement, MediaType, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, User } from "../api/types";
+import type { ColonReplacement, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, User } from "../api/types";
 import { Icons } from "../components/icons";
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
-import { errorMessage, formatBytes, formatDate, formatRelative } from "../lib/format";
+import { errorMessage, formatDate, formatRelative } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import { TestResultNote } from "./Indexers";
+import { LibrariesTab } from "./Libraries";
 
 const TABS = [
   { key: "general", label: "General" },
   { key: "torrent", label: "Torrent client" },
   { key: "plex", label: "Plex" },
+  { key: "libraries", label: "Libraries" },
   { key: "media", label: "Media management" },
   { key: "profiles", label: "Quality profiles" },
-  { key: "hunter", label: "Hunter" },
+  { key: "hunter", label: "Search" },
   { key: "users", label: "Users" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -102,6 +104,12 @@ function SettingsShell({
 }
 
 const num = (v: string) => (v === "" ? 0 : Math.max(0, Math.floor(Number(v)) || 0));
+/** Empty box = no limit (null). */
+const optNum = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v)));
+const optInt = (v: string) => {
+  const n = optNum(v);
+  return n === null ? null : Math.floor(n);
+};
 
 function TestButton({ form, target }: { form: ReturnType<typeof useSettingsForm>; target: TestTarget }) {
   return (
@@ -181,24 +189,6 @@ function GeneralTab() {
             {form.testTarget === "flaresolverr" && <TestResultNote result={form.testResult} />}
           </section>
           <section className="panel">
-            <h3>Downloads &amp; import</h3>
-            <div className="form-grid">
-              <Field label="Import mode" hint="Hardlink keeps seeding without using extra space (same filesystem needed)">
-                <select value={s.import_mode} onChange={(e) => form.set("import_mode", e.target.value as Settings["import_mode"])}>
-                  <option value="hardlink">Hardlink</option>
-                  <option value="copy">Copy</option>
-                  <option value="move">Move</option>
-                </select>
-              </Field>
-              <Field label="Minimum seeders" hint="Releases with fewer seeders are rejected">
-                <input type="number" min={0} value={s.min_seeders} onChange={(e) => form.set("min_seeders", num(e.target.value))} />
-              </Field>
-              <Field label="RSS sync interval (minutes)" hint="0 disables RSS sync">
-                <input type="number" min={0} value={s.rss_interval_minutes} onChange={(e) => form.set("rss_interval_minutes", num(e.target.value))} />
-              </Field>
-            </div>
-          </section>
-          <section className="panel">
             <h3>Requests</h3>
             <Toggle
               checked={s.auto_approve_admin_requests}
@@ -217,21 +207,42 @@ function TorrentTab() {
   return (
     <SettingsShell form={form}>
       {(s) => (
-        <section className="panel">
-          <h3>argus-torrent daemon</h3>
-          <div className="form-grid">
-            <Field label="URL" wide hint="e.g. http://argus-torrent:9091">
-              <input value={s.torrent_url} onChange={(e) => form.set("torrent_url", e.target.value)} inputMode="url" />
-            </Field>
-            <Field label="API key" wide hint="Leave empty: Argus uses the key the torrent client created for itself. Fill in only if you set ARGUS_TORRENT_API_KEY.">
-              <input value={s.torrent_api_key} placeholder="Automatic" onChange={(e) => form.set("torrent_api_key", e.target.value)} spellCheck={false} autoComplete="off" />
-            </Field>
-          </div>
-          <div className="inline-actions">
-            <TestButton form={form} target="torrent" />
-          </div>
-          <TestResultNote result={form.testResult} />
-        </section>
+        <>
+          <section className="panel">
+            <h3>argus-torrent daemon</h3>
+            <div className="form-grid">
+              <Field label="URL" wide hint="e.g. http://argus-torrent:9091">
+                <input value={s.torrent_url} onChange={(e) => form.set("torrent_url", e.target.value)} inputMode="url" />
+              </Field>
+              <Field label="API key" wide hint="Leave empty: Argus uses the key the torrent client created for itself. Fill in only if you set ARGUS_TORRENT_API_KEY.">
+                <input value={s.torrent_api_key} placeholder="Automatic" onChange={(e) => form.set("torrent_api_key", e.target.value)} spellCheck={false} autoComplete="off" />
+              </Field>
+            </div>
+            <div className="inline-actions">
+              <TestButton form={form} target="torrent" />
+            </div>
+            <TestResultNote result={form.testResult} />
+          </section>
+          <section className="panel">
+            <h3>Seeding</h3>
+            <p className="muted small">
+              When a download that is already in the library reaches any of these, its torrent is removed and the downloaded files are
+              deleted. The library copy stays. Leave a box empty for no limit; with all three empty, torrents seed forever. Torrents you
+              add by hand are never removed.
+            </p>
+            <div className="form-grid">
+              <Field label="Ratio" hint="Uploaded ÷ size">
+                <input type="number" min={0} step="0.1" placeholder="No limit" value={s.seed_ratio_limit ?? ""} onChange={(e) => form.set("seed_ratio_limit", optNum(e.target.value))} />
+              </Field>
+              <Field label="Seed time (hours)" hint="Counted from when the download finished; 168 = 1 week">
+                <input type="number" min={0} step="1" placeholder="No limit" value={s.seed_time_limit_hours ?? ""} onChange={(e) => form.set("seed_time_limit_hours", optInt(e.target.value))} />
+              </Field>
+              <Field label="Uploaded (GB)" hint="Total uploaded for the torrent">
+                <input type="number" min={0} step="1" placeholder="No limit" value={s.seed_upload_limit_gb ?? ""} onChange={(e) => form.set("seed_upload_limit_gb", optNum(e.target.value))} />
+              </Field>
+            </div>
+          </section>
+        </>
       )}
     </SettingsShell>
   );
@@ -268,24 +279,62 @@ function HunterTab() {
   return (
     <SettingsShell form={form}>
       {(s) => (
+        <>
+          <section className="panel">
+            <h3>Releases</h3>
+            <div className="form-grid">
+              <Field label="RSS sync interval (minutes)" hint="How often the indexers' newest releases are checked; 0 turns RSS sync off">
+                <input type="number" min={0} value={s.rss_interval_minutes} onChange={(e) => form.set("rss_interval_minutes", num(e.target.value))} />
+              </Field>
+              <Field label="Minimum seeders" hint="Releases with fewer seeders are rejected">
+                <input type="number" min={0} value={s.min_seeders} onChange={(e) => form.set("min_seeders", num(e.target.value))} />
+              </Field>
+            </div>
+          </section>
+          <section className="panel">
+            <h3>The hunter</h3>
+            <p className="muted small">
+              Periodically picks a few missing items and cutoff upgrades and searches for them, rate-limited so the indexers don't get angry.
+            </p>
+            <Toggle checked={s.hunter_enabled} onChange={(v) => form.set("hunter_enabled", v)} label="Enabled" />
+            <div className="form-grid spaced">
+              <Field label="Run every (minutes)">
+                <input type="number" min={1} value={s.hunter_interval_minutes} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_interval_minutes", num(e.target.value))} />
+              </Field>
+              <Field label="Max searches per hour">
+                <input type="number" min={0} value={s.hunter_max_searches_per_hour} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_max_searches_per_hour", num(e.target.value))} />
+              </Field>
+              <Field label="Missing items per run">
+                <input type="number" min={0} value={s.hunter_missing_per_run} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_missing_per_run", num(e.target.value))} />
+              </Field>
+              <Field label="Upgrades per run">
+                <input type="number" min={0} value={s.hunter_upgrades_per_run} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_upgrades_per_run", num(e.target.value))} />
+              </Field>
+            </div>
+          </section>
+        </>
+      )}
+    </SettingsShell>
+  );
+}
+
+// ---------- Media management ----------
+
+/** How a finished download gets into the library. */
+function ImportPanel() {
+  const form = useSettingsForm();
+  return (
+    <SettingsShell form={form}>
+      {(s) => (
         <section className="panel">
-          <h3>The hunter</h3>
-          <p className="muted small">
-            Periodically picks a few missing items and cutoff upgrades and searches for them, rate-limited so the indexers don't get angry.
-          </p>
-          <Toggle checked={s.hunter_enabled} onChange={(v) => form.set("hunter_enabled", v)} label="Enabled" />
-          <div className="form-grid spaced">
-            <Field label="Run every (minutes)">
-              <input type="number" min={1} value={s.hunter_interval_minutes} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_interval_minutes", num(e.target.value))} />
-            </Field>
-            <Field label="Max searches per hour">
-              <input type="number" min={0} value={s.hunter_max_searches_per_hour} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_max_searches_per_hour", num(e.target.value))} />
-            </Field>
-            <Field label="Missing items per run">
-              <input type="number" min={0} value={s.hunter_missing_per_run} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_missing_per_run", num(e.target.value))} />
-            </Field>
-            <Field label="Upgrades per run">
-              <input type="number" min={0} value={s.hunter_upgrades_per_run} disabled={!s.hunter_enabled} onChange={(e) => form.set("hunter_upgrades_per_run", num(e.target.value))} />
+          <h3>Importing</h3>
+          <div className="form-grid">
+            <Field label="Import mode" hint="Copy puts a renamed copy in the library and leaves the download to seed. Hardlink saves the space (same filesystem needed); Move stops seeding">
+              <select value={s.import_mode} onChange={(e) => form.set("import_mode", e.target.value as Settings["import_mode"])}>
+                <option value="copy">Copy</option>
+                <option value="hardlink">Hardlink</option>
+                <option value="move">Move</option>
+              </select>
             </Field>
           </div>
         </section>
@@ -293,8 +342,6 @@ function HunterTab() {
     </SettingsShell>
   );
 }
-
-// ---------- Media management ----------
 
 function UnmatchedList() {
   const q = useQuery({ queryKey: ["library", "unmatched"], queryFn: api.library.unmatched });
@@ -326,7 +373,7 @@ function UnmatchedList() {
                   {u.name}
                 </td>
                 <td>
-                  <span className={`type-chip type-${u.media_type}`}>{u.media_type === "movie" ? "Movie" : "TV"}</span>
+                  <span className={`type-chip type-${u.media_type}`}>{u.media_type === "movie" ? "Movie" : "Series"}</span>
                 </td>
                 <td className="muted small">{u.reason}</td>
               </tr>
@@ -393,7 +440,7 @@ function LibraryScanPanel() {
 function MediaTab() {
   return (
     <>
-      <RootFoldersPanel />
+      <ImportPanel />
       <NamingPanel />
       <LibraryScanPanel />
     </>
@@ -419,11 +466,11 @@ const MULTI_OPTIONS: [MultiEpisodeStyle, string][] = [
 
 const MOVIE_TOKENS = ["{Movie Title}", "{Movie CleanTitle}", "{Movie TitleThe}", "{Release Year}", "{Quality Full}", "{ImdbId}", "{TmdbId}"];
 const SERIES_TOKENS = ["{Series Title}", "{Series CleanTitle}", "{Series TitleThe}", "{Series Year}", "{ImdbId}", "{TvdbId}", "{TmdbId}"];
-const EPISODE_TOKENS = ["{season:00}", "{episode:00}", "{Episode Title}", "{Episode CleanTitle}", "{Air-Date}", "{Quality Full}"];
+const EPISODE_TOKENS = ["{season:00}", "{episode:00}", "{absolute:000}", "{Episode Title}", "{Episode CleanTitle}", "{Air-Date}", "{Quality Full}"];
 
 const NAMING_KEYS = [
   "rename_movies", "rename_episodes", "replace_illegal_characters", "colon_replacement", "movie_folder_format", "movie_file_format",
-  "series_folder_format", "season_folder_format", "episode_file_format", "multi_episode_style",
+  "series_folder_format", "season_folder_format", "episode_file_format", "anime_episode_file_format", "multi_episode_style",
 ] as const;
 
 /** Radarr/Sonarr-style naming, with each format shown applied to a sample title as you type. */
@@ -506,6 +553,9 @@ function NamingPanel() {
             >
               <input className="mono" value={s.episode_file_format} onChange={(e) => form.set("episode_file_format", e.target.value)} spellCheck={false} />
             </Field>
+            <Field label="Anime episode file format" hint={example("Anime episode file format", ex?.anime_episode)}>
+              <input className="mono" value={s.anime_episode_file_format} onChange={(e) => form.set("anime_episode_file_format", e.target.value)} spellCheck={false} />
+            </Field>
           </div>
           <details className="naming-tokens">
             <summary>Tokens</summary>
@@ -525,93 +575,6 @@ function NamingPanel() {
         </section>
       )}
     </SettingsShell>
-  );
-}
-
-function RootFoldersPanel() {
-  const q = useQuery({ queryKey: ["rootfolders"], queryFn: api.rootFolders.list });
-  const [path, setPath] = useState("");
-  const [type, setType] = useState<MediaType>("movie");
-  const [removing, setRemoving] = useState<number | null>(null);
-  const add = useApiMutation(() => api.rootFolders.create({ path: path.trim(), media_type: type }), {
-    invalidate: [["rootfolders"]],
-    success: (f) => `Added ${f.path}`,
-    onSuccess: () => setPath(""),
-  });
-  const remove = useApiMutation((id: number) => api.rootFolders.remove(id), {
-    invalidate: [["rootfolders"]],
-    success: "Root folder removed",
-    onSuccess: () => setRemoving(null),
-  });
-  return (
-    <section className="panel">
-      <h3>Root folders</h3>
-      <p className="muted small">Where imported movies and series live, e.g. /data/media/movies. Keep them on the same filesystem as the download folder so hardlinks work.</p>
-      <QueryView query={q}>
-        {(list) =>
-          list.length === 0 ? (
-            <p className="muted">No root folders yet.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Path</th>
-                    <th>Type</th>
-                    <th className="num">Free space</th>
-                    <th className="col-actions" aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((f) => (
-                    <tr key={f.id}>
-                      <td>
-                        <code>{f.path}</code>
-                      </td>
-                      <td>
-                        <span className={`type-chip type-${f.media_type}`}>{f.media_type === "movie" ? "Movies" : "TV"}</span>
-                      </td>
-                      <td className="num nowrap">{f.free_space === null ? <span className="text-bad">unavailable</span> : formatBytes(f.free_space)}</td>
-                      <td className="col-actions">
-                        <button className="icon-btn" title="Remove" onClick={() => setRemoving(f.id)}>
-                          {Icons.trash}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        }
-      </QueryView>
-      <form
-        className="input-row spaced"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (path.trim()) add.mutate();
-        }}
-      >
-        <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/data/media/movies" aria-label="Path" />
-        <select value={type} onChange={(e) => setType(e.target.value as MediaType)} aria-label="Media type">
-          <option value="movie">Movies</option>
-          <option value="tv">TV</option>
-        </select>
-        <Button type="submit" variant="primary" icon={Icons.plus} loading={add.isPending} disabled={!path.trim()}>
-          Add
-        </Button>
-      </form>
-      {removing !== null && (
-        <ConfirmDialog
-          title="Remove root folder?"
-          message="Files on disk are not touched."
-          confirmLabel="Remove"
-          loading={remove.isPending}
-          onConfirm={() => remove.mutate(removing)}
-          onClose={() => setRemoving(null)}
-        />
-      )}
-    </section>
   );
 }
 
@@ -907,6 +870,7 @@ export default function SettingsPage() {
         {active === "general" && <GeneralTab />}
         {active === "torrent" && <TorrentTab />}
         {active === "plex" && <PlexTab />}
+        {active === "libraries" && <LibrariesTab />}
         {active === "media" && <MediaTab />}
         {active === "profiles" && <ProfilesTab />}
         {active === "hunter" && <HunterTab />}

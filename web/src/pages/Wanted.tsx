@@ -37,7 +37,7 @@ function WantedRow({ w, tab }: { w: WantedItem; tab: Tab }) {
   return (
     <tr>
       <td>
-        <span className={`type-chip type-${w.media_type}`}>{w.media_type === "movie" ? "Movie" : "TV"}</span>
+        <span className={`type-chip type-${w.media_type}`}>{w.media_type === "movie" ? "Movie" : "Series"}</span>
       </td>
       <td>{href ? <Link to={href} className="strong-link">{w.title}</Link> : w.title}</td>
       <td className="nowrap hide-sm">{formatDate(w.air_date)}</td>

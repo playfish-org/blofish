@@ -10,10 +10,12 @@ use tokio::sync::Notify;
 
 pub const NAMES: &[(&str, &str)] = &[
     ("downloads", "Check downloads"),
+    ("seeding", "Stop seeding finished downloads"),
     ("library_scan", "Scan media folders"),
     ("rss", "RSS sync"),
     ("hunter", "Hunt missing & upgrades"),
     ("refresh_series", "Refresh series metadata"),
+    ("library_facts", "Look up titles for library sorting"),
     ("plex_sync", "Sync request availability"),
     ("definitions", "Update indexer definitions"),
 ];
@@ -79,11 +81,13 @@ async fn interval_minutes(state: &AppState, name: &str) -> u32 {
     let s = state.settings().await;
     match name {
         "downloads" => 1,
+        "seeding" => 5,
         "rss" => s.rss_interval_minutes,
         "hunter" if s.hunter_enabled => s.hunter_interval_minutes.max(5),
         "hunter" => 0,
         "library_scan" => s.library_scan_interval_minutes,
         "refresh_series" => 12 * 60,
+        "library_facts" => 60,
         "plex_sync" => 60,
         "definitions" => 24 * 60,
         _ => 0,
@@ -93,10 +97,12 @@ async fn interval_minutes(state: &AppState, name: &str) -> u32 {
 async fn run(state: &AppState, name: &str) -> anyhow::Result<String> {
     match name {
         "downloads" => crate::downloads::process(state).await,
+        "seeding" => crate::seeding::run(state).await,
         "rss" => crate::rss::sync(state).await,
         "hunter" => crate::hunter::run(state).await,
         "library_scan" => crate::scan::run(state).await,
         "refresh_series" => refresh_all_series(state).await,
+        "library_facts" => crate::libraries::fill_facts(state).await,
         "plex_sync" => sync_requests(state).await,
         "definitions" => update_definitions(state).await,
         _ => Ok(String::new()),

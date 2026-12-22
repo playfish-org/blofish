@@ -19,7 +19,7 @@ static PART_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*(?:\(\d+\)|,?\s+p
 
 pub const MOVIE_TOKENS: &[&str] = &["Movie Title", "Movie CleanTitle", "Movie TitleThe", "Release Year", "Quality Full", "Quality Title", "ImdbId", "TmdbId"];
 pub const SERIES_TOKENS: &[&str] = &["Series Title", "Series CleanTitle", "Series TitleThe", "Series Year", "ImdbId", "TvdbId", "TmdbId"];
-pub const EPISODE_TOKENS: &[&str] = &["season", "episode", "Episode Title", "Episode CleanTitle", "Air-Date", "Air Date", "Quality Full", "Quality Title"];
+pub const EPISODE_TOKENS: &[&str] = &["season", "episode", "absolute", "Episode Title", "Episode CleanTitle", "Air-Date", "Air Date", "Quality Full", "Quality Title"];
 
 pub struct Movie<'a> {
     pub title: &'a str,
@@ -38,6 +38,8 @@ pub struct Series<'a> {
 
 pub struct Episode<'a> {
     pub episode: i64,
+    /// Anime: counted across the regular seasons.
+    pub absolute: Option<i64>,
     pub title: &'a str,
     pub air_date: Option<&'a str>,
 }
@@ -64,14 +66,21 @@ pub fn season_folder(s: &Settings, season: i64) -> String {
     render(s, &s.season_folder_format, |t, f| (t == "season").then(|| pad(season, f)))
 }
 
-/// Without the extension. `episodes` are in order and all in `season`.
-pub fn episode_file(s: &Settings, x: &Series, season: i64, episodes: &[Episode], quality: &str) -> String {
-    let format = expand_multi(&s.episode_file_format, s.multi_episode_style, season, episodes);
+/// Without the extension. `episodes` are in order and all in `season`. `anime` uses the anime
+/// episode format (series in an anime library).
+pub fn episode_file(s: &Settings, x: &Series, season: i64, episodes: &[Episode], quality: &str, anime: bool) -> String {
+    let format = if anime { &s.anime_episode_file_format } else { &s.episode_file_format };
+    let format = expand_multi(format, s.multi_episode_style, season, episodes);
+    let last = episodes.last().unwrap_or(&episodes[0]);
     let first = &episodes[0];
     let title = episode_title(episodes);
     render(s, &format, |t, f| match t {
         "season" => Some(pad(season, f)),
         "episode" => Some(pad(first.episode, f)),
+        "absolute" => first.absolute.map(|a| match last.absolute {
+            Some(l) if l != a => format!("{}-{}", pad(a, f), pad(l, f)),
+            _ => pad(a, f),
+        }),
         "episode title" => Some(title.clone()),
         "episode cleantitle" => Some(clean_title(&title)),
         "air-date" | "air date" => first.air_date.map(|d| if t == "air date" { d.replace('-', " ") } else { d.to_string() }),
@@ -273,6 +282,7 @@ pub fn validate(s: &Settings) -> Vec<String> {
     check("Series folder format", &s.series_folder_format, &[SERIES_TOKENS], &[SERIES_TITLE]);
     check("Season folder format", &s.season_folder_format, &[&["season"]], &[&["season"]]);
     check("Episode file format", &s.episode_file_format, &[SERIES_TOKENS, EPISODE_TOKENS], &[&["season"], &["episode"]]);
+    check("Anime episode file format", &s.anime_episode_file_format, &[SERIES_TOKENS, EPISODE_TOKENS], &[&["season", "absolute"], &["episode", "absolute"]]);
     errors
 }
 
@@ -284,6 +294,7 @@ pub struct Examples {
     pub season_folder: String,
     pub single_episode: String,
     pub multi_episode: String,
+    pub anime_episode: String,
     pub errors: Vec<String>,
 }
 
@@ -292,9 +303,9 @@ pub fn examples(s: &Settings) -> Examples {
     let movie = Movie { title: "The Movie: Title", year: Some(2010), imdb_id: Some("tt0066921"), tmdb_id: 345691 };
     let series = Series { title: "The Series Title's!", year: Some(2010), imdb_id: Some("tt12345"), tvdb_id: Some(12345), tmdb_id: 54321 };
     let eps = [
-        Episode { episode: 1, title: "Episode Title (1)", air_date: Some("2013-10-30") },
-        Episode { episode: 2, title: "Episode Title (2)", air_date: Some("2013-10-30") },
-        Episode { episode: 3, title: "Episode Title (3)", air_date: Some("2013-10-30") },
+        Episode { episode: 1, absolute: Some(1), title: "Episode Title (1)", air_date: Some("2013-10-30") },
+        Episode { episode: 2, absolute: Some(2), title: "Episode Title (2)", air_date: Some("2013-10-30") },
+        Episode { episode: 3, absolute: Some(3), title: "Episode Title (3)", air_date: Some("2013-10-30") },
     ];
     let q = "WEBDL-1080p";
     Examples {
@@ -302,8 +313,9 @@ pub fn examples(s: &Settings) -> Examples {
         movie_file: movie_file(s, &movie, "Bluray-1080p") + ".mkv",
         series_folder: series_folder(s, &series),
         season_folder: season_folder(s, 1),
-        single_episode: episode_file(s, &series, 1, &eps[..1], q) + ".mkv",
-        multi_episode: episode_file(s, &series, 1, &eps, q) + ".mkv",
+        single_episode: episode_file(s, &series, 1, &eps[..1], q, false) + ".mkv",
+        multi_episode: episode_file(s, &series, 1, &eps, q, false) + ".mkv",
+        anime_episode: episode_file(s, &series, 1, &eps[..1], q, true) + ".mkv",
         errors: validate(s),
     }
 }
@@ -325,6 +337,7 @@ mod tests {
         assert_eq!(e.season_folder, "Season 01");
         assert_eq!(e.single_episode, "The Series Title's! - S01E01 - Episode Title (1) WEBDL-1080p.mkv");
         assert_eq!(e.multi_episode, "The Series Title's! - S01E01-02-03 - Episode Title WEBDL-1080p.mkv");
+        assert_eq!(e.anime_episode, "The Series Title's! - S01E01 - 001 - Episode Title (1) WEBDL-1080p.mkv");
         assert!(e.errors.is_empty(), "{:?}", e.errors);
     }
 
@@ -357,8 +370,8 @@ mod tests {
     #[test]
     fn multi_episode_styles() {
         let x = Series { title: "Show", year: None, imdb_id: None, tvdb_id: None, tmdb_id: 1 };
-        let eps = [Episode { episode: 1, title: "A", air_date: None }, Episode { episode: 2, title: "B", air_date: None }, Episode { episode: 3, title: "C", air_date: None }];
-        let name = |style| episode_file(&Settings { multi_episode_style: style, ..settings() }, &x, 1, &eps, "HDTV-720p");
+        let eps = [Episode { episode: 1, absolute: None, title: "A", air_date: None }, Episode { episode: 2, absolute: None, title: "B", air_date: None }, Episode { episode: 3, absolute: None, title: "C", air_date: None }];
+        let name = |style| episode_file(&Settings { multi_episode_style: style, ..settings() }, &x, 1, &eps, "HDTV-720p", false);
         assert_eq!(name(MultiEpisodeStyle::Extend), "Show - S01E01-02-03 - A + B + C HDTV-720p");
         assert_eq!(name(MultiEpisodeStyle::Duplicate), "Show - S01E01.S01E02.S01E03 - A + B + C HDTV-720p");
         assert_eq!(name(MultiEpisodeStyle::Repeat), "Show - S01E01E02E03 - A + B + C HDTV-720p");
@@ -366,7 +379,7 @@ mod tests {
         assert_eq!(name(MultiEpisodeStyle::Range), "Show - S01E01-03 - A + B + C HDTV-720p");
         assert_eq!(name(MultiEpisodeStyle::PrefixedRange), "Show - S01E01-E03 - A + B + C HDTV-720p");
         let s = Settings { episode_file_format: "{Series Title} {season}x{episode:00}".into(), ..settings() };
-        assert_eq!(episode_file(&s, &x, 1, &eps[..2], "q"), "Show 1x01-02");
+        assert_eq!(episode_file(&s, &x, 1, &eps[..2], "q", false), "Show 1x01-02");
     }
 
     #[test]

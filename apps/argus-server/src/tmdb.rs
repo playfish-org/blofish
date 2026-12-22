@@ -242,6 +242,16 @@ impl Tmdb {
         self.get(&format!("/tv/{id}/season/{season}"), &[]).await
     }
 
+    /// TMDB's genre names for movies or TV (English).
+    pub async fn genres(&self, kind: &str) -> anyhow::Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct List {
+            genres: Vec<Genre>,
+        }
+        let l: List = self.get(&format!("/genre/{}/list", if kind == "tv" { "tv" } else { "movie" }), &[]).await?;
+        Ok(l.genres.into_iter().map(|g| g.name).collect())
+    }
+
     pub async fn test(&self) -> anyhow::Result<()> {
         let _: serde_json::Value = self.get("/configuration", &[]).await?;
         Ok(())

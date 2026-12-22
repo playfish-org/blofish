@@ -134,10 +134,44 @@ fn tv_query(s: &SeriesRow, season: i64, episode: Option<i64>) -> Query {
     }
 }
 
+/// Anime series (in an anime library) are also searched the way fansub groups name them:
+/// "Title 1071" for an episode, plain "Title" for a season, read by absolute number.
+async fn is_anime(state: &AppState, s: &SeriesRow) -> bool {
+    crate::libraries::of_root(&state.db, s.root_folder_id).await.ok().flatten().is_some_and(|l| l.anime)
+}
+
+fn anime_query(s: &SeriesRow, absolute: Option<i64>) -> Query {
+    let title = query_title(&s.title);
+    Query { kind: QueryKind::Search, q: Some(match absolute { Some(n) => format!("{title} {n:02}"), None => title }), ..Default::default() }
+}
+
+/// Give releases named by absolute number ("[Group] Show - 1071") their season and episodes.
+pub fn map_anime(rels: &mut [Release], eps: &[EpisodeRow]) {
+    for r in rels.iter_mut().filter(|r| r.season.is_none()) {
+        let p = crate::parser::parse(&r.title);
+        if let Some((season, episodes)) = library::map_absolute(eps, &p.absolute) {
+            r.season = Some(season);
+            r.episodes = episodes;
+        }
+    }
+}
+
 async fn evaluated_tv(state: &AppState, s: &SeriesRow, q: &Query, target: &TvTarget<'_>, source: Source) -> AppResult<Vec<Release>> {
     let profile = library::profile(&state.db, s.quality_profile_id).await?;
     log_search(state, source).await;
     let mut rels = query_all(state, q).await?;
+    if is_anime(state, s).await {
+        let eps = library::episodes(&state.db, s.id).await?;
+        let absolute = match (q.episode, q.season) {
+            (Some(e), Some(se)) => eps.iter().find(|x| x.season == se && x.episode == e).and_then(|x| x.absolute_number),
+            _ => None,
+        };
+        let seen: HashSet<String> = rels.iter().map(|r| r.guid.clone()).collect();
+        if let Ok(more) = query_all(state, &anime_query(s, absolute)).await {
+            rels.extend(more.into_iter().filter(|r| !seen.contains(&r.guid)));
+        }
+        map_anime(&mut rels, &eps);
+    }
     let bl = blocklist(state).await?;
     let min_seeders = state.settings().await.min_seeders as i64;
     let c = Common { profile: &profile, blocklist: &bl, min_seeders };

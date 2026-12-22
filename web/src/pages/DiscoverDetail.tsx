@@ -111,7 +111,7 @@ const RELEASE_KINDS: Record<ReleaseKind, { label: string; icon: ReactNode }> = {
   theatrical: { label: "Theatrical", icon: Icons.ticket },
   digital: { label: "Digital", icon: Icons.cloud },
   physical: { label: "Physical", icon: Icons.disc },
-  tv: { label: "TV", icon: Icons.tv },
+  tv: { label: "Series", icon: Icons.tv },
 };
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -322,7 +322,7 @@ function DetailView({ d }: { d: DiscoverDetail }) {
           <Poster url={d.poster_url} title={d.title} className="detail-poster dd-poster" />
           <div className="dd-info">
             <div className="detail-badges">
-              <span className={`type-chip type-${d.media_type}`}>{d.media_type === "movie" ? "Movie" : "TV"}</span>
+              <span className={`type-chip type-${d.media_type}`}>{d.media_type === "movie" ? "Movie" : "Series"}</span>
               <DiscoverBadge item={d} />
             </div>
             <h1 className="detail-title">
@@ -336,6 +336,9 @@ function DetailView({ d }: { d: DiscoverDetail }) {
                 ))}
                 {d.genres.length > 0 && <span className="dd-genres">{d.genres.join(", ")}</span>}
               </div>
+            )}
+            {isAdmin && d.library && (
+              <p className="dd-library muted small">{d.library.current ? `In ${d.library.name}` : `Goes to ${d.library.name} when requested`}</p>
             )}
           </div>
           <div className="dd-actions">

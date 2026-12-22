@@ -27,7 +27,7 @@ interface Settings {
   region: string;                    // ISO 3166-1 country for age ratings, release dates and streaming, e.g. "US"
   library_scan_interval_minutes: number; // scan root folders for files added/removed outside Argus; 0 = never (default 30)
   library_scan_add_new: boolean;     // add unknown folders to the library, matched on TMDB by name (default true)
-  import_mode: "hardlink" | "copy" | "move";
+  import_mode: "hardlink" | "copy" | "move"; // default "copy"
   rss_interval_minutes: number;      // 0 = disabled
   hunter_enabled: boolean;
   hunter_interval_minutes: number;
@@ -36,6 +36,9 @@ interface Settings {
   hunter_max_searches_per_hour: number;
   auto_approve_admin_requests: boolean;
   min_seeders: number;
+  seed_ratio_limit: number | null;      // default 2 / 168 h / null. Imported downloads: remove the torrent and delete its files
+  seed_time_limit_hours: number | null; // when any limit is reached (the library copy stays);
+  seed_upload_limit_gb: number | null;  // null = no limit
   // Naming: Radarr/Sonarr-style formats for new folders and imported files (existing files keep their names).
   rename_movies: boolean;            // false = keep the release's file name (default true)
   rename_episodes: boolean;          // (default true)
@@ -46,12 +49,13 @@ interface Settings {
   series_folder_format: string;      // default "{Series Title} ({Series Year})"
   season_folder_format: string;      // default "Season {season:00}"; season 0 is always "Specials"
   episode_file_format: string;       // default "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}"; needs {season} and {episode}
+  anime_episode_file_format: string; // series in an anime library; default "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode Title} {Quality Full}"
   multi_episode_style: "extend" | "duplicate" | "repeat" | "scene" | "range" | "prefixed_range"; // S01E01-02-03 · S01E01.S01E02 · S01E01E02 · S01E01-E02 · S01E01-03 · S01E01-E03
 }
 // Tokens (case-insensitive; "{Movie.Title}" / "{Movie_Title}" also joins the words with . or _; "{season:00}" pads):
 //   movies:   {Movie Title} {Movie CleanTitle} {Movie TitleThe} {Release Year} {Quality Full} {Quality Title} {ImdbId} {TmdbId}
 //   series:   {Series Title} {Series CleanTitle} {Series TitleThe} {Series Year} {ImdbId} {TvdbId} {TmdbId}
-//   episodes: {season} {episode} {Episode Title} {Episode CleanTitle} {Air-Date} {Air Date} {Quality Full} {Quality Title}
+//   episodes: {season} {episode} {absolute} {Episode Title} {Episode CleanTitle} {Air-Date} {Air Date} {Quality Full} {Quality Title}
 // Brackets left empty by a missing value are dropped. Quality tokens aren't allowed in folder formats.
 
 export interface NamingExamples {
@@ -194,6 +198,7 @@ interface DiscoverDetail extends DiscoverItem {
   watch_providers: { name: string; logo_url: string | null; kind: "stream" | "free" | "ads" | "rent" | "buy" }[]; // Settings.region
   watch_link: string | null;        // TMDB's "where to watch" page for the region (JustWatch data)
   tmdb_url: string;                 // https://www.themoviedb.org/movie/603
+  library: { id: number; name: string; current: boolean } | null; // the library it's in (current) or would go to by the rules
 }
 interface Person { name: string; character: string | null; profile_url: string | null; }
 
@@ -203,6 +208,7 @@ interface Request {
   media_type: MediaType; tmdb_id: number; title: string; year: number | null; poster_url: string | null;
   seasons: number[] | null;    // tv: requested seasons; null = all
   status: RequestStatus; created_at: string; updated_at: string;
+  library_id: number | null;        // where it goes when approved; null = routed by library rules
 }
 
 type DownloadStatus = "queued" | "downloading" | "importing" | "imported" | "failed" | "removed";
@@ -229,7 +235,8 @@ interface TorrentInfo {             // straight from the torrent daemon
 
 type HistoryEvent = "grabbed" | "imported" | "download_failed" | "deleted" | "requested" | "approved" | "declined"
   | "found" | "missing"   // library scan: files found on disk / files gone from disk
-  | "renamed";            // folder/files renamed to the naming formats
+  | "renamed"             // folder/files renamed to the naming formats
+  | "moved";              // moved to another library
 interface HistoryItem {
   id: number; event: HistoryEvent; media_type: MediaType | null;
   movie_id: number | null; series_id: number | null; episode_id: number | null;
@@ -271,7 +278,32 @@ POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses 
 POST /api/settings/naming/examples `Settings` (unsaved) → `NamingExamples` (the formats applied to sample titles)
 
 ### Root folders / qualities / profiles
-GET /api/rootfolders → `RootFolder[]` · POST `{path, media_type}` → `RootFolder` (starts a library scan) · DELETE /api/rootfolders/{id}
+GET /api/rootfolders → `RootFolder[]` · POST `{path, library_id}` → `RootFolder` (starts a library scan; `{path, media_type}` still works and uses that kind's default library; 400 when it is inside or around another root folder) · DELETE /api/rootfolders/{id}
+`RootFolder` = `{ id, path, media_type, library_id, free_space }`.
+
+### Libraries
+Like Plex libraries: named sets of root folders of one kind (`movie` or `tv`; music and books later). A title belongs to the library its root folder belongs to. New titles (requests, Add) go to the first library, in `position` order, whose rules match the title's TMDB facts; the kind's default library takes the rest. Libraries without a root folder take nothing. Built in: Movies, Series (defaults), Anime Movies, Anime Series (`anime`), Kids Movies, Kids Series, Concerts & Stand-up, Documentaries.
+```ts
+interface Library {
+  id: number; name: string; slug: string; kind: MediaType; icon: string;
+  position: number;                  // sidebar order and rule order
+  is_default: boolean;               // one per kind
+  anime: boolean;                    // tv: absolute episode numbers in search, RSS, import, scan and naming
+  quality_profile_id: number | null; // default for titles added to it
+  rules: { genres: string[]; languages: string[]; keywords: string[]; certifications: string[] }[];
+                                     // any rule; within one, every non-empty list must share a value (case-insensitive) with the title:
+                                     // TMDB English genre names, ISO 639-1 original language, TMDB keywords, age rating for Settings.region
+  built_in: boolean;
+  root_folders: RootFolder[];
+}
+interface LibraryMove { media_type; id; title; from_library: string | null; library_id; to_library; path; new_path; file: string | null }
+```
+GET /api/libraries → `Library[]` (any user) · GET /api/libraries/meta → `{ kinds, icons, genres: { movie: string[], tv: string[] } }`
+POST /api/libraries `{ name, kind, icon?, anime?, quality_profile_id?, rules?, position? }` → `Library`
+PUT /api/libraries/{id} `{ name?, icon?, anime?, quality_profile_id? (null clears), rules?, position?, is_default? }` → `Library` (making one the default takes it from the other; the kind can't change)
+DELETE /api/libraries/{id} → 204 (400 while it has root folders, or is the default)
+GET /api/movies/{id}/library?library_id= → `LibraryMove` · POST /api/movies/{id}/library `{ library_id }` → `{ moved, failed: { title, error }[] }` (same for /api/series/{id}/library). The folder moves into the library's first root folder and keeps its name; a loose movie file gets its own folder. Must be on the same disk/share (a rename); refused while a download is importing into it; logged as a `moved` history event; Plex rescans both places.
+GET /api/libraries/sort?media_type=movie|tv → `{ moves: LibraryMove[], pending }` — titles in the default library whose TMDB facts route them to another library; `pending` = titles not looked up yet (task `library_facts`). POST /api/libraries/sort `{ media_type, moves: { id, library_id }[] }` → `{ moved, failed }`.
 ### Renaming (admin)
 Brings files already in the library in line with the naming formats in `Settings`. Previews change nothing; renaming re-plans from the database (paths are never taken from the client), never overwrites, holds off while a library scan runs, and refuses an item a download is being imported into.
 ```ts
@@ -325,8 +357,8 @@ GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{
 
 ### Requests **[user]**
 GET /api/requests?status= → `Request[]` (users see only their own)
-POST /api/requests `{ media_type, tmdb_id, seasons?: number[] }` → `Request` (auto-approved for admins if setting on; 409 when already requested, when the movie is already in the library and monitored, or when the library already has the movie / every aired episode of those seasons)
-POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id? }` → `Request` (admin) — adds to library and searches
+POST /api/requests `{ media_type, tmdb_id, seasons?: number[], library_id?: number (admins) }` → `Request` (auto-approved for admins if setting on; 409 when already requested, when the movie is already in the library and monitored, or when the library already has the movie / every aired episode of those seasons)
+POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id?, library_id? }` → `Request` (admin) — adds to library and searches. Without a root folder: the given library, else the request's, else the one its rules route it to; without a profile: that library's profile, else the first profile.
 POST /api/requests/{id}/decline → `Request` (admin)
 DELETE /api/requests/{id} → 204 (own pending request, or admin)
 
@@ -369,7 +401,7 @@ DELETE /api/torrents/{hash}?delete_files=bool → 204
 
 ### System
 GET /api/system/status → `SystemStatus`
-POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `plex_sync`, `definitions`)
+POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `library_facts`, `plex_sync`, `definitions`)
 
 ## Image URLs
 `poster_url`/`backdrop_url` are absolute TMDB image URLs (`https://image.tmdb.org/t/p/w500/...` and `/w1280/...`).
