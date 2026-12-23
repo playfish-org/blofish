@@ -1,6 +1,6 @@
-// In-memory mock of the argus-server API (docs/API.md) for UI development.
+// In-memory mock of the blofish-server API (docs/API.md) for UI development.
 // Used by `npm run dev:mock` (vite --mode mock), which mounts `handle` as middleware.
-// Login: argus / eyes (admin) or hera / peacock (user). Start with MOCK_SETUP=1 for the first-run flow.
+// Login: blofish / eyes (admin) or hera / peacock (user). Start with MOCK_SETUP=1 for the first-run flow.
 
 const now = () => new Date().toISOString();
 const ago = (mins) => new Date(Date.now() - mins * 60_000).toISOString();
@@ -122,15 +122,17 @@ const Q = (id) => QUALITIES.find((q) => q.id === id);
 
 const state = {
   users: process.env.MOCK_SETUP ? [] : [
-    { id: 1, username: "argus", role: "admin", created_at: ago(60 * 24 * 90), password: "eyes" },
+    { id: 1, username: "blofish", role: "admin", created_at: ago(60 * 24 * 90), password: "eyes" },
     { id: 2, username: "hera", role: "user", created_at: ago(60 * 24 * 12), password: "peacock" },
+    { id: 3, username: "io", role: "user", created_at: ago(60 * 24 * 3), plex_id: 4242, plex_username: "io" },
   ],
+  plexPins: new Map(),
   sessions: new Map(),
   settings: {
-    tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://argus-torrent:9091", torrent_api_key: "secret",
-    plex_url: "http://192.168.1.10:32400", plex_token: "", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
+    tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://blofish-torrent:9091", torrent_api_key: "secret",
+    plex_url: "http://192.168.1.10:32400", plex_token: "", plex_sign_in: true, plex_client_id: "blofish-mock", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
-    hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, region: "US",
+    hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, download_folder: "/shares/media/torrents", region: "US",
     library_scan_interval_minutes: 30, library_scan_add_new: true,
     rename_movies: true, rename_episodes: true, replace_illegal_characters: true, colon_replacement: "smart",
     movie_folder_format: "{Movie Title} ({Release Year})", movie_file_format: "{Movie Title} ({Release Year}) {Quality Full}",
@@ -142,6 +144,10 @@ const state = {
     { id: 1, path: "/data/media/movies", media_type: "movie", library_id: 1, free_space: 3.2e12 },
     { id: 2, path: "/data/media/tv", media_type: "tv", library_id: 2, free_space: 3.2e12 },
     { id: 3, path: "/data/media/anime-movies", media_type: "movie", library_id: 3, free_space: 3.2e12 },
+  ],
+  shares: [
+    { name: "media", kind: "nfs", server: "10.0.0.5", path: "/mnt/user/media", options: "", username: "", password: "", domain: "" },
+    { name: "backup", kind: "smb", server: "10.0.0.99", path: "archive/video", options: "vers=3.0", username: "blofish", password: "x", domain: "" },
   ],
   profiles: [
     { id: 1, name: "HD-1080p", qualities: ["hdtv-1080p", "webdl-1080p", "bluray-1080p"], cutoff: "bluray-1080p", upgrade_allowed: true },
@@ -219,7 +225,7 @@ const seriesDetail = (s) => ({ ...seriesSummary(s), seasons: s.seasons });
 state.requests = [
   { id: 1, user: { id: 2, username: "hera" }, media_type: "movie", tmdb_id: 1009, title: MOVIE_TITLES[9][0], year: MOVIE_TITLES[9][1], poster_url: img("p", MOVIE_TITLES[9][0], 9), seasons: null, status: "pending", created_at: ago(45), updated_at: ago(45) },
   { id: 2, user: { id: 2, username: "hera" }, media_type: "tv", tmdb_id: 2004, title: TV_TITLES[4][0], year: TV_TITLES[4][1], poster_url: img("p", TV_TITLES[4][0], 7), seasons: [1, 2], status: "pending", created_at: ago(60 * 5), updated_at: ago(60 * 5) },
-  { id: 3, user: { id: 1, username: "argus" }, media_type: "movie", tmdb_id: 1001, title: MOVIE_TITLES[1][0], year: MOVIE_TITLES[1][1], poster_url: img("p", MOVIE_TITLES[1][0], 1), seasons: null, status: "approved", created_at: ago(60 * 30), updated_at: ago(60 * 29) },
+  { id: 3, user: { id: 1, username: "blofish" }, media_type: "movie", tmdb_id: 1001, title: MOVIE_TITLES[1][0], year: MOVIE_TITLES[1][1], poster_url: img("p", MOVIE_TITLES[1][0], 1), seasons: null, status: "approved", created_at: ago(60 * 30), updated_at: ago(60 * 29) },
   { id: 4, user: { id: 2, username: "hera" }, media_type: "movie", tmdb_id: 1002, title: MOVIE_TITLES[2][0], year: MOVIE_TITLES[2][1], poster_url: img("p", MOVIE_TITLES[2][0], 2), seasons: null, status: "available", created_at: ago(60 * 24 * 3), updated_at: ago(60 * 24 * 2) },
   { id: 5, user: { id: 2, username: "hera" }, media_type: "movie", tmdb_id: 1010, title: MOVIE_TITLES[10][0], year: MOVIE_TITLES[10][1], poster_url: img("p", MOVIE_TITLES[10][0], 10), seasons: null, status: "declined", created_at: ago(60 * 24 * 6), updated_at: ago(60 * 24 * 5) },
 ];
@@ -439,15 +445,52 @@ function readBody(req) {
   });
 }
 function sessionUser(req) {
-  const m = /argus_session=([^;]+)/.exec(req.headers.cookie ?? "");
+  const m = /blofish_session=([^;]+)/.exec(req.headers.cookie ?? "");
   const uid = m ? state.sessions.get(m[1]) : undefined;
   return state.users.find((u) => u.id === uid) ?? null;
 }
-const pub = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at });
+const pub = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at, plex_username: u.plex_username ?? null });
+const userItem = (u) => {
+  const mine = state.requests.filter((r) => r.user.id === u.id);
+  return { ...pub(u), auto_approve: !!u.auto_approve, requests: mine.length, pending_requests: mine.filter((r) => r.status === "pending").length };
+};
+function activity() {
+  const t0 = Date.now();
+  const at = (s) => new Date(t0 - s * 1000).toISOString();
+  const s = (o) => ({ id: id(), scope: null, movie_id: null, series_id: null, finished_at: null, outcome: null, result: null, ...o });
+  const seeding = torrents().filter((t) => t.state === "seeding").map((t, i) => {
+    const q = queue().find((x) => x.info_hash === t.info_hash);
+    const since = t.completed_at ?? t.added_at;
+    const days = (t0 / 1000 - since) / 86400;
+    return {
+      info_hash: t.info_hash, name: t.name, media_title: q?.media_title ?? (i % 2 ? null : t.name.split(".").slice(0, 2).join(" ")),
+      movie_id: q?.movie_id ?? null, series_id: q?.series_id ?? null, size: t.total_size, uploaded: t.uploaded, ratio: t.ratio,
+      upload_rate: t.upload_rate, peers: t.peers, seeding_since: since,
+      goal_progress: q || i % 2 === 0 ? Math.min(1, Math.max(t.ratio / 2, days / 7)) : null,
+      goal: q || i % 2 === 0 ? (t.ratio / 2 > days / 7 ? `ratio ${t.ratio.toFixed(2)} of 2` : `${Math.round(days * 24)} h of 7 days`) : null,
+    };
+  });
+  return {
+    searches: [
+      s({ title: "Dune: Part Two (2024)", media_type: "movie", movie_id: 1, source: "auto", started_at: at(4) }),
+      s({ title: "Severance", scope: "Season 2", media_type: "tv", series_id: 1, source: "manual", started_at: at(11) }),
+    ],
+    recent_searches: [
+      s({ title: "Arrival (2016)", media_type: "movie", movie_id: 2, source: "hunter", started_at: at(70), finished_at: at(64), outcome: "grabbed Arrival.2016.1080p.BluRay.x264-SPARKS", result: "good" }),
+      s({ title: "The Bear", scope: "S03E04", media_type: "tv", series_id: 2, source: "hunter", started_at: at(130), finished_at: at(121), outcome: "no acceptable releases found", result: "none" }),
+      s({ title: "Heat (1995)", media_type: "movie", movie_id: 3, source: "hunter", started_at: at(400), finished_at: at(390), outcome: "no acceptable release among 23 results", result: "none" }),
+      s({ title: "Blade Runner 2049 (2017)", media_type: "movie", movie_id: 4, source: "manual", started_at: at(900), finished_at: at(899), outcome: "no enabled indexers (Indexers → Add)", result: "error" }),
+    ],
+    downloads: queue(),
+    seeding,
+    tasks: [{ name: "missing_search", label: "Search for missing and upgrades", interval_minutes: 360, last_run: at(3600 * 6), next_run: null, running: true, last_result: null }],
+    torrent_error: null,
+  };
+}
 function login(res, u) {
   const token = Math.random().toString(36).slice(2);
   state.sessions.set(token, u.id);
-  res.setHeader("Set-Cookie", `argus_session=${token}; Path=/; HttpOnly; SameSite=Lax`);
+  res.setHeader("Set-Cookie", `blofish_session=${token}; Path=/; HttpOnly; SameSite=Lax`);
 }
 function page(list, url) {
   const p = Math.max(1, Number(url.searchParams.get("page") ?? 1));
@@ -487,7 +530,24 @@ async function route(req, res, url) {
   await sleep(120 + Math.random() * 180);
 
   // public
-  if (path === "/auth/status") return send(res, 200, { setup_required: state.users.length === 0, user: sessionUser(req) && pub(sessionUser(req)) });
+  if (path === "/auth/status") return send(res, 200, { setup_required: state.users.length === 0, user: sessionUser(req) && pub(sessionUser(req)), plex_sign_in: state.settings.plex_sign_in });
+  // Sign in with Plex: the mock "signs in" as the Plex user io on the third poll.
+  if (path === "/auth/plex/start" && method === "POST") {
+    if (!state.settings.plex_sign_in) return fail(res, 400, "Plex sign-in is turned off");
+    const pid = Math.random().toString(36).slice(2);
+    state.plexPins.set(pid, 0);
+    return send(res, 200, { id: pid, auth_url: "about:blank" });
+  }
+  if (path === "/auth/plex/finish" && method === "POST") {
+    if (!state.plexPins.has(body.id)) return fail(res, 400, "This Plex sign-in has expired: start again");
+    const n = state.plexPins.get(body.id) + 1;
+    state.plexPins.set(body.id, n);
+    if (n < 3) return send(res, 200, { status: "pending" });
+    state.plexPins.delete(body.id);
+    const u = state.users.find((x) => x.plex_id === 4242);
+    login(res, u);
+    return send(res, 200, { status: "ok", user: pub(u) });
+  }
   if (path === "/auth/setup" && method === "POST") {
     if (state.users.length) return fail(res, 409, "Setup already done");
     if (!body.username || !body.password) return fail(res, 400, "Username and password are required");
@@ -506,7 +566,7 @@ async function route(req, res, url) {
   const me = sessionUser(req);
   if (!me) return fail(res, 401, "Not logged in");
   if (path === "/auth/logout") {
-    res.setHeader("Set-Cookie", "argus_session=; Path=/; Max-Age=0");
+    res.setHeader("Set-Cookie", "blofish_session=; Path=/; Max-Age=0");
     return send(res, 204);
   }
   const isAdmin = me.role === "admin";
@@ -536,12 +596,13 @@ async function route(req, res, url) {
   if (parts[0] === "requests") {
     if (parts.length === 1 && method === "GET") {
       const st = url.searchParams.get("status");
-      return send(res, 200, state.requests.filter((r) => (isAdmin || r.user.id === me.id) && (!st || r.status === st)).slice().reverse());
+      const uid = isAdmin ? Number(url.searchParams.get("user_id")) || null : me.id;
+      return send(res, 200, state.requests.filter((r) => (!uid || r.user.id === uid) && (!st || r.status === st)).slice().reverse());
     }
     if (parts.length === 1 && method === "POST") {
       const d = discoverDetail(body.media_type, body.tmdb_id);
       if (!d) return fail(res, 404, "Unknown title");
-      const r = { id: id(), user: { id: me.id, username: me.username }, media_type: body.media_type, tmdb_id: body.tmdb_id, title: d.title, year: d.year, poster_url: d.poster_url, seasons: body.seasons ?? null, status: isAdmin && state.settings.auto_approve_admin_requests ? "approved" : "pending", created_at: now(), updated_at: now() };
+      const r = { id: id(), user: { id: me.id, username: me.username }, media_type: body.media_type, tmdb_id: body.tmdb_id, title: d.title, year: d.year, poster_url: d.poster_url, seasons: body.seasons ?? null, status: state.users.find((u) => u.id === me.id)?.auto_approve || (isAdmin && state.settings.auto_approve_admin_requests) ? "approved" : "pending", created_at: now(), updated_at: now() };
       state.requests.push(r);
       return send(res, 200, r);
     }
@@ -560,29 +621,74 @@ async function route(req, res, url) {
 
   switch (parts[0]) {
     case "users": {
-      if (method === "GET") return send(res, 200, state.users.map(pub));
+      if (method === "GET") return send(res, 200, state.users.map(userItem));
       if (method === "POST") {
         if (state.users.some((u) => u.username === body.username)) return fail(res, 409, "Username taken");
-        const u = { id: id(), username: body.username, password: body.password, role: body.role ?? "user", created_at: now() };
+        const u = { id: id(), username: body.username, password: body.password, role: body.role ?? "user", created_at: now(), auto_approve: !!body.auto_approve };
         state.users.push(u);
-        return send(res, 200, pub(u));
+        return send(res, 200, userItem(u));
       }
       const u = state.users.find((x) => x.id === Number(parts[1]));
       if (!u) return fail(res, 404, "No such user");
       if (method === "PUT") {
         if (body.role) u.role = body.role;
         if (body.password) u.password = body.password;
-        return send(res, 200, pub(u));
+        if (body.auto_approve !== undefined) u.auto_approve = body.auto_approve;
+        return send(res, 200, userItem(u));
       }
       if (u.id === me.id) return fail(res, 400, "You can't delete yourself");
       state.users = state.users.filter((x) => x !== u);
       return send(res, 204);
     }
+    case "storage": {
+      const TB = 1024 ** 4;
+      const view = () => ({
+        available: true,
+        error: null,
+        shares_dir: "/shares",
+        shares: state.shares.map(({ password, ...sh }) => {
+          const mount_path = `/shares/${sh.name}`;
+          const used_by = state.rootfolders.filter((r) => r.path === mount_path || r.path.startsWith(mount_path + "/")).map((r) => r.path);
+          if (state.settings.download_folder?.startsWith(mount_path + "/")) used_by.push(`${state.settings.download_folder} (download folder)`);
+          const down = sh.server === "10.0.0.99";
+          return {
+            ...sh, has_password: !!password, mount_path, used_by,
+            status: { name: sh.name, mounted: !down, source: sh.kind === "nfs" ? `${sh.server}:${sh.path}` : `//${sh.server}/${sh.path}`, error: down ? "mount.nfs: Connection timed out" : null, total_bytes: down ? null : 28 * TB, free_bytes: down ? null : 6.3 * TB },
+          };
+        }),
+      });
+      const input = () => ({ name: body.name, kind: body.kind, server: body.server, path: body.path, options: body.options ?? "", username: body.username ?? "", password: body.password ?? "", domain: body.domain ?? "" });
+      if (parts[1] === "test") {
+        if (body.server === "10.0.0.99") return send(res, 200, { ok: false, message: "mount.nfs: Connection timed out", entries: [], total_bytes: null, free_bytes: null });
+        if (body.kind === "smb" && body.username && !body.password && !state.shares.find((x) => x.name === body.name)?.password) return send(res, 200, { ok: false, message: "mount error(13): Permission denied", entries: [], total_bytes: null, free_bytes: null });
+        return send(res, 200, { ok: true, message: "Connected. 5 items at the top level.", entries: ["Books", "Music", "Video", "audiobooks", "podcasts"], total_bytes: 28 * TB, free_bytes: 6.3 * TB });
+      }
+      if (parts[1] === "check") return send(res, 200, view());
+      if (parts[1] === "shares" && method === "POST") {
+        if (state.shares.some((x) => x.name === body.name)) return fail(res, 400, `there's already a share called ${body.name}`);
+        state.shares.push(input());
+        return send(res, 200, view());
+      }
+      if (parts[1] === "shares" && parts[2]) {
+        const sh = state.shares.find((x) => x.name === parts[2]);
+        if (!sh) return fail(res, 404, "not found");
+        if (method === "DELETE") {
+          const v = view().shares.find((x) => x.name === sh.name);
+          if (v.used_by.length) return fail(res, 400, `${sh.name} is still used by ${v.used_by.join(", ")}`);
+          state.shares = state.shares.filter((x) => x !== sh);
+          return send(res, 200, view());
+        }
+        const pw = body.password || sh.password;
+        Object.assign(sh, input(), { name: sh.name, password: body.username ? pw : "" });
+        return send(res, 200, view());
+      }
+      return send(res, 200, view());
+    }
     case "settings": {
       if (parts[1] === "test") {
         const t = parts[2];
         if (t === "plex" && !state.settings.plex_token) return send(res, 200, { ok: false, message: "Plex returned 401 Unauthorized: check the token" });
-        if (t === "torrent") return send(res, 200, { ok: true, message: "Connected to argus-torrent 0.1.0 (6 torrents)" });
+        if (t === "torrent") return send(res, 200, { ok: true, message: "Connected to blofish-torrent 0.1.0 (6 torrents)" });
         if (t === "flaresolverr")
           return send(res, 200, state.settings.flaresolverr_url ? { ok: true, message: "FlareSolverr is ready (version 3.5.2)" } : { ok: false, message: "FlareSolverr URL is not set" });
         return send(res, 200, { ok: true, message: t === "tmdb" ? "TMDB key works" : "Connected to Plex (2 library sections)" });
@@ -685,7 +791,7 @@ async function route(req, res, url) {
         if (body.kind === "definition") {
           const def = CATALOG.find((e) => e.id === body.definition);
           if (!def) return send(res, 200, { ok: false, message: `Unknown site definition "${body.definition}"` });
-          if (!def.supported) return send(res, 200, { ok: false, message: `${def.name} needs a login, which Argus doesn't support yet` });
+          if (!def.supported) return send(res, 200, { ok: false, message: `${def.name} needs a login, which Blofish doesn't support yet` });
           if (body.settings?.uploader === "nobody") return send(res, 200, { ok: false, message: "Search returned no results" });
           return send(res, 200, { ok: true, message: `Found 75 results on ${new URL(body.url).host}` });
         }
@@ -696,7 +802,7 @@ async function route(req, res, url) {
         if (body.kind !== "definition") return null;
         const def = CATALOG.find((e) => e.id === body.definition);
         if (!def) return `Unknown site definition "${body.definition}"`;
-        if (!def.supported) return `${def.name} needs a login, which Argus doesn't support yet`;
+        if (!def.supported) return `${def.name} needs a login, which Blofish doesn't support yet`;
         return null;
       };
       const normalise = (b) => ({
@@ -858,6 +964,8 @@ async function route(req, res, url) {
     }
     case "wanted":
       return send(res, 200, page(wanted(parts[1]), url));
+    case "activity":
+      return send(res, 200, activity());
     case "queue": {
       if (method === "DELETE") {
         state.queueRemoved.add(Number(parts[1]));
@@ -901,7 +1009,7 @@ async function route(req, res, url) {
       }
       return send(res, 200, {
         version: "0.1.0-mock",
-        torrent: { ok: true, message: "argus-torrent 0.1.0, 7 torrents" },
+        torrent: { ok: true, message: "blofish-torrent 0.1.0, 7 torrents" },
         plex: state.settings.plex_url ? (state.settings.plex_token ? { ok: true, message: "Plex 1.41 reachable" } : { ok: false, message: "401 Unauthorized: missing token" }) : null,
         tmdb: { ok: true, message: "TMDB reachable" },
         tasks: state.tasks,
@@ -985,11 +1093,15 @@ function applyRename(media_type, ids) {
 
 let mockDuplicates = [
   { path: "/data/media/movies/Zombieland 2009 (1080p x265 Joy).mkv", name: "Zombieland 2009 (1080p x265 Joy).mkv", media_type: "movie", is_dir: false, size: 2.1e9, videos: 1, quality: "Bluray-1080p", better: false,
-    kept: { id: 2, title: "Zombieland (2009)", path: "/data/media/movies/Zombieland (2009)", file_path: "/data/media/movies/Zombieland (2009)/Zombieland (2009) Remux-2160p.mkv", size: 58e9, quality: "Remux-2160p" } },
+    kept: { id: 2, title: "Zombieland (2009)", path: "/data/media/movies/Zombieland (2009)", file_path: "/data/media/movies/Zombieland (2009)/Zombieland (2009) Remux-2160p.mkv", size: 58e9, quality: "Remux-2160p", file_name: "Zombieland (2009) Remux-2160p.mkv" } },
+  { path: "/data/media/movies/2010 The Year We Make Contact (1984) BDrip x265 ENG-ITA Aac subs - L'anno Del Contatto -Shiv@.mkv", name: "2010 The Year We Make Contact (1984) BDrip x265 ENG-ITA Aac subs - L'anno Del Contatto -Shiv@.mkv", media_type: "movie", is_dir: false, size: 1.6e9, videos: 1, quality: "Bluray-1080p", better: false,
+    kept: { id: 4, title: "2010 (1984)", path: "/data/media/movies/2010 (1984)", file_path: null, size: 4.6e9, quality: "WEBDL-2160p", file_name: "2010 (1984) WEBDL-2160p.mkv" } },
+  { path: "/data/media/movies/Amélie (2001)", name: "Amélie (2001)", media_type: "movie", is_dir: true, size: 6e9, videos: 1, quality: "Bluray-1080p", better: false,
+    kept: { id: 5, title: "Amélie (2001)", path: "/data/media/movies/Amelie (2001)", file_path: "/data/media/movies/Amelie (2001)/Amelie (2001) Bluray-2160p.mkv", size: 1.4e9, quality: "Bluray-2160p", file_name: "Amelie (2001) Bluray-2160p.mkv" } },
   { path: "/data/media/movies/X-Men.2000.4K.HDR.2160p.BDRip", name: "X-Men.2000.4K.HDR.2160p.BDRip", media_type: "movie", is_dir: true, size: 21e9, videos: 1, quality: "Bluray-2160p", better: true,
-    kept: { id: 3, title: "X-Men (2000)", path: "/data/media/movies/X-Men (2000)", file_path: "/data/media/movies/X-Men (2000)/X-Men (2000) Bluray-1080p.mkv", size: 9e9, quality: "Bluray-1080p" } },
+    kept: { id: 3, title: "X-Men (2000)", path: "/data/media/movies/X-Men (2000)", file_path: "/data/media/movies/X-Men (2000)/X-Men (2000) Bluray-1080p.mkv", size: 9e9, quality: "Bluray-1080p", file_name: "X-Men (2000) Bluray-1080p.mkv" } },
   { path: "/data/media/tv/The Office US", name: "The Office US", media_type: "tv", is_dir: true, size: 120e9, videos: 201, quality: "WEBDL-720p", better: false,
-    kept: { id: 1, title: "The Office", path: "/data/media/tv/The Office (2005)", file_path: null, size: 240e9, quality: null } },
+    kept: { id: 1, title: "The Office", path: "/data/media/tv/The Office (2005)", file_path: null, size: 240e9, quality: null, file_name: "The Office (2005)" } },
 ];
 
 // Libraries (see libraries.rs): the built-ins, with root folders for Movies, TV and Anime Movies.

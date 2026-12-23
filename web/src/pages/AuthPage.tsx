@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { AuthStatus } from "../api/types";
+import type { AuthStatus, User } from "../api/types";
 import { AUTH_KEY } from "../lib/auth";
-import { ArgusMark } from "../components/icons";
+import { BlofishMark } from "../components/icons";
 import { Button } from "../components/ui";
 import { errorMessage } from "../lib/format";
 
-export default function AuthPage({ setup }: { setup: boolean }) {
+export default function AuthPage({ setup, plexSignIn }: { setup: boolean; plexSignIn: boolean }) {
   const qc = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -25,10 +25,38 @@ export default function AuthPage({ setup }: { setup: boolean }) {
     setBusy(true);
     try {
       const user = await (setup ? api.auth.setup : api.auth.login)({ username: username.trim(), password });
-      qc.setQueryData<AuthStatus>(AUTH_KEY, { setup_required: false, user });
+      signedIn(user);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const signedIn = (user: User) => qc.setQueryData<AuthStatus>(AUTH_KEY, { setup_required: false, user, plex_sign_in: plexSignIn });
+
+  // Sign in with Plex: Plex's own sign-in page in a popup (opened right away, before any await,
+  // so browsers don't block it), while Blofish asks plex.tv every second whether it's done.
+  const plex = async () => {
+    setError(null);
+    const popup = window.open("", "plex-sign-in", "width=600,height=720");
+    setBusy(true);
+    try {
+      const start = await api.auth.plexStart();
+      if (popup) popup.location.href = start.auth_url;
+      else window.open(start.auth_url, "_blank");
+      for (let i = 0; i < 600; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const closed = !popup || popup.closed;
+        const r = await api.auth.plexFinish(start.id);
+        if (r.status === "ok") return signedIn(r.user);
+        if (closed && popup) return setError("The Plex window was closed before signing in");
+      }
+      setError("Plex sign-in timed out");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      popup?.close();
       setBusy(false);
     }
   };
@@ -37,9 +65,9 @@ export default function AuthPage({ setup }: { setup: boolean }) {
     <div className="auth-shell">
       <form className="auth-card" onSubmit={(e) => void submit(e)}>
         <div className="auth-brand">
-          <ArgusMark size={56} />
+          <BlofishMark size={56} />
           <div>
-            <div className="brand-name">Argus</div>
+            <div className="brand-name">Blofish</div>
             <div className="muted small">{setup ? "Guarding your media since just now" : "Who goes there?"}</div>
           </div>
         </div>
@@ -69,6 +97,14 @@ export default function AuthPage({ setup }: { setup: boolean }) {
         <Button type="submit" variant="primary" loading={busy} className="btn-block">
           {setup ? "Create account" : "Sign in"}
         </Button>
+        {!setup && plexSignIn && (
+          <>
+            <div className="auth-or">or</div>
+            <Button variant="ghost" className="btn-block btn-plex" loading={busy} onClick={() => void plex()}>
+              Sign in with Plex
+            </Button>
+          </>
+        )}
       </form>
     </div>
   );

@@ -141,18 +141,27 @@ export default function Requests() {
   const { isAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
   const filter = (params.get("status") as Filter | null) ?? "all";
+  const userId = isAdmin ? Number(params.get("user")) || undefined : undefined;
   const q = useQuery({
-    queryKey: ["requests", filter === "all" ? "all" : filter],
-    queryFn: () => api.requests.list(filter === "all" ? undefined : filter),
+    queryKey: ["requests", filter === "all" ? "all" : filter, userId ?? "everyone"],
+    queryFn: () => api.requests.list(filter === "all" ? undefined : filter, userId),
   });
+  const users = useQuery({ queryKey: ["users"], queryFn: api.users.list, enabled: !!userId });
+  const who = users.data?.find((u) => u.id === userId);
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: true });
+  };
 
   return (
     <div className="page">
-      <PageHeader title={isAdmin ? "Requests" : "My Requests"} subtitle={isAdmin ? "Approve or decline what people asked for" : "What you asked Argus to find"} />
+      <PageHeader title={isAdmin ? "Requests" : "My Requests"} subtitle={isAdmin ? "Approve or decline what people asked for" : "What you asked Blofish to find"} />
       <div className="toolbar">
         <Segmented<Filter>
           value={filter}
-          onChange={(v) => setParams(v === "all" ? {} : { status: v }, { replace: true })}
+          onChange={(v) => setParam("status", v === "all" ? null : v)}
           options={[
             { key: "all", label: "All" },
             { key: "pending", label: "Pending" },
@@ -161,6 +170,20 @@ export default function Requests() {
             { key: "declined", label: "Declined" },
           ]}
         />
+        {userId && (
+          <span className="filter-chip">
+            Requested by <strong>{who?.username ?? `user ${userId}`}</strong>
+            {who && (
+              <span className="muted">
+                {" "}
+                · {who.auto_approve ? "approved automatically" : "needs approval"}
+              </span>
+            )}
+            <button className="icon-btn sm" title="Show everyone's requests" aria-label="Show everyone's requests" onClick={() => setParam("user", null)}>
+              ×
+            </button>
+          </span>
+        )}
       </div>
       <QueryView query={q}>
         {(list) =>
@@ -168,7 +191,7 @@ export default function Requests() {
             <EmptyState
               icon="📭"
               title="No requests here"
-              hint="Find something on Discover and hit Request."
+              hint={who ? `${who.username} hasn't requested anything${filter === "all" ? "" : " like that"}.` : "Find something on Discover and hit Request."}
               action={
                 <Link className="btn btn-primary" to="/discover">
                   Go to Discover

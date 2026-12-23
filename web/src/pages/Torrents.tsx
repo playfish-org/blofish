@@ -39,7 +39,7 @@ function AddTorrentDialog({ onClose }: { onClose: () => void }) {
         <Field label="Magnet link or .torrent URL" wide>
           <textarea rows={4} value={link} onChange={(e) => setLink(e.target.value)} placeholder="magnet:?xt=urn:btih:… or https://…/file.torrent" autoFocus />
         </Field>
-        <Field label="Category" hint="Optional. Argus uses “movies”, “tv” and “manual”.">
+        <Field label="Category" hint="Optional. Blofish uses “movies”, “tv” and “manual”.">
           <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="manual" />
         </Field>
       </div>
@@ -74,6 +74,7 @@ function TorrentRow({ t, onDelete }: { t: TorrentInfo; onDelete: () => void }) {
         <span className="muted">↑</span> {formatSpeed(t.upload_rate)}
       </td>
       <td className="num nowrap hide-sm">{t.progress < 1 && t.state === "downloading" ? formatEta(t.eta) : "—"}</td>
+      <td className="num nowrap hide-sm" title={`${t.uploaded.toLocaleString()} bytes`}>{formatBytes(t.uploaded)}</td>
       <td className="num nowrap hide-sm hide-md">{t.ratio.toFixed(2)}</td>
       <td className="num nowrap hide-sm">
         {t.seeds} / {t.peers}
@@ -161,7 +162,7 @@ export default function Torrents() {
       <QueryView query={q} loadingLabel="Talking to the torrent daemon…">
         {(all) => {
           const list = all.filter(matches).sort((a, b) => b.added_at - a.added_at);
-          if (!all.length) return <EmptyState icon="🧲" title="No torrents" hint="Add a magnet link, or let Argus grab something." />;
+          if (!all.length) return <EmptyState icon="🧲" title="No torrents" hint="Add a magnet link, or let Blofish grab something." />;
           if (!list.length) return <EmptyState title="Nothing matches" />;
           return (
             <div className="table-wrap">
@@ -175,6 +176,7 @@ export default function Torrents() {
                     <th className="num">Down</th>
                     <th className="num hide-sm">Up</th>
                     <th className="num hide-sm">ETA</th>
+                    <th className="num hide-sm" title="Uploaded in total, across restarts">Uploaded</th>
                     <th className="num hide-sm hide-md">Ratio</th>
                     <th className="num hide-sm" title="Seeds / peers">Peers</th>
                     <th className="hide-sm hide-md">Category</th>

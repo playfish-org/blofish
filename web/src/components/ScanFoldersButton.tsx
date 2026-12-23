@@ -83,7 +83,7 @@ export default function ScanFoldersButton() {
       loading={busy}
       disabled={busy}
       onClick={() => void scan()}
-      title="Find files added or deleted in your media folders outside Argus"
+      title="Find files added or deleted in your media folders outside Blofish"
     >
       {busy ? "Scanning…" : "Scan folders"}
     </Button>

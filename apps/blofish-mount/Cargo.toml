@@ -1,0 +1,18 @@
+[package]
+name = "blofish-mount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mounts NFS and SMB shares for Blofish (the only part of Blofish with mount rights)"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+libc = "0.2"
+rand = "0.8"
+subtle = "2"

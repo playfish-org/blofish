@@ -1,6 +1,6 @@
-# argus-server HTTP API (v1 contract)
+# blofish-server HTTP API (v1 contract)
 
-Base path `/api`. JSON in, JSON out. Auth is a session cookie (`argus_session`, HttpOnly)
+Base path `/api`. JSON in, JSON out. Auth is a session cookie (`blofish_session`, HttpOnly)
 set by `/api/auth/login` or `/api/auth/setup`; the frontend uses `fetch(..., {credentials: "include"})`.
 Errors: non-2xx status with body `{ "error": string }`. 401 = not logged in, 403 = not admin.
 Timestamps are ISO-8601 strings (UTC). IDs are integers.
@@ -19,13 +19,15 @@ type MediaType = "movie" | "tv";
 interface Settings {
   tmdb_api_key: string;              // TMDB v3 API key (or v4 read token); empty = use the built-in key
   readonly tmdb_built_in_key?: boolean; // read-only, returned by GET/PUT: this build has a TMDB key compiled in
-  torrent_url: string;               // e.g. "http://argus-torrent:9091"
-  torrent_api_key: string;           // "" = use the key argus-torrent created (read from its config folder)
+  torrent_url: string;               // e.g. "http://blofish-torrent:9091"
+  torrent_api_key: string;           // "" = use the key blofish-torrent created (read from its config folder)
   plex_url: string;                  // "" = disabled
   plex_token: string;
+  plex_sign_in: boolean;   // allow "Sign in with Plex" for anyone who owns or shares the Plex server (default false)
+  plex_client_id: string;  // read-only in practice: how Blofish names itself to plex.tv, made once
   flaresolverr_url: string;          // FlareSolverr for sites behind Cloudflare/DDoS-Guard bot checks; "" = off
   region: string;                    // ISO 3166-1 country for age ratings, release dates and streaming, e.g. "US"
-  library_scan_interval_minutes: number; // scan root folders for files added/removed outside Argus; 0 = never (default 30)
+  library_scan_interval_minutes: number; // scan root folders for files added/removed outside Blofish; 0 = never (default 30)
   library_scan_add_new: boolean;     // add unknown folders to the library, matched on TMDB by name (default true)
   import_mode: "hardlink" | "copy" | "move"; // default "copy"
   rss_interval_minutes: number;      // 0 = disabled
@@ -36,6 +38,7 @@ interface Settings {
   hunter_max_searches_per_hour: number;
   auto_approve_admin_requests: boolean;
   min_seeders: number;
+  download_folder: string;   // where the torrent client saves downloads (a folder per category inside); "" = its default (/data/torrents)
   seed_ratio_limit: number | null;      // default 2 / 168 h / null. Imported downloads: remove the torrent and delete its files
   seed_time_limit_hours: number | null; // when any limit is reached (the library copy stays);
   seed_upload_limit_gb: number | null;  // null = no limit
@@ -96,14 +99,14 @@ interface Indexer {
   last_ok_at: string | null;  // last successful search or test (null = never)
 }
 
-/** A site Argus can search itself, from the definition catalog (Prowlarr's Cardigann definitions). */
+/** A site Blofish can search itself, from the definition catalog (Prowlarr's Cardigann definitions). */
 interface CatalogEntry {
   id: string; name: string; description: string;
   language: string;           // e.g. "en-US"
   type: "public" | "semi-private" | "private";
   links: string[];            // site addresses; the first is the default
   settings: DefinitionSetting[];
-  supported: boolean;         // false = Argus can't use it yet (sites that need a login come later)
+  supported: boolean;         // false = Blofish can't use it yet (sites that need a login come later)
 }
 
 interface DefinitionSetting {
@@ -168,7 +171,7 @@ interface DiscoverItem {
   vote_average: number | null;
   library_id: number | null;                 // Movie.id / Series.id if in library
   available: boolean;                        // in library with file(s)
-  monitored: boolean;                        // in library and monitored (Argus is already looking for it)
+  monitored: boolean;                        // in library and monitored (Blofish is already looking for it)
   request: Request | null;                   // latest request for this item, if any
 }
 interface DiscoverDetail extends DiscoverItem {
@@ -264,18 +267,38 @@ interface Page<T> { items: T[]; total: number; page: number; page_size: number }
 ### Auth
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null }` |
+| GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null; plex_sign_in: boolean }` |
 | POST | /api/auth/setup **[public]** | `{username,password}` | `User` (only when no users exist; logs in) |
 | POST | /api/auth/login **[public]** | `{username,password}` | `User` |
 | POST | /api/auth/logout **[user]** | | 204 |
+| POST | /api/auth/plex/start **[public]** | | `{ id, auth_url }`: a plex.tv PIN, held by Blofish under `id`; open `auth_url` (app.plex.tv) for the person to sign in to Plex. 400 when `plex_sign_in` is off. |
+| POST | /api/auth/plex/finish **[public]** | `{id}` | `{status:"pending"}` until they've signed in to Plex; then `{status:"ok", user}` and the session cookie. 400 if the Plex account can't reach this Plex server or the sign-in expired (15 min). The first sign-in makes an account (role user; the server owner links to the first admin). |
 
 ### Users
-GET /api/users → `User[]` · POST /api/users `{username,password,role}` → `User` · PUT /api/users/{id} `{password?, role?}` → `User` · DELETE /api/users/{id} → 204
+GET /api/users → `UserItem[]` · POST /api/users `{username,password,role,auto_approve?}` → `UserItem` · PUT /api/users/{id} `{password?, role?, auto_approve?}` → `UserItem` · DELETE /api/users/{id} → 204
+
+`UserItem` = `User` + `{ auto_approve: boolean, requests: number, pending_requests: number }`. A user with `auto_approve` has their requests approved (added and searched for) as soon as they make them.
 
 ### Settings
 GET /api/settings → `Settings` · PUT /api/settings `Settings` → `Settings`
 POST /api/settings/test/{torrent|plex|tmdb|flaresolverr} → `TestResult` (uses saved settings)
 POST /api/settings/naming/examples `Settings` (unsaved) → `NamingExamples` (the formats applied to sample titles)
+
+### Storage (admin)
+NFS and SMB shares, mounted by the `blofish-mount` container at `/shares/<name>` in Blofish and the torrent client (Docker mount propagation), remounted when they drop or go stale.
+GET /api/storage → `Storage` · POST /api/storage/check → `Storage` (checks every share now, reconnecting broken ones)
+POST /api/storage/shares `ShareInput` → `Storage` (adds and mounts) · PUT /api/storage/shares/{name} `ShareInput` → `Storage` (empty password keeps the saved one) · DELETE /api/storage/shares/{name} → `Storage` (unmounts; 400 while root folders or the download folder are on it)
+POST /api/storage/test `ShareInput` → `{ ok, message, entries: string[], total_bytes, free_bytes }` (mounts it privately, lists the top level, unmounts)
+```ts
+interface ShareInput { name: string; kind: "nfs" | "smb"; server: string; path: string; options: string; username: string; password: string; domain: string }
+// name: [a-z0-9][a-z0-9_-]{0,31}; path: NFS export (/mnt/user/media) or SMB share[/folder] (media/tv)
+interface Storage { available: boolean; error: string | null; shares_dir: string; shares: Share[] }   // available: BLOFISH_MOUNT_URL is set
+interface Share extends Omit<ShareInput, "password"> {
+  has_password: boolean; mount_path: string; used_by: string[];
+  status: { name: string; mounted: boolean; source: string; error: string | null; total_bytes: number | null; free_bytes: number | null } | null;  // null: blofish-mount unreachable
+}
+```
+A root folder can't be added on a share that isn't mounted (400).
 
 ### Root folders / qualities / profiles
 GET /api/rootfolders → `RootFolder[]` · POST `{path, library_id}` → `RootFolder` (starts a library scan; `{path, media_type}` still works and uses that kind's default library; 400 when it is inside or around another root folder) · DELETE /api/rootfolders/{id}
@@ -322,7 +345,7 @@ POST /api/library/rename `{ media_type, ids: number[] }` → `RenameOutcome`
 Folders are renamed to the folder format; video files to the file format when `rename_movies`/`rename_episodes` is on (else they keep their names but still move into the right folder). A loose movie file in the root moves into its own folder. Season folders left empty are removed. Plex is asked to rescan each renamed folder.
 
 ### Duplicate copies (admin)
-What the last library scan found in a root folder that is another copy of a movie or series already in the library (it could not be added: Argus keeps one copy per title).
+What the last library scan found in a root folder that is another copy of a movie or series already in the library (it could not be added: Blofish keeps one copy per title).
 ```ts
 interface Duplicate {
   path: string; name: string; media_type: MediaType; is_dir: boolean;
@@ -356,8 +379,8 @@ GET /api/discover/search?q=&page=1 → `DiscoverPage`
 GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{tmdb_id} → `DiscoverDetail`
 
 ### Requests **[user]**
-GET /api/requests?status= → `Request[]` (users see only their own)
-POST /api/requests `{ media_type, tmdb_id, seasons?: number[], library_id?: number (admins) }` → `Request` (auto-approved for admins if setting on; 409 when already requested, when the movie is already in the library and monitored, or when the library already has the movie / every aired episode of those seasons)
+GET /api/requests?status=&user_id= → `Request[]` (users see only their own; `user_id` lets admins see one user's)
+POST /api/requests `{ media_type, tmdb_id, seasons?: number[], library_id?: number (admins) }` → `Request` (auto-approved when the user has `auto_approve`, or for admins when the setting is on; 409 when already requested, when the movie is already in the library and monitored, or when the library already has the movie / every aired episode of those seasons)
 POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id?, library_id? }` → `Request` (admin) — adds to library and searches. Without a root folder: the given library, else the request's, else the one its rules route it to; without a profile: that library's profile, else the first profile.
 POST /api/requests/{id}/decline → `Request` (admin)
 DELETE /api/requests/{id} → 204 (own pending request, or admin)
@@ -388,6 +411,10 @@ GET /api/wanted/missing?page=&page_size= → `Page<WantedItem>`
 GET /api/wanted/cutoff?page=&page_size= → `Page<WantedItem>`
 
 ### Activity
+GET /api/activity → `Activity`: everything Blofish is busy with, for Activity → Queue —
+`{ searches: SearchItem[] (running now), recent_searches: SearchItem[] (last 30 finished, newest first; kept in memory, so a restart forgets them), downloads: QueueItem[], seeding: SeedItem[] (torrents in the seeding state), tasks: Task[] (running only), torrent_error: string | null }`.
+`SearchItem` = `{ id, title, scope ("Season 2", "S02E03", "4 missing episodes" or null), media_type, movie_id, series_id, source: manual|auto|hunter, started_at, finished_at, outcome, result: good|none|error|null }`.
+`SeedItem` = `{ info_hash, name, media_title, movie_id, series_id, size, uploaded, ratio, upload_rate, peers, seeding_since (unix s), goal_progress (0..1 towards the nearest seeding limit, or null when Blofish won't remove it), goal ("ratio 0.84 of 2") }`.
 GET /api/queue → `QueueItem[]` (active + failed, newest first)
 DELETE /api/queue/{id}?blocklist=bool&delete_files=bool → 204 (removes from torrent client; blocklist = never grab that release again and search for another)
 GET /api/history?page=&page_size=&event= → `Page<HistoryItem>`

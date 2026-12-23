@@ -1,20 +1,20 @@
-# Argus architecture
+# Blofish architecture
 
-Argus replaces a stack of separate containers (Seerr, Prowlarr, Radarr, Sonarr,
+Blofish replaces a stack of separate containers (Seerr, Prowlarr, Radarr, Sonarr,
 Lidarr, Readarr, Newtarr, qBittorrent) with two programs:
 
 | Program | Role | Replaces |
 |---|---|---|
-| `argus-torrent` (`apps/argus-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
-| `argus-server` (`apps/argus-server`) | Web app + API: requests, indexers, movie/TV libraries, search, import, hunter, Plex | Seerr, Prowlarr, Radarr, Sonarr, Newtarr (Lidarr/Readarr later) |
+| `blofish-torrent` (`apps/blofish-torrent`) | Headless BitTorrent daemon (librqbit) with a small REST API | qBittorrent |
+| `blofish-server` (`apps/blofish-server`) | Web app + API: requests, indexers, movie/TV libraries, search, import, hunter, Plex | Seerr, Prowlarr, Radarr, Sonarr, Newtarr (Lidarr/Readarr later) |
 
-The React UI (`web/`) is built with Vite and embedded into the `argus-server` binary.
+The React UI (`web/`) is built with Vite and embedded into the `blofish-server` binary.
 
 ```
- browser ──► argus-server :7979 ──► TMDB (metadata)
+ browser ──► blofish-server :7979 ──► TMDB (metadata)
                  │   │   └────────────► Torznab indexers (Jackett-style endpoints)
                  │   └────────────────► Plex (library refresh)
-                 └─ REST + API key ──► argus-torrent :9091 ──► BitTorrent swarm
+                 └─ REST + API key ──► blofish-torrent :9091 ──► BitTorrent swarm
                        shared /data volume (hardlinks need one filesystem)
 ```
 
@@ -22,7 +22,7 @@ The React UI (`web/`) is built with Vite and embedded into the `argus-server` bi
 - `crates/torrent-api`: the daemon API types and the Rust client used by the server.
 - `docs/API.md`: the server HTTP API the UI uses.
 
-## Server modules (`apps/argus-server/src`)
+## Server modules (`apps/blofish-server/src`)
 | Module | Does |
 |---|---|
 | `db` | SQLite (sqlx), migrations in `migrations/` |
@@ -54,11 +54,11 @@ Mount the same host share at `/data` in both containers, e.g.
 `/data/media/movies`, `/data/media/tv` (root folders). That avoids remote path mapping.
 Finished downloads are copied into the library under their new names (import mode Copy, the
 default) and keep seeding from `/data/torrents`. The copy is written to a hidden
-`.<name>.argus-partial` file and renamed into place, so Plex never sees half a file. Hardlink
+`.<name>.blofish-partial` file and renamed into place, so Plex never sees half a file. Hardlink
 (saves the space, same filesystem needed) and Move (stops seeding) are the other modes.
 The `seeding` task (every 5 minutes) removes an imported download's torrent and deletes its files once
 it reaches a limit from Settings → Torrent client → Seeding (ratio, hours seeded, GB uploaded). It
-only touches torrents Argus grabbed and imported, never files inside a root folder.
+only touches torrents Blofish grabbed and imported, never files inside a root folder.
 
 ## Roadmap
 1. **M1 (now):** torrent daemon, Torznab indexers, movies and TV, requests, hunter, Plex refresh.

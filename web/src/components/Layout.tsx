@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../lib/auth";
 import { libraryPath, useLibraries, visibleLibraries } from "../lib/libraries";
-import { Icons, ArgusMark } from "./icons";
+import { Icons, BlofishMark } from "./icons";
 
 interface NavItem { to: string; label: string; icon: ReactNode; admin?: boolean; count?: number }
 
@@ -71,8 +71,8 @@ export default function Layout() {
           {Icons.menu}
         </button>
         <NavLink to="/discover" className="brand">
-          <ArgusMark size={26} />
-          <span className="brand-name">Argus</span>
+          <BlofishMark size={26} />
+          <span className="brand-name">Blofish</span>
         </NavLink>
       </header>
       <div className="scrim" onClick={() => setOpen(false)} />
@@ -82,8 +82,8 @@ export default function Layout() {
         onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}
       >
         <NavLink to="/discover" className="brand sidebar-brand">
-          <ArgusMark size={32} />
-          <span className="brand-name">Argus</span>
+          <BlofishMark size={32} />
+          <span className="brand-name">Blofish</span>
         </NavLink>
         <div className="nav-sections">
           {sections.map((s) => {

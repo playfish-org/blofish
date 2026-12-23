@@ -1,0 +1,86 @@
+use crate::auth::{Admin, CurrentUser};
+use crate::error::{bad, AppError, AppResult};
+use crate::requests::{self, Request, RequestRow};
+use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/requests", get(list).post(create))
+        .route("/requests/{id}", delete(remove))
+        .route("/requests/{id}/approve", post(approve))
+        .route("/requests/{id}/decline", post(decline))
+}
+
+#[derive(Deserialize)]
+struct ListQ {
+    status: Option<String>,
+    /// Admins: only this user's requests.
+    user_id: Option<i64>,
+}
+
+async fn list(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<ListQ>) -> AppResult<Json<Vec<Request>>> {
+    let rows: Vec<RequestRow> = sqlx::query_as(
+        "SELECT * FROM requests WHERE (?1 IS NULL OR status = ?1) AND user_id = COALESCE(?2, user_id) ORDER BY id DESC",
+    )
+    .bind(q.status.filter(|s| !s.is_empty()))
+    // Users only ever see their own.
+    .bind(if u.is_admin() { q.user_id } else { Some(u.id) })
+    .fetch_all(&s.db)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        out.push(requests::to_api(&s, r).await?);
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct NewRequest {
+    media_type: String,
+    tmdb_id: i64,
+    seasons: Option<Vec<i64>>,
+    /// Admins only: the library it goes to (else routed by library rules).
+    #[serde(default)]
+    library_id: Option<i64>,
+}
+
+async fn create(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewRequest>) -> AppResult<Json<Request>> {
+    if b.media_type == "movie" && b.seasons.is_some() {
+        return Err(bad("seasons only apply to series"));
+    }
+    let library = if u.is_admin() { b.library_id } else { None };
+    let r = requests::create(&s, &u, &b.media_type, b.tmdb_id, b.seasons, library).await?;
+    Ok(Json(requests::to_api(&s, r).await?))
+}
+
+#[derive(Deserialize, Default)]
+struct ApproveBody {
+    quality_profile_id: Option<i64>,
+    root_folder_id: Option<i64>,
+    library_id: Option<i64>,
+}
+
+async fn approve(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, body: Option<Json<ApproveBody>>) -> AppResult<Json<Request>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let r = requests::approve(&s, id, b.quality_profile_id, b.root_folder_id, b.library_id).await?;
+    Ok(Json(requests::to_api(&s, r).await?))
+}
+
+async fn decline(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Request>> {
+    let r = requests::decline(&s, id).await?;
+    Ok(Json(requests::to_api(&s, r).await?))
+}
+
+async fn remove(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    let r = requests::row(&s, id).await?;
+    if !u.is_admin() && (r.user_id != u.id || r.status != "pending") {
+        return Err(AppError::Forbidden);
+    }
+    sqlx::query("DELETE FROM requests WHERE id = ?").bind(id).execute(&s.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

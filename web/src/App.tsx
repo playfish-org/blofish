@@ -54,7 +54,7 @@ export default function App() {
     );
 
   const { setup_required, user } = status.data;
-  if (setup_required || !user) return <AuthPage setup={setup_required} />;
+  if (setup_required || !user) return <AuthPage setup={setup_required} plexSignIn={!!status.data.plex_sign_in} />;
 
   const logout = () => {
     api.auth

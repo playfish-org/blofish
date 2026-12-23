@@ -300,12 +300,12 @@ function DefinitionDialog({
       </div>
       {missing && (
         <div className="notice notice-warn site-warning">
-          The site definition “{definition}” is no longer in the catalog, so Argus can't search this site. Its settings are
+          The site definition “{definition}” is no longer in the catalog, so Blofish can't search this site. Its settings are
           shown read-only; you can still rename, enable or disable, or delete it.
         </div>
       )}
       {entry && !entry.supported && (
-        <div className="notice notice-warn site-warning">{entry.name} needs a login, which Argus doesn't support yet.</div>
+        <div className="notice notice-warn site-warning">{entry.name} needs a login, which Blofish doesn't support yet.</div>
       )}
       <form
         className="form-grid"
@@ -396,13 +396,13 @@ type Health = "testing" | "ok" | "error" | "backoff" | "untested";
 type View = "all" | "enabled" | "failing";
 type SiteTest = { ok: boolean; message: string; at: string };
 
-const SITE_TESTS_KEY = "argus.indexers.siteTests";
+const SITE_TESTS_KEY = "blofish.indexers.siteTests";
 
 /** Test results for sites that aren't set up yet live in the browser (saved indexers keep theirs on the server). */
 function useSiteTests() {
   const [tests, setTests] = useState<Record<string, SiteTest>>(() => {
     try {
-      return JSON.parse(localStorage.getItem(SITE_TESTS_KEY) ?? "{}") as Record<string, SiteTest>;
+      return JSON.parse(localStorage.getItem(SITE_TESTS_KEY) ?? localStorage.getItem("argus.indexers.siteTests") ?? "{}") as Record<string, SiteTest>;
     } catch {
       return {};
     }
@@ -766,7 +766,7 @@ export default function Indexers() {
     <div className="page">
       <PageHeader
         title="Indexers"
-        subtitle="Built-in sites Argus searches itself, and Torznab feeds (Jackett, Prowlarr…)"
+        subtitle="Built-in sites Blofish searches itself, and Torznab feeds (Jackett, Prowlarr…)"
         actions={
           <>
             <Link className="btn btn-subtle" to="/indexers/search">

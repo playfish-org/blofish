@@ -34,7 +34,7 @@ export default function SystemPage() {
 
   return (
     <div className="page">
-      <PageHeader title="System" subtitle={q.data ? `Argus ${q.data.version}` : undefined} />
+      <PageHeader title="System" subtitle={q.data ? `Blofish ${q.data.version}` : undefined} />
       <QueryView query={q}>
         {(s) => {
           const max = settings.data?.hunter_max_searches_per_hour ?? 0;

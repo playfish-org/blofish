@@ -37,7 +37,7 @@ async function request<R>(method: string, path: string, body?: unknown, query?: 
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, "Cannot reach the Argus server");
+    throw new ApiError(0, "Cannot reach the Blofish server");
   }
   const text = await res.text();
   if (!res.ok) {
@@ -67,11 +67,13 @@ export const api = {
     setup: (c: T.Credentials) => post<T.User>("/auth/setup", c),
     login: (c: T.Credentials) => post<T.User>("/auth/login", c),
     logout: () => post<void>("/auth/logout"),
+    plexStart: () => post<T.PlexSignIn>("/auth/plex/start"),
+    plexFinish: (id: string) => post<T.PlexSignInResult>("/auth/plex/finish", { id }),
   },
   users: {
-    list: () => get<T.User[]>("/users"),
-    create: (u: T.NewUser) => post<T.User>("/users", u),
-    update: (id: number, u: T.UserUpdate) => put<T.User>(`/users/${id}`, u),
+    list: () => get<T.UserItem[]>("/users"),
+    create: (u: T.NewUser) => post<T.UserItem>("/users", u),
+    update: (id: number, u: T.UserUpdate) => put<T.UserItem>(`/users/${id}`, u),
     remove: (id: number) => del(`/users/${id}`),
   },
   settings: {
@@ -79,6 +81,14 @@ export const api = {
     save: (s: T.Settings) => put<T.Settings>("/settings", s),
     test: (target: T.TestTarget) => post<T.TestResult>(`/settings/test/${target}`),
     namingExamples: (s: T.Settings) => post<T.NamingExamples>("/settings/naming/examples", s),
+  },
+  storage: {
+    get: () => get<T.Storage>("/storage"),
+    check: () => post<T.Storage>("/storage/check"),
+    test: (s: T.ShareInput) => post<T.ShareTest>("/storage/test", s),
+    add: (s: T.ShareInput) => post<T.Storage>("/storage/shares", s),
+    update: (name: string, s: T.ShareInput) => put<T.Storage>(`/storage/shares/${encodeURIComponent(name)}`, s),
+    remove: (name: string) => request<T.Storage>("DELETE", `/storage/shares/${encodeURIComponent(name)}`),
   },
   libraries: {
     list: () => get<T.Library[]>("/libraries"),
@@ -125,7 +135,7 @@ export const api = {
     detail: (media_type: T.MediaType, tmdbId: number) => get<T.DiscoverDetail>(`/discover/${media_type}/${tmdbId}`),
   },
   requests: {
-    list: (status?: T.RequestStatus) => get<T.MediaRequest[]>("/requests", { status }),
+    list: (status?: T.RequestStatus, user_id?: number) => get<T.MediaRequest[]>("/requests", { status, user_id }),
     create: (r: T.NewRequest) => post<T.MediaRequest>("/requests", r),
     approve: (id: number, a: T.ApproveRequest) => post<T.MediaRequest>(`/requests/${id}/approve`, a),
     decline: (id: number) => post<T.MediaRequest>(`/requests/${id}/decline`),
@@ -174,6 +184,7 @@ export const api = {
     missing: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/missing", { page, page_size }),
     cutoff: (page: number, page_size: number) => get<T.Page<T.WantedItem>>("/wanted/cutoff", { page, page_size }),
   },
+  activity: () => get<T.Activity>("/activity"),
   queue: {
     list: () => get<T.QueueItem[]>("/queue"),
     remove: (id: number, blocklist: boolean, delete_files: boolean) => del(`/queue/${id}`, { blocklist, delete_files }),

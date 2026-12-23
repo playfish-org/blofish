@@ -1,0 +1,32 @@
+# Mount /data straight from an NFS server, instead of a folder on the Docker host.
+#
+# Use it when the media share lives on another machine (a NAS such as Unraid) and you'd otherwise
+# mount it on the host first. On Docker Desktop (Mac/Windows) that host mount goes through Docker's
+# file sharing, which can serve "Stale file handle" for files on a network share; mounted here, the
+# Docker VM's own NFS client talks to the server directly.
+#
+# Turn it on in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.nfs.yml
+#   BLOFISH_NFS_SERVER=192.168.1.10          # the NFS server; an IP is safest (the Docker VM must resolve it)
+#   BLOFISH_NFS_PATH=/mnt/user/media        # the export, as `showmount -e <server>` lists it
+#   BLOFISH_NFS_OPTIONS=nfsvers=4.1,hard    # optional
+#
+# Both containers share this one mount, so hardlinks between /data/torrents and the library work.
+# After changing the server or path: `docker compose down && docker volume rm blofish_media && docker compose up -d`
+# (Docker keeps a volume's options until the volume is removed).
+
+services:
+  blofish-torrent:
+    volumes:
+      - media:/data
+  blofish:
+    volumes:
+      - media:/data
+
+volumes:
+  media:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${BLOFISH_NFS_SERVER:?set BLOFISH_NFS_SERVER in .env},rw,${BLOFISH_NFS_OPTIONS:-nfsvers=4.1,hard}"
+      device: ":${BLOFISH_NFS_PATH:?set BLOFISH_NFS_PATH in .env}"

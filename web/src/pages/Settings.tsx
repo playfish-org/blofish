@@ -1,21 +1,23 @@
 import { useDeferredValue, useState, type ReactNode } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { ColonReplacement, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, User } from "../api/types";
+import type { ColonReplacement, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "../api/types";
 import { Icons } from "../components/icons";
-import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
+import { Badge, Button, Checkbox, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { errorMessage, formatDate, formatRelative } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import { TestResultNote } from "./Indexers";
 import { LibrariesTab } from "./Libraries";
+import { StorageTab } from "./Storage";
 
 const TABS = [
   { key: "general", label: "General" },
   { key: "torrent", label: "Torrent client" },
   { key: "plex", label: "Plex" },
+  { key: "storage", label: "Storage" },
   { key: "libraries", label: "Libraries" },
   { key: "media", label: "Media management" },
   { key: "profiles", label: "Quality profiles" },
@@ -146,7 +148,7 @@ function GeneralTab() {
                 wide
                 hint={
                   s.tmdb_built_in_key
-                    ? "Optional. Argus has a key built in; enter your own only to use it instead."
+                    ? "Optional. Blofish has a key built in; enter your own only to use it instead."
                     : "A v3 API key or a v4 read access token from themoviedb.org"
                 }
               >
@@ -171,7 +173,7 @@ function GeneralTab() {
           <section className="panel">
             <h3>Cloudflare bot checks</h3>
             <p className="muted small">
-              Some sites hide behind Cloudflare's or DDoS-Guard's bot check. Argus can get past it with{" "}
+              Some sites hide behind Cloudflare's or DDoS-Guard's bot check. Blofish can get past it with{" "}
               <a href="https://github.com/FlareSolverr/FlareSolverr" target="_blank" rel="noreferrer noopener">
                 FlareSolverr
               </a>
@@ -195,6 +197,7 @@ function GeneralTab() {
               onChange={(v) => form.set("auto_approve_admin_requests", v)}
               label="Auto-approve requests made by admins"
             />
+            <p className="muted small">To approve other people's requests automatically, turn on Auto-approve for them under Users.</p>
           </section>
         </>
       )}
@@ -209,13 +212,20 @@ function TorrentTab() {
       {(s) => (
         <>
           <section className="panel">
-            <h3>argus-torrent daemon</h3>
+            <h3>blofish-torrent daemon</h3>
             <div className="form-grid">
-              <Field label="URL" wide hint="e.g. http://argus-torrent:9091">
+              <Field label="URL" wide hint="e.g. http://blofish-torrent:9091">
                 <input value={s.torrent_url} onChange={(e) => form.set("torrent_url", e.target.value)} inputMode="url" />
               </Field>
-              <Field label="API key" wide hint="Leave empty: Argus uses the key the torrent client created for itself. Fill in only if you set ARGUS_TORRENT_API_KEY.">
+              <Field label="API key" wide hint="Leave empty: Blofish uses the key the torrent client created for itself. Fill in only if you set BLOFISH_TORRENT_API_KEY.">
                 <input value={s.torrent_api_key} placeholder="Automatic" onChange={(e) => form.set("torrent_api_key", e.target.value)} spellCheck={false} autoComplete="off" />
+              </Field>
+              <Field
+                label="Download folder"
+                wide
+                hint="Where downloads are saved, in a folder per category (movies, tv). Empty: the torrent client's default, /data/torrents. Put it on the same share as the library (e.g. /shares/media/torrents) so imports can hardlink."
+              >
+                <input value={s.download_folder ?? ""} placeholder="/data/torrents" onChange={(e) => form.set("download_folder", e.target.value)} spellCheck={false} autoComplete="off" />
               </Field>
             </div>
             <div className="inline-actions">
@@ -253,22 +263,33 @@ function PlexTab() {
   return (
     <SettingsShell form={form}>
       {(s) => (
-        <section className="panel">
-          <h3>Plex Media Server</h3>
-          <p className="muted small">Argus asks Plex to refresh the matching library section after each import. Leave the URL empty to disable.</p>
-          <div className="form-grid">
-            <Field label="URL" wide hint="e.g. http://192.168.1.10:32400">
-              <input value={s.plex_url} onChange={(e) => form.set("plex_url", e.target.value)} inputMode="url" />
-            </Field>
-            <Field label="Token" wide hint="Your X-Plex-Token">
-              <input value={s.plex_token} onChange={(e) => form.set("plex_token", e.target.value)} spellCheck={false} autoComplete="off" />
-            </Field>
-          </div>
-          <div className="inline-actions">
-            <TestButton form={form} target="plex" />
-          </div>
-          <TestResultNote result={form.testResult} />
-        </section>
+        <>
+          <section className="panel">
+            <h3>Plex Media Server</h3>
+            <p className="muted small">Blofish asks Plex to refresh the matching library section after each import. Leave the URL empty to disable.</p>
+            <div className="form-grid">
+              <Field label="URL" wide hint="e.g. http://192.168.1.10:32400">
+                <input value={s.plex_url} onChange={(e) => form.set("plex_url", e.target.value)} inputMode="url" />
+              </Field>
+              <Field label="Token" wide hint="Your X-Plex-Token">
+                <input value={s.plex_token} onChange={(e) => form.set("plex_token", e.target.value)} spellCheck={false} autoComplete="off" />
+              </Field>
+            </div>
+            <div className="inline-actions">
+              <TestButton form={form} target="plex" />
+            </div>
+            <TestResultNote result={form.testResult} />
+          </section>
+          <section className="panel">
+            <h3>Sign in with Plex</h3>
+            <p className="muted small">
+              Anyone who owns this Plex server or has it shared with them can sign in with their Plex account. Their Blofish account is made the first time they do, with the User role. Your own Plex account
+              (the server's owner) signs in to your admin account.
+            </p>
+            <Toggle checked={s.plex_sign_in} onChange={(v) => form.set("plex_sign_in", v)} label="Allow signing in with Plex" />
+            {s.plex_sign_in && (!s.plex_url || !s.plex_token) && <p className="form-error">Needs the Plex URL and token above.</p>}
+          </section>
+        </>
       )}
     </SettingsShell>
   );
@@ -404,7 +425,7 @@ function LibraryScanPanel() {
         <section className="panel">
           <h3>Library scan</h3>
           <p className="muted small">
-            Argus checks the root folders for files added or deleted outside it, so it knows what you already have and never downloads it
+            Blofish checks the root folders for files added or deleted outside it, so it knows what you already have and never downloads it
             twice. Network shares don't announce changes, so the scan runs on a timer.
           </p>
           <div className="form-grid">
@@ -415,10 +436,10 @@ function LibraryScanPanel() {
           <Toggle
             checked={s.library_scan_add_new}
             onChange={(v) => form.set("library_scan_add_new", v)}
-            label="Add folders Argus doesn't know, matched on TMDB by name, e.g. “Alien (1979)”"
+            label="Add folders Blofish doesn't know, matched on TMDB by name, e.g. “Alien (1979)”"
           />
           <p className="muted small">
-            Movies found this way are added unmonitored, so Argus doesn't hunt for upgrades. Series found this way get new episodes only.
+            Movies found this way are added unmonitored, so Blofish doesn't hunt for upgrades. Series found this way get new episodes only.
           </p>
           <UnmatchedList />
           <div className="inline-actions">
@@ -502,7 +523,7 @@ function NamingPanel() {
         <section className="panel">
           <h3>Naming</h3>
           <p className="muted small">
-            How Argus names the folders it creates and the files it imports. Tokens work as in Radarr and Sonarr; brackets left empty by a
+            How Blofish names the folders it creates and the files it imports. Tokens work as in Radarr and Sonarr; brackets left empty by a
             missing value are dropped. Files already in the library keep their names.
           </p>
           <div className="toggle-list">
@@ -739,15 +760,16 @@ function ProfilesTab() {
 
 // ---------- Users ----------
 
-function UserDialog({ existing, onClose }: { existing: User | null; onClose: () => void }) {
+function UserDialog({ existing, onClose }: { existing: UserItem | null; onClose: () => void }) {
   const [username, setUsername] = useState(existing?.username ?? "");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>(existing?.role ?? "user");
+  const [autoApprove, setAutoApprove] = useState(existing?.auto_approve ?? false);
   const save = useApiMutation(
     () =>
       existing
-        ? api.users.update(existing.id, { role, ...(password ? { password } : {}) })
-        : api.users.create({ username: username.trim(), password, role }),
+        ? api.users.update(existing.id, { role, auto_approve: autoApprove, ...(password ? { password } : {}) })
+        : api.users.create({ username: username.trim(), password, role, auto_approve: autoApprove }),
     { invalidate: [["users"]], success: (u) => `Saved ${u.username}`, onSuccess: onClose },
   );
   const valid = existing ? true : username.trim() && password.length > 0;
@@ -779,6 +801,14 @@ function UserDialog({ existing, onClose }: { existing: User | null; onClose: () 
             <option value="admin">Admin</option>
           </select>
         </Field>
+        <div className="field field-wide">
+          <Checkbox
+            label="Approve their requests automatically"
+            hint="What they request is added and searched for right away, without waiting for an admin"
+            checked={autoApprove}
+            onChange={setAutoApprove}
+          />
+        </div>
       </div>
     </Modal>
   );
@@ -787,8 +817,12 @@ function UserDialog({ existing, onClose }: { existing: User | null; onClose: () 
 function UsersTab() {
   const { user: me } = useAuth();
   const q = useQuery({ queryKey: ["users"], queryFn: api.users.list });
-  const [editing, setEditing] = useState<User | "new" | null>(null);
-  const [deleting, setDeleting] = useState<User | null>(null);
+  const [editing, setEditing] = useState<UserItem | "new" | null>(null);
+  const [deleting, setDeleting] = useState<UserItem | null>(null);
+  const setAuto = useApiMutation((v: { id: number; on: boolean }) => api.users.update(v.id, { auto_approve: v.on }), {
+    invalidate: [["users"]],
+    success: (u) => (u.auto_approve ? `${u.username}'s requests are now approved automatically` : `${u.username}'s requests now wait for approval`),
+  });
   const remove = useApiMutation((id: number) => api.users.remove(id), {
     invalidate: [["users"]],
     success: "User deleted",
@@ -810,6 +844,8 @@ function UsersTab() {
                 <tr>
                   <th>User</th>
                   <th>Role</th>
+                  <th>Requests</th>
+                  <th title="Their requests are approved and searched for right away">Auto-approve</th>
                   <th className="hide-sm">Created</th>
                   <th className="col-actions" aria-label="Actions" />
                 </tr>
@@ -820,12 +856,41 @@ function UsersTab() {
                     <td>
                       <span className="user-cell">
                         <span className="avatar sm">{u.username.slice(0, 1).toUpperCase()}</span>
-                        {u.username}
+                        <Link to={`/requests?user=${u.id}`} className="strong-link" title={`See what ${u.username} requested`}>
+                          {u.username}
+                        </Link>
                         {u.id === me.id && <span className="muted small">(you)</span>}
+                        {u.plex_username && (
+                          <Badge tone="warn" title={`Signs in with the Plex account ${u.plex_username}`}>
+                            Plex
+                          </Badge>
+                        )}
                       </span>
                     </td>
                     <td>
                       <Badge tone={u.role === "admin" ? "accent" : "neutral"}>{u.role}</Badge>
+                    </td>
+                    <td className="nowrap">
+                      {u.requests === 0 ? (
+                        <span className="muted">none</span>
+                      ) : (
+                        <Link to={`/requests?user=${u.id}`}>
+                          {u.requests}
+                          {u.pending_requests > 0 && <span className="muted"> · {u.pending_requests} pending</span>}
+                        </Link>
+                      )}
+                    </td>
+                    <td>
+                      <Toggle
+                        checked={u.auto_approve}
+                        disabled={setAuto.isPending}
+                        title={
+                          u.role === "admin" && !u.auto_approve
+                            ? "Admins' requests are also approved automatically when “Auto-approve requests made by admins” is on under General"
+                            : undefined
+                        }
+                        onChange={(on) => setAuto.mutate({ id: u.id, on })}
+                      />
                     </td>
                     <td className="hide-sm">{formatDate(u.created_at)}</td>
                     <td className="col-actions nowrap">
@@ -870,6 +935,7 @@ export default function SettingsPage() {
         {active === "general" && <GeneralTab />}
         {active === "torrent" && <TorrentTab />}
         {active === "plex" && <PlexTab />}
+        {active === "storage" && <StorageTab />}
         {active === "libraries" && <LibrariesTab />}
         {active === "media" && <MediaTab />}
         {active === "profiles" && <ProfilesTab />}

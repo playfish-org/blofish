@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 // instead of proxying to the Rust server.
 function mockApi(): Plugin {
   return {
-    name: "argus-mock-api",
+    name: "blofish-mock-api",
     async configureServer(server) {
       const modPath = pathToFileURL(resolve(server.config.root, "mock/api.mjs")).href;
       const mod = (await import(/* @vite-ignore */ modPath)) as {
@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => ({
     proxy:
       mode === "mock"
         ? undefined
-        : { "/api": { target: process.env.ARGUS_API ?? "http://localhost:7979", changeOrigin: true } },
+        : { "/api": { target: process.env.BLOFISH_API ?? "http://localhost:7979", changeOrigin: true } },
   },
   build: { outDir: "dist", emptyOutDir: true },
 }));

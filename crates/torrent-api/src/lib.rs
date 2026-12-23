@@ -1,4 +1,4 @@
-//! Shared contract between `argus-server` and the `argus-torrent` daemon.
+//! Shared contract between `blofish-server` and the `blofish-torrent` daemon.
 //!
 //! All endpoints live under `/api/v1` and require `Authorization: Bearer <api key>`.
 //!
@@ -152,7 +152,7 @@ pub enum ClientError {
     Api { status: u16, message: String },
 }
 
-/// HTTP client for the daemon, used by argus-server.
+/// HTTP client for the daemon, used by blofish-server.
 #[derive(Clone)]
 pub struct TorrentClient {
     base: String,
