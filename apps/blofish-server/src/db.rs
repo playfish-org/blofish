@@ -15,7 +15,47 @@ pub async fn connect(config_dir: &Path) -> anyhow::Result<SqlitePool> {
         .busy_timeout(std::time::Duration::from_secs(10));
     let pool = SqlitePoolOptions::new().max_connections(8).connect_with(opts).await?;
     sqlx::migrate!("./migrations").run(&pool).await.context("run migrations")?;
+    drop_root_folder_check(&pool).await.context("update root_folders")?;
     Ok(pool)
+}
+
+/// root_folders was made with CHECK (media_type IN ('movie', 'tv')); music folders need it gone.
+/// SQLite can't drop a constraint, so the table is rebuilt (same ids), with foreign keys off
+/// because movies and series point at it. Does nothing once done.
+async fn drop_root_folder_check(pool: &SqlitePool) -> anyhow::Result<()> {
+    let sql: Option<String> = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'root_folders'").fetch_optional(pool).await?;
+    if !sql.is_some_and(|s| s.contains("CHECK")) {
+        return Ok(());
+    }
+    let mut conn = pool.acquire().await?;
+    sqlx::query("PRAGMA foreign_keys = OFF").execute(&mut *conn).await?;
+    let rebuilt = async {
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        for step in [
+            "CREATE TABLE root_folders_new (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 path TEXT NOT NULL UNIQUE,
+                 media_type TEXT NOT NULL,
+                 library_id INTEGER REFERENCES libraries(id)
+             )",
+            "INSERT INTO root_folders_new (id, path, media_type, library_id) SELECT id, path, media_type, library_id FROM root_folders",
+            "DROP TABLE root_folders",
+            "ALTER TABLE root_folders_new RENAME TO root_folders",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        let broken: Vec<(String,)> = sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&mut *tx).await?;
+        if !broken.is_empty() {
+            anyhow::bail!("foreign keys broken in {:?}", broken);
+        }
+        tx.commit().await?;
+        anyhow::Ok(())
+    }
+    .await;
+    sqlx::query("PRAGMA foreign_keys = ON").execute(&mut *conn).await?;
+    rebuilt?;
+    tracing::info!("root folders can now hold music");
+    Ok(())
 }
 
 /// Before the rename the database was argus.db: move it (and its WAL files) to the new name.

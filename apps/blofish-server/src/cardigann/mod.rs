@@ -251,6 +251,7 @@ fn query_vars(site: &Site, q: &Query) -> anyhow::Result<(Vars, Vec<i64>)> {
     let (mode, wanted): (&str, Vec<i64>) = match q.kind {
         QueryKind::Movie => ("movie-search", vec![2000]),
         QueryKind::Tv => ("tv-search", vec![5000]),
+        QueryKind::Music => ("music-search", vec![3000]),
         QueryKind::Search => ("search", vec![]),
     };
     let supported = def.mode(mode);
@@ -259,9 +260,14 @@ fn query_vars(site: &Site, q: &Query) -> anyhow::Result<(Vars, Vec<i64>)> {
     let query_type = match (supported.is_some(), q.kind) {
         (true, QueryKind::Movie) => "movie",
         (true, QueryKind::Tv) => "tvsearch",
+        (true, QueryKind::Music) => "music",
         _ => "search",
     };
     vars.set(".Query.Type", query_type);
+    if q.kind == QueryKind::Music {
+        vars.set(".Query.Artist", q.artist.clone().filter(|_| has("artist")));
+        vars.set(".Query.Album", q.album.clone().filter(|_| has("album")));
+    }
     let mut keywords = q.q.clone().unwrap_or_default();
     if q.kind == QueryKind::Tv
         && let Some(s) = q.season

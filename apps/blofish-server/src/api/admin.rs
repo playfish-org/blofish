@@ -225,7 +225,7 @@ async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) 
     let libs = crate::libraries::all(&s.db).await?;
     let lib = match (b.library_id, b.media_type.as_deref()) {
         (Some(id), _) => libs.iter().find(|l| l.id == id).ok_or_else(|| bad("no such library"))?,
-        (None, Some(kind)) => libs.iter().find(|l| l.kind == kind && l.is_default).ok_or_else(|| bad("media_type must be movie or tv"))?,
+        (None, Some(kind)) => libs.iter().find(|l| l.kind == kind && l.is_default).ok_or_else(|| bad("media_type must be movie, tv or music"))?,
         (None, None) => return Err(bad("say which library the folder is for")),
     };
     // A root inside another (or around one) would make each scan claim the other's folders.
@@ -240,6 +240,9 @@ async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) 
     }
     if let Some(share) = crate::storage::unmounted_share(&path) {
         return Err(bad(format!("{path} is on the share {share}, which isn't mounted right now (see Settings → Storage)")));
+    }
+    if let Some(why) = missing_root(&path) {
+        return Err(bad(why));
     }
     std::fs::create_dir_all(&path).map_err(|e| bad(format!("cannot create {path}: {e}")))?;
     let id = sqlx::query("INSERT INTO root_folders (path, media_type, library_id) VALUES (?, ?, ?)")
@@ -256,8 +259,43 @@ async fn add_root(State(s): State<AppState>, _a: Admin, Json(b): Json<NewRoot>) 
     Ok(Json(r))
 }
 
+/// A new root folder may be created when its parent exists (a new library's folder). Further
+/// down a path that isn't there is usually a typo, or a path seen from another machine: say
+/// so, and suggest the folder of that name where it does exist ("/data/media/Music" when the
+/// share is mounted at /data: "/data/Music").
+fn missing_root(path: &str) -> Option<String> {
+    let p = std::path::Path::new(path);
+    if p.exists() || p.parent().is_some_and(|d| d.is_dir()) {
+        return None;
+    }
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    let mut base = p.parent();
+    while let Some(b) = base {
+        if b.is_dir() {
+            break;
+        }
+        base = b.parent();
+    }
+    let base = base?;
+    let guess = base.join(&name);
+    let hint = if guess.is_dir() {
+        format!(": did you mean {}?", guess.display())
+    } else {
+        let mut subs: Vec<String> = std::fs::read_dir(base)
+            .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
+            .unwrap_or_default();
+        subs.sort();
+        subs.truncate(12);
+        format!(" (folders in {}: {})", base.display(), subs.join(", "))
+    };
+    Some(format!("{path} doesn't exist{hint}"))
+}
+
 async fn delete_root(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
-    let used: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM movies WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM series WHERE root_folder_id = ?1)")
+    let used: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM movies WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM series WHERE root_folder_id = ?1)
+              + (SELECT COUNT(*) FROM artists WHERE root_folder_id = ?1)",
+    )
         .bind(id)
         .fetch_one(&s.db)
         .await?;
@@ -308,7 +346,10 @@ async fn update_profile(State(s): State<AppState>, _a: Admin, Path(id): Path<i64
 }
 
 async fn delete_profile(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
-    let used: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM movies WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM series WHERE quality_profile_id = ?1)")
+    let used: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM movies WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM series WHERE quality_profile_id = ?1)
+              + (SELECT COUNT(*) FROM artists WHERE quality_profile_id = ?1)",
+    )
         .bind(id)
         .fetch_one(&s.db)
         .await?;
@@ -459,10 +500,15 @@ struct GrabBody {
     movie_id: Option<i64>,
     series_id: Option<i64>,
     episode_ids: Option<Vec<i64>>,
+    album_id: Option<i64>,
 }
 
 async fn grab(State(s): State<AppState>, _a: Admin, Json(b): Json<GrabBody>) -> AppResult<Json<downloads::QueueItem>> {
     let target = match (b.movie_id, b.series_id) {
+        _ if b.album_id.is_some() => {
+            let album = crate::music::album_row(&s.db, b.album_id.unwrap_or_default()).await?;
+            GrabTarget::Album { artist_id: album.artist_id, album_id: album.id }
+        }
         (Some(m), _) => GrabTarget::Movie(m),
         (None, Some(sid)) => {
             let mut ids = b.episode_ids.unwrap_or_default();
@@ -489,4 +535,19 @@ async fn grab(State(s): State<AppState>, _a: Admin, Json(b): Json<GrabBody>) -> 
     let t = s.torrent().await.get(&row.info_hash).await.ok();
     let title = downloads::media_title(&s, &row).await;
     Ok(Json(downloads::queue_item(row, t.as_ref(), title)))
+}
+
+#[cfg(test)]
+mod root_tests {
+    #[test]
+    fn suggests_the_folder_that_exists() {
+        let dir = std::env::temp_dir().join(format!("blofish-roots-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Music")).unwrap();
+        let d = dir.to_string_lossy();
+        assert_eq!(super::missing_root(&format!("{d}/Music")), None);
+        assert_eq!(super::missing_root(&format!("{d}/Books")), None, "a new folder in an existing one is fine");
+        assert_eq!(super::missing_root(&format!("{d}/media/Music")), Some(format!("{d}/media/Music doesn't exist: did you mean {d}/Music?")));
+        assert!(super::missing_root(&format!("{d}/media/Films")).unwrap().contains("folders in"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

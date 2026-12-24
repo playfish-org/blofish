@@ -29,7 +29,7 @@ COPY --from=build /usr/local/bin/blofish-server /usr/local/bin/blofish-server
 
 ENV BLOFISH_BIND=0.0.0.0:7979 \
     BLOFISH_CONFIG=/config \
-    RUST_LOG=info
+    RUST_LOG="info,sqlx=warn,tower_http=warn,lofty=error,html5ever=error"
 
 # Unraid defaults: nobody (99) / users (100). Override with `--user PUID:PGID`.
 USER 99:100

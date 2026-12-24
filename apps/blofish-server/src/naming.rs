@@ -20,6 +20,12 @@ static PART_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*(?:\(\d+\)|,?\s+p
 pub const MOVIE_TOKENS: &[&str] = &["Movie Title", "Movie CleanTitle", "Movie TitleThe", "Release Year", "Quality Full", "Quality Title", "ImdbId", "TmdbId"];
 pub const SERIES_TOKENS: &[&str] = &["Series Title", "Series CleanTitle", "Series TitleThe", "Series Year", "ImdbId", "TvdbId", "TmdbId"];
 pub const EPISODE_TOKENS: &[&str] = &["season", "episode", "absolute", "Episode Title", "Episode CleanTitle", "Air-Date", "Air Date", "Quality Full", "Quality Title"];
+pub const ARTIST_TOKENS: &[&str] = &["Artist Name", "Artist CleanName", "Artist NameThe", "Artist MbId"];
+pub const ALBUM_TOKENS: &[&str] = &[
+    "Album Title", "Album CleanTitle", "Album TitleThe", "Album Type", "Release Year", "Album MbId",
+    "MediaInfo AudioCodec", "MediaInfo AudioBitsPerSample", "MediaInfo AudioSampleRate",
+];
+pub const TRACK_TOKENS: &[&str] = &["track", "medium", "Track Title", "Track CleanTitle", "Quality Full", "Quality Title"];
 
 pub struct Movie<'a> {
     pub title: &'a str,
@@ -42,6 +48,56 @@ pub struct Episode<'a> {
     pub absolute: Option<i64>,
     pub title: &'a str,
     pub air_date: Option<&'a str>,
+}
+
+pub struct Artist<'a> {
+    pub name: &'a str,
+    pub mbid: &'a str,
+}
+
+pub struct Album<'a> {
+    pub title: &'a str,
+    pub year: Option<i64>,
+    pub album_type: &'a str,
+    pub mbid: &'a str,
+    /// What the album's files hold ("FLAC", 24 bit, 96 kHz), for the MediaInfo tokens.
+    pub media: MediaInfo,
+}
+
+/// Audio details of an album's files (the most common among them).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MediaInfo {
+    pub codec: Option<String>,
+    pub bits: Option<i64>,
+    pub sample_rate: Option<i64>,
+}
+
+impl MediaInfo {
+    /// The codec as Lidarr names it, from a music quality id.
+    pub fn codec_of(quality: &str) -> Option<String> {
+        let c = match quality {
+            "flac" | "flac-24" => "FLAC",
+            "alac" => "ALAC",
+            "wav" => "PCM",
+            "aac" => "AAC",
+            "ogg" => "Vorbis",
+            q if q.starts_with("mp3") => "MP3",
+            _ => return None,
+        };
+        Some(c.into())
+    }
+}
+
+/// 44100 → "44.1", 96000 → "96" (kHz, as Lidarr writes it).
+fn khz(hz: i64) -> String {
+    let s = format!("{:.1}", hz as f64 / 1000.0);
+    s.trim_end_matches(".0").to_string()
+}
+
+pub struct Track<'a> {
+    pub disc: i64,
+    pub number: i64,
+    pub title: &'a str,
 }
 
 // ------------------------------------------------------------------ names
@@ -87,6 +143,53 @@ pub fn episode_file(s: &Settings, x: &Series, season: i64, episodes: &[Episode],
         "quality full" | "quality title" => Some(quality.to_string()),
         _ => series_value(x, t),
     })
+}
+
+pub fn artist_folder(s: &Settings, a: &Artist) -> String {
+    render(s, &s.artist_folder_format, |t, _| artist_value(a, t))
+}
+
+pub fn album_folder(s: &Settings, a: &Artist, b: &Album) -> String {
+    render(s, &s.album_folder_format, |t, _| album_value(b, t).or_else(|| artist_value(a, t)))
+}
+
+/// Without the extension. `discs` is how many discs the album has: albums of more than one use
+/// the multi-disc format.
+pub fn track_file(s: &Settings, a: &Artist, b: &Album, t: &Track, discs: i64, quality: &str) -> String {
+    let format = if discs > 1 { &s.multi_disc_track_file_format } else { &s.track_file_format };
+    render(s, format, |k, f| match k {
+        "track" => Some(pad(t.number, f)),
+        "medium" => Some(pad(t.disc, f)),
+        "track title" => Some(t.title.to_string()),
+        "track cleantitle" => Some(clean_title(t.title)),
+        "quality full" | "quality title" => Some(quality.to_string()),
+        _ => album_value(b, k).or_else(|| artist_value(a, k)),
+    })
+}
+
+fn artist_value(a: &Artist, t: &str) -> Option<String> {
+    match t {
+        "artist name" => Some(a.name.to_string()),
+        "artist cleanname" => Some(clean_title(a.name)),
+        "artist namethe" => Some(title_the(a.name)),
+        "artist mbid" => Some(a.mbid.to_string()),
+        _ => None,
+    }
+}
+
+fn album_value(b: &Album, t: &str) -> Option<String> {
+    match t {
+        "album title" => Some(b.title.to_string()),
+        "album cleantitle" => Some(clean_title(b.title)),
+        "album titlethe" => Some(title_the(b.title)),
+        "album type" => Some(b.album_type.to_string()),
+        "mediainfo audiocodec" => b.media.codec.clone(),
+        "mediainfo audiobitspersample" => b.media.bits.map(|n| n.to_string()),
+        "mediainfo audiosamplerate" => b.media.sample_rate.map(khz),
+        "release year" => b.year.map(|y| y.to_string()),
+        "album mbid" => Some(b.mbid.to_string()),
+        _ => None,
+    }
 }
 
 fn movie_value(m: &Movie, quality: Option<&str>, t: &str) -> Option<String> {
@@ -189,7 +292,7 @@ fn separator(token: &str) -> Option<char> {
 }
 
 fn known(key: &str) -> bool {
-    MOVIE_TOKENS.iter().chain(SERIES_TOKENS).chain(EPISODE_TOKENS).any(|t| normalise(t) == key)
+    MOVIE_TOKENS.iter().chain(SERIES_TOKENS).chain(EPISODE_TOKENS).chain(ARTIST_TOKENS).chain(ALBUM_TOKENS).chain(TRACK_TOKENS).any(|t| normalise(t) == key)
 }
 
 fn pad(n: i64, format: Option<&str>) -> String {
@@ -283,6 +386,12 @@ pub fn validate(s: &Settings) -> Vec<String> {
     check("Season folder format", &s.season_folder_format, &[&["season"]], &[&["season"]]);
     check("Episode file format", &s.episode_file_format, &[SERIES_TOKENS, EPISODE_TOKENS], &[&["season"], &["episode"]]);
     check("Anime episode file format", &s.anime_episode_file_format, &[SERIES_TOKENS, EPISODE_TOKENS], &[&["season", "absolute"], &["episode", "absolute"]]);
+    const ARTIST_NAME: &[&str] = &["Artist Name", "Artist CleanName", "Artist NameThe"];
+    const ALBUM_TITLE: &[&str] = &["Album Title", "Album CleanTitle", "Album TitleThe"];
+    check("Artist folder format", &s.artist_folder_format, &[ARTIST_TOKENS], &[ARTIST_NAME]);
+    check("Album folder format", &s.album_folder_format, &[ARTIST_TOKENS, ALBUM_TOKENS], &[ALBUM_TITLE]);
+    check("Track file format", &s.track_file_format, &[ARTIST_TOKENS, ALBUM_TOKENS, TRACK_TOKENS], &[&["track"]]);
+    check("Multi-disc track file format", &s.multi_disc_track_file_format, &[ARTIST_TOKENS, ALBUM_TOKENS, TRACK_TOKENS], &[&["track"], &["medium"]]);
     errors
 }
 
@@ -295,6 +404,10 @@ pub struct Examples {
     pub single_episode: String,
     pub multi_episode: String,
     pub anime_episode: String,
+    pub artist_folder: String,
+    pub album_folder: String,
+    pub track_file: String,
+    pub multi_disc_track_file: String,
     pub errors: Vec<String>,
 }
 
@@ -308,7 +421,20 @@ pub fn examples(s: &Settings) -> Examples {
         Episode { episode: 3, absolute: Some(3), title: "Episode Title (3)", air_date: Some("2013-10-30") },
     ];
     let q = "WEBDL-1080p";
+    let artist = Artist { name: "The Artist Name", mbid: "f46bd570-5768-462e-b84c-c7c993bbf47e" };
+    let album = Album {
+        title: "Album: Title",
+        year: Some(2017),
+        album_type: "Album",
+        mbid: "d5e8abd1-a4e8-3b58-8ad5-52d8bf4d2a4f",
+        media: MediaInfo { codec: Some("FLAC".into()), bits: Some(24), sample_rate: Some(96000) },
+    };
+    let track = Track { disc: 2, number: 3, title: "Track Title (Live)" };
     Examples {
+        artist_folder: artist_folder(s, &artist),
+        album_folder: album_folder(s, &artist, &album),
+        track_file: track_file(s, &artist, &album, &track, 1, "FLAC") + ".flac",
+        multi_disc_track_file: track_file(s, &artist, &album, &track, 2, "FLAC") + ".flac",
         movie_folder: movie_folder(s, &movie),
         movie_file: movie_file(s, &movie, "Bluray-1080p") + ".mkv",
         series_folder: series_folder(s, &series),
@@ -338,6 +464,22 @@ mod tests {
         assert_eq!(e.single_episode, "The Series Title's! - S01E01 - Episode Title (1) WEBDL-1080p.mkv");
         assert_eq!(e.multi_episode, "The Series Title's! - S01E01-02-03 - Episode Title WEBDL-1080p.mkv");
         assert_eq!(e.anime_episode, "The Series Title's! - S01E01 - 001 - Episode Title (1) WEBDL-1080p.mkv");
+        assert_eq!(e.artist_folder, "The Artist Name");
+        assert_eq!(e.album_folder, "Album - Title (2017)");
+        assert_eq!(e.track_file, "03 - Track Title (Live).flac");
+        assert_eq!(e.multi_disc_track_file, "2-03 - Track Title (Live).flac");
+        let s = Settings {
+            album_folder_format: "({Release Year}) {Artist Name} - {Album Title} [{MediaInfo AudioBitsPerSample}Bit-{MediaInfo AudioSampleRate}kHz]".into(),
+            track_file_format: "{track:00}. {Track Title}".into(),
+            ..settings()
+        };
+        let e = examples(&s);
+        assert!(e.errors.is_empty(), "{:?}", e.errors);
+        assert_eq!(e.album_folder, "(2017) The Artist Name - Album - Title [24Bit-96kHz]");
+        assert_eq!(e.track_file, "03. Track Title (Live).flac");
+        assert_eq!(khz(44100), "44.1");
+        assert_eq!(khz(192000), "192");
+        assert_eq!(khz(88200), "88.2");
         assert!(e.errors.is_empty(), "{:?}", e.errors);
     }
 

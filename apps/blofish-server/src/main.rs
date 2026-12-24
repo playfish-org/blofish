@@ -11,7 +11,14 @@ mod hunter;
 mod import;
 mod indexers;
 mod libraries;
+mod listenbrainz;
 mod library;
+mod music;
+mod music_import;
+mod music_release;
+mod music_requests;
+mod music_scan;
+mod musicbrainz;
 mod naming;
 mod parser;
 mod plex;
@@ -46,7 +53,7 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn")))
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=warn,lofty=error,html5ever=error")))
         .init();
     let config_dir = PathBuf::from(crate::env("CONFIG").unwrap_or_else(|_| "/config".into()));
     let bind = crate::env("BIND").unwrap_or_else(|_| "0.0.0.0:7979".into());

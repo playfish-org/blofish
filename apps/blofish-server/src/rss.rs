@@ -3,6 +3,7 @@
 use crate::decision::{self, Common, TvTarget};
 use crate::indexers::{self, Query, Release};
 use crate::library::{self, EpisodeRow, MovieRow, QualityProfile, SeriesRow};
+use crate::music;
 use crate::parser;
 use crate::search::{self, episode_wanted, GrabTarget};
 use crate::state::AppState;
@@ -131,5 +132,44 @@ pub async fn sync(state: &AppState) -> anyhow::Result<String> {
             }
         }
     }
+    grabbed += sync_albums(state, &releases, &profiles, &bl, min_seeders).await?;
     Ok(format!("{total} new releases, grabbed {grabbed}"))
+}
+
+/// Wanted albums: a release is tried against the albums of the artist its name starts with.
+async fn sync_albums(state: &AppState, releases: &[Release], profiles: &HashMap<i64, QualityProfile>, bl: &decision::Blocklist, min_seeders: i64) -> anyhow::Result<usize> {
+    let wanted = music::wanted_albums(&state.db, false).await?.into_iter().chain(music::wanted_albums(&state.db, true).await?);
+    let busy: HashSet<i64> = music::downloading_album_ids(&state.db).await?.into_iter().collect();
+    let mut by_album: HashMap<i64, (music::AlbumRow, music::ArtistRow, music::AlbumFiles)> = HashMap::new();
+    for (a, artist, f) in wanted.filter(|(a, _, _)| !busy.contains(&a.id)) {
+        by_album.insert(a.id, (a, artist, f));
+    }
+    if by_album.is_empty() {
+        return Ok(0);
+    }
+    let mut grabbed = 0;
+    for (album, artist, files) in by_album.values() {
+        let Some(profile) = profiles.get(&artist.quality_profile_id) else { continue };
+        let c = Common { profile, blocklist: bl, min_seeders };
+        let mut approved: Vec<Release> = releases
+            .iter()
+            .filter(|r| r.season.is_none())
+            .filter_map(|r| {
+                let mut r = r.clone();
+                r.quality = crate::music_release::detect_quality(&r.title).into();
+                decision::evaluate_album(&r, artist, album, files, &c).is_empty().then(|| {
+                    r.approved = Some(true);
+                    r
+                })
+            })
+            .collect();
+        if approved.is_empty() {
+            continue;
+        }
+        decision::rank(&mut approved);
+        if search::grab(state, &approved[0], GrabTarget::Album { artist_id: artist.id, album_id: album.id }).await.is_ok() {
+            grabbed += 1;
+        }
+    }
+    Ok(grabbed)
 }

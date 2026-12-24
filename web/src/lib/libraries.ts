@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Library, MediaType } from "../api/types";
+import type { Library, LibraryKind } from "../api/types";
 
 /** Every library, in sidebar order. */
 export function useLibraries(enabled = true) {
@@ -12,14 +12,14 @@ export function useLibraries(enabled = true) {
 export const visibleLibraries = (libs: Library[]) =>
   libs
     .filter((l) => l.root_folders.length > 0 || l.is_default)
-    // Movies first, then TV; each kind's default library leads its group.
+    // Movies first, then TV, then music; each kind's default library leads its group.
     .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || Number(b.is_default) - Number(a.is_default) || a.position - b.position || a.name.localeCompare(b.name));
 
-const KIND_ORDER: MediaType[] = ["movie", "tv"];
+const KIND_ORDER: LibraryKind[] = ["movie", "tv", "music"];
 
 /** The library a title's root folder belongs to. */
 export const libraryOf = (libs: Library[] | undefined, rootFolderId: number) => libs?.find((l) => l.root_folders.some((r) => r.id === rootFolderId));
 
 export const libraryPath = (l: Library) => `/library/${l.slug}`;
 
-export const kindLabel = (k: MediaType) => (k === "movie" ? "Movies" : "Series");
+export const kindLabel = (k: LibraryKind) => (k === "movie" ? "Movies" : k === "music" ? "Music" : "Series");

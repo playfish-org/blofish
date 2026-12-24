@@ -4,6 +4,8 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { DiscoverDetail, DiscoverItem, DiscoverPage, DiscoverTrendingType } from "../api/types";
 import { Icons } from "../components/icons";
+import { MusicSearchResults } from "./DiscoverMusic";
+import MusicTrending from "./MusicTrending";
 import { requestable, SeasonPicker, useRequest } from "../components/RequestDialog";
 import { CardStatusIcon } from "../components/status";
 import { errorMessage } from "../lib/format";
@@ -88,7 +90,9 @@ export function DiscoverCard({ item }: { item: DiscoverItem }) {
 export default function Discover() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
-  const type = (params.get("type") as DiscoverTrendingType | null) ?? "all";
+  const rawType = params.get("type");
+  const music = rawType === "music";
+  const type = (music ? "all" : (rawType as DiscoverTrendingType | null)) ?? "all";
   const debounced = useDebounced(q.trim());
 
   const update = (patch: Record<string, string>) => {
@@ -107,6 +111,7 @@ export default function Discover() {
       debounced ? api.discover.search(debounced, pageParam) : api.discover.trending(type, pageParam),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
+    enabled: !music,
   });
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = results;
 
@@ -138,20 +143,26 @@ export default function Discover() {
 
   return (
     <div className="page">
-      <PageHeader title="Discover" subtitle={debounced ? `Results for “${debounced}”` : "What's trending this week"} />
+      <PageHeader
+        title="Discover"
+        subtitle={debounced ? `Results for “${debounced}”` : music ? "What people are listening to, or search for an artist" : "What's trending this week"}
+      />
       <div className="toolbar">
-        <SearchInput value={q} onChange={(v) => update({ q: v })} placeholder="Search movies and series…" />
+        <SearchInput value={q} onChange={(v) => update({ q: v })} placeholder={music ? "Search artists…" : "Search movies and series…"} />
         <Segmented
-          value={type}
+          value={music ? "music" : type}
           onChange={(v) => update({ type: v })}
           options={[
             { key: "all", label: "All" },
             { key: "movie", label: "Movies" },
             { key: "tv", label: "Series" },
+            { key: "music", label: "Music" },
           ]}
         />
       </div>
-      {results.isPending ? (
+      {music ? (
+        debounced ? <MusicSearchResults q={debounced} /> : <MusicTrending />
+      ) : results.isPending ? (
         <Loading />
       ) : results.isError && !results.data ? (
         <ErrorState error={results.error} retry={() => void results.refetch()} />

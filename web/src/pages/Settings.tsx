@@ -394,7 +394,7 @@ function UnmatchedList() {
                   {u.name}
                 </td>
                 <td>
-                  <span className={`type-chip type-${u.media_type}`}>{u.media_type === "movie" ? "Movie" : "Series"}</span>
+                  <span className={`type-chip type-${u.media_type}`}>{u.media_type === "movie" ? "Movie" : u.media_type === "music" ? "Music" : "Series"}</span>
                 </td>
                 <td className="muted small">{u.reason}</td>
               </tr>
@@ -436,10 +436,12 @@ function LibraryScanPanel() {
           <Toggle
             checked={s.library_scan_add_new}
             onChange={(v) => form.set("library_scan_add_new", v)}
-            label="Add folders Blofish doesn't know, matched on TMDB by name, e.g. “Alien (1979)”"
+            label="Add folders Blofish doesn't know, matched on TMDB by name, e.g. “Alien (1979)” (music: on MusicBrainz, by tags or name)"
           />
           <p className="muted small">
             Movies found this way are added unmonitored, so Blofish doesn't hunt for upgrades. Series found this way get new episodes only.
+            Artists found this way are added unmonitored, with the albums on disk monitored; each scan asks MusicBrainz about a limited
+            number of folders, so a big music collection is added over a few scans.
           </p>
           <UnmatchedList />
           <div className="inline-actions">
@@ -489,9 +491,17 @@ const MOVIE_TOKENS = ["{Movie Title}", "{Movie CleanTitle}", "{Movie TitleThe}",
 const SERIES_TOKENS = ["{Series Title}", "{Series CleanTitle}", "{Series TitleThe}", "{Series Year}", "{ImdbId}", "{TvdbId}", "{TmdbId}"];
 const EPISODE_TOKENS = ["{season:00}", "{episode:00}", "{absolute:000}", "{Episode Title}", "{Episode CleanTitle}", "{Air-Date}", "{Quality Full}"];
 
+const ARTIST_TOKENS = ["{Artist Name}", "{Artist CleanName}", "{Artist NameThe}", "{Artist MbId}"];
+const ALBUM_TOKENS = [
+  "{Album Title}", "{Album CleanTitle}", "{Album TitleThe}", "{Album Type}", "{Release Year}", "{Album MbId}",
+  "{MediaInfo AudioCodec}", "{MediaInfo AudioBitsPerSample}", "{MediaInfo AudioSampleRate}",
+];
+const TRACK_TOKENS = ["{track:00}", "{medium}", "{Track Title}", "{Track CleanTitle}", "{Quality Full}"];
+
 const NAMING_KEYS = [
   "rename_movies", "rename_episodes", "replace_illegal_characters", "colon_replacement", "movie_folder_format", "movie_file_format",
   "series_folder_format", "season_folder_format", "episode_file_format", "anime_episode_file_format", "multi_episode_style",
+  "rename_tracks", "artist_folder_format", "album_folder_format", "track_file_format", "multi_disc_track_file_format",
 ] as const;
 
 /** Radarr/Sonarr-style naming, with each format shown applied to a sample title as you type. */
@@ -527,8 +537,6 @@ function NamingPanel() {
             missing value are dropped. Files already in the library keep their names.
           </p>
           <div className="toggle-list">
-            <Toggle checked={s.rename_movies} onChange={(v) => form.set("rename_movies", v)} label="Rename movies (off keeps the release's file name)" />
-            <Toggle checked={s.rename_episodes} onChange={(v) => form.set("rename_episodes", v)} label="Rename episodes (off keeps the release's file name)" />
             <Toggle
               checked={s.replace_illegal_characters}
               onChange={(v) => form.set("replace_illegal_characters", v)}
@@ -545,6 +553,22 @@ function NamingPanel() {
                 ))}
               </select>
             </Field>
+          </div>
+
+          <h4 className="settings-subhead">Movies</h4>
+          <Toggle checked={s.rename_movies} onChange={(v) => form.set("rename_movies", v)} label="Rename movies (off keeps the release's file name)" />
+          <div className="naming-fields">
+            <Field label="Movie folder format" hint={example("Movie folder format", ex?.movie_folder)}>
+              <input className="mono" value={s.movie_folder_format} onChange={(e) => form.set("movie_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Movie file format" hint={example("Movie file format", ex?.movie_file)}>
+              <input className="mono" value={s.movie_file_format} onChange={(e) => form.set("movie_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+          </div>
+
+          <h4 className="settings-subhead">Series</h4>
+          <Toggle checked={s.rename_episodes} onChange={(v) => form.set("rename_episodes", v)} label="Rename episodes (off keeps the release's file name)" />
+          <div className="form-grid">
             <Field label="Multi-episode style">
               <select value={s.multi_episode_style} onChange={(e) => form.set("multi_episode_style", e.target.value as MultiEpisodeStyle)}>
                 {MULTI_OPTIONS.map(([v, l]) => (
@@ -556,12 +580,6 @@ function NamingPanel() {
             </Field>
           </div>
           <div className="naming-fields">
-            <Field label="Movie folder format" hint={example("Movie folder format", ex?.movie_folder)}>
-              <input className="mono" value={s.movie_folder_format} onChange={(e) => form.set("movie_folder_format", e.target.value)} spellCheck={false} />
-            </Field>
-            <Field label="Movie file format" hint={example("Movie file format", ex?.movie_file)}>
-              <input className="mono" value={s.movie_file_format} onChange={(e) => form.set("movie_file_format", e.target.value)} spellCheck={false} />
-            </Field>
             <Field label="Series folder format" hint={example("Series folder format", ex?.series_folder)}>
               <input className="mono" value={s.series_folder_format} onChange={(e) => form.set("series_folder_format", e.target.value)} spellCheck={false} />
             </Field>
@@ -578,6 +596,24 @@ function NamingPanel() {
               <input className="mono" value={s.anime_episode_file_format} onChange={(e) => form.set("anime_episode_file_format", e.target.value)} spellCheck={false} />
             </Field>
           </div>
+
+          <h4 className="settings-subhead">Music</h4>
+          <Toggle checked={s.rename_tracks} onChange={(v) => form.set("rename_tracks", v)} label="Rename music (off keeps the release's file names)" />
+          <div className="naming-fields">
+            <Field label="Artist folder format" hint={example("Artist folder format", ex?.artist_folder)}>
+              <input className="mono" value={s.artist_folder_format} onChange={(e) => form.set("artist_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Album folder format" hint={example("Album folder format", ex?.album_folder)}>
+              <input className="mono" value={s.album_folder_format} onChange={(e) => form.set("album_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Track file format" hint={example("Track file format", ex?.track_file)}>
+              <input className="mono" value={s.track_file_format} onChange={(e) => form.set("track_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Multi-disc track file format" hint={example("Multi-disc track file format", ex?.multi_disc_track_file)}>
+              <input className="mono" value={s.multi_disc_track_file_format} onChange={(e) => form.set("multi_disc_track_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+          </div>
+
           <details className="naming-tokens">
             <summary>Tokens</summary>
             <dl>
@@ -587,10 +623,20 @@ function NamingPanel() {
               <dd>{SERIES_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
               <dt>Episodes</dt>
               <dd>{EPISODE_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Artists</dt>
+              <dd>{ARTIST_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Albums</dt>
+              <dd>{ALBUM_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Tracks</dt>
+              <dd>{TRACK_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
             </dl>
             <p className="muted small">
               Names ignore case. Write <code>{"{Movie.Title}"}</code> or <code>{"{Movie_Title}"}</code> to put dots or underscores between the
-              words. Numbers pad with zeros: <code>{"{season:00}"}</code> gives 01. Season 0 always goes in “Specials”.
+              words. Numbers pad with zeros: <code>{"{season:00}"}</code> gives 01. Season 0 always goes in “Specials”. Music files go in
+              the artist folder, then the album folder; albums of more than one disc use the multi-disc format (<code>{"{medium}"}</code> is
+              the disc). The MediaInfo tokens come from the files: codec (FLAC), bits (24) and sample rate in kHz (96), so
+              <code>{"[{MediaInfo AudioBitsPerSample}Bit-{MediaInfo AudioSampleRate}kHz]"}</code> gives [24Bit-96kHz]. Lossy files have no
+              bit depth.
             </p>
           </details>
         </section>
@@ -601,10 +647,16 @@ function NamingPanel() {
 
 // ---------- Quality profiles ----------
 
-function ProfileDialog({ existing, qualities, onClose }: { existing: QualityProfile | null; qualities: Quality[]; onClose: () => void }) {
+type QualityKind = Quality["kind"];
+
+function ProfileDialog({ existing, kind, qualities: all, onClose }: { existing: QualityProfile | null; kind: QualityKind; qualities: Quality[]; onClose: () => void }) {
+  // A profile holds qualities of one kind: video for movies and series, audio for music.
+  const qualities = all.filter((q) => q.kind === (existing?.kind ?? kind));
   const best = [...qualities].sort((a, b) => b.rank - a.rank);
   const [name, setName] = useState(existing?.name ?? "");
-  const [allowed, setAllowed] = useState<Set<string>>(() => new Set(existing?.qualities ?? qualities.filter((q) => q.resolution >= 720).map((q) => q.id)));
+  const [allowed, setAllowed] = useState<Set<string>>(
+    () => new Set(existing?.qualities ?? qualities.filter((q) => (q.kind === "audio" ? q.source === "lossless" : q.resolution >= 720)).map((q) => q.id)),
+  );
   const [cutoff, setCutoff] = useState(existing?.cutoff ?? "");
   const [upgrades, setUpgrades] = useState(existing?.upgrade_allowed ?? true);
 
@@ -616,7 +668,7 @@ function ProfileDialog({ existing, qualities, onClose }: { existing: QualityProf
     cutoff: effectiveCutoff,
     upgrade_allowed: upgrades,
   };
-  const save = useApiMutation(() => (existing ? api.profiles.update({ ...body, id: existing.id }) : api.profiles.create(body)), {
+  const save = useApiMutation(() => (existing ? api.profiles.update({ ...body, id: existing.id, kind: existing.kind }) : api.profiles.create(body)), {
     invalidate: [["profiles"]],
     success: (p) => `Saved ${p.name}`,
     onSuccess: onClose,
@@ -624,7 +676,7 @@ function ProfileDialog({ existing, qualities, onClose }: { existing: QualityProf
 
   return (
     <Modal
-      title={existing ? `Edit ${existing.name}` : "New quality profile"}
+      title={existing ? `Edit ${existing.name}` : kind === "audio" ? "New music profile" : "New quality profile"}
       onClose={onClose}
       footer={
         <>
@@ -639,7 +691,7 @@ function ProfileDialog({ existing, qualities, onClose }: { existing: QualityProf
     >
       <div className="form-grid">
         <Field label="Name" wide>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="HD-1080p" autoFocus />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "audio" ? "Lossless" : "HD-1080p"} autoFocus />
         </Field>
         <div className="field-wide">
           <span className="field-label">Allowed qualities</span>
@@ -690,7 +742,7 @@ function ProfileDialog({ existing, qualities, onClose }: { existing: QualityProf
 function ProfilesTab() {
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const qualities = useQuery({ queryKey: ["qualities"], queryFn: api.qualities, staleTime: Infinity });
-  const [editing, setEditing] = useState<QualityProfile | "new" | null>(null);
+  const [editing, setEditing] = useState<QualityProfile | QualityKind | null>(null);
   const [deleting, setDeleting] = useState<QualityProfile | null>(null);
   const remove = useApiMutation((id: number) => api.profiles.remove(id), {
     invalidate: [["profiles"]],
@@ -703,9 +755,14 @@ function ProfilesTab() {
     <section className="panel">
       <div className="panel-head">
         <h3>Quality profiles</h3>
-        <Button variant="primary" size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("new")}>
-          New profile
-        </Button>
+        <div className="inline-actions">
+          <Button size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("audio")}>
+            New music profile
+          </Button>
+          <Button variant="primary" size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("video")}>
+            New profile
+          </Button>
+        </div>
       </div>
       <QueryView query={profiles}>
         {(list) =>
@@ -713,10 +770,12 @@ function ProfilesTab() {
             <EmptyState title="No profiles" hint="Create one before adding movies or series." />
           ) : (
             <div className="card-grid">
-              {list.map((p) => (
+              {[...list].sort((a, b) => Number(a.kind === "audio") - Number(b.kind === "audio") || a.id - b.id).map((p) => (
                 <div className="profile-card" key={p.id}>
                   <div className="panel-head">
-                    <strong>{p.name}</strong>
+                    <strong>
+                      {p.name} {p.kind === "audio" && <Badge tone="info">music</Badge>}
+                    </strong>
                     <div className="row-actions">
                       <button className="icon-btn" title="Edit" onClick={() => setEditing(p)} disabled={!qualities.data}>
                         {Icons.edit}
@@ -743,12 +802,17 @@ function ProfilesTab() {
         }
       </QueryView>
       {editing && qualities.data && (
-        <ProfileDialog existing={editing === "new" ? null : editing} qualities={qualities.data} onClose={() => setEditing(null)} />
+        <ProfileDialog
+          existing={typeof editing === "string" ? null : editing}
+          kind={typeof editing === "string" ? editing : editing.kind}
+          qualities={qualities.data}
+          onClose={() => setEditing(null)}
+        />
       )}
       {deleting && (
         <ConfirmDialog
           title={`Delete ${deleting.name}?`}
-          message="Profiles still used by movies or series can't be deleted."
+          message="Profiles still used by movies, series or artists can't be deleted."
           loading={remove.isPending}
           onConfirm={() => remove.mutate(deleting.id)}
           onClose={() => setDeleting(null)}

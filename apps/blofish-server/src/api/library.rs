@@ -120,7 +120,7 @@ async fn update_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>,
         sqlx::query("UPDATE movies SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
     }
     if let Some(p) = b.quality_profile_id {
-        library::profile(&s.db, p).await.map_err(|_| bad("unknown quality profile"))?;
+        library::video_profile(&s.db, p).await?;
         sqlx::query("UPDATE movies SET quality_profile_id = ? WHERE id = ?").bind(p).bind(id).execute(&s.db).await?;
     }
     Ok(Json(library::movie(&s.db, id).await?))
@@ -227,7 +227,7 @@ async fn update_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>
         sqlx::query("UPDATE series SET monitored = ? WHERE id = ?").bind(m).bind(id).execute(&s.db).await?;
     }
     if let Some(p) = b.quality_profile_id {
-        library::profile(&s.db, p).await.map_err(|_| bad("unknown quality profile"))?;
+        library::video_profile(&s.db, p).await?;
         sqlx::query("UPDATE series SET quality_profile_id = ? WHERE id = ?").bind(p).bind(id).execute(&s.db).await?;
     }
     let row = library::series_row(&s.db, id).await?;
@@ -310,6 +310,8 @@ struct WantedItem {
     movie_id: Option<i64>,
     episode_id: Option<i64>,
     series_id: Option<i64>,
+    artist_id: Option<i64>,
+    album_id: Option<i64>,
     title: String,
     air_date: Option<String>,
     current_quality: Option<quality::Quality>,
@@ -334,6 +336,8 @@ async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> 
                 movie_id: Some(m.id),
                 episode_id: None,
                 series_id: None,
+                artist_id: None,
+                album_id: None,
                 title: m.display(),
                 air_date: None,
                 current_quality: m.file_quality.as_deref().filter(|_| m.file_path.is_some()).map(quality::by_id),
@@ -379,12 +383,29 @@ async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> 
                 movie_id: None,
                 episode_id: Some(e.id),
                 series_id: Some(e.series_id),
+                artist_id: None,
+                album_id: None,
                 title: format!("{} S{:02}E{:02}{ep_title}", e.series_title, e.season, e.episode),
                 air_date: e.air_date,
                 current_quality: e.file_quality.as_deref().filter(|_| e.file_path.is_some()).map(quality::by_id),
                 cutoff: p.cutoff.clone(),
             });
         }
+    }
+    for (a, artist, f) in crate::music::wanted_albums(&s.db, cutoff_unmet).await? {
+        let Some(p) = prof(artist.quality_profile_id) else { continue };
+        out.push(WantedItem {
+            media_type: "music",
+            movie_id: None,
+            episode_id: None,
+            series_id: None,
+            artist_id: Some(artist.id),
+            album_id: Some(a.id),
+            title: format!("{} - {}", artist.name, a.title),
+            air_date: a.release_date.clone(),
+            current_quality: f.quality.as_deref().filter(|_| f.files > 0).map(quality::by_id),
+            cutoff: p.cutoff.clone(),
+        });
     }
     Ok(out)
 }
@@ -405,9 +426,12 @@ async fn wanted_cutoff(State(s): State<AppState>, _a: Admin, Query(q): Query<Pag
 }
 
 
-/// Folders and files in the root folders that the last library scan could not add.
-async fn unmatched(_a: Admin) -> Json<Vec<crate::scan::Unmatched>> {
-    Json(crate::scan::unmatched())
+/// Folders and files in the root folders that the last library scan could not add (music:
+/// album folders matching couldn't place).
+async fn unmatched(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<crate::scan::Unmatched>>> {
+    let mut list = crate::scan::unmatched();
+    list.extend(crate::music_scan::unmatched(&s).await?);
+    Ok(Json(list))
 }
 
 // ------------------------------------------------------------------ renaming (see rename.rs)
@@ -480,7 +504,16 @@ async fn plans(s: &AppState, media_type: &str, ids: Option<&[i64]>) -> AppResult
                 }
             }
         }
-        _ => return Err(bad("media_type must be movie or tv")),
+        "music" => {
+            let rows: Vec<crate::music::ArtistRow> = sqlx::query_as("SELECT * FROM artists ORDER BY name").fetch_all(&s.db).await?;
+            for a in rows.iter().filter(|a| wanted(a.id)) {
+                let p = rename::plan_artist(s, a).await?;
+                if !p.is_empty() || !p.problems.is_empty() {
+                    out.push(p);
+                }
+            }
+        }
+        _ => return Err(bad("media_type must be movie, tv or music")),
     }
     Ok(out)
 }

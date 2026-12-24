@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { MediaType, RenameOutcome, RenamePlan } from "../api/types";
+import type { LibraryKind, RenameOutcome, RenamePlan } from "../api/types";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import { Icons } from "./icons";
@@ -15,14 +15,17 @@ const within = (p: string, dir: string) => (p.startsWith(dir + "/") ? p.slice(di
  * Preview, then rename files and folders to the naming formats (Settings → Media management).
  * With `id`: one movie or series. Without: every one in the library whose names would change.
  */
-export default function RenameDialog({ mediaType, id, onClose }: { mediaType: MediaType; id?: number; onClose: () => void }) {
+export default function RenameDialog({ mediaType, id, onClose }: { mediaType: LibraryKind; id?: number; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const noun = mediaType === "movie" ? "movie" : "series";
+  const noun = mediaType === "movie" ? "movie" : mediaType === "music" ? "artist" : "series";
+  const nouns = mediaType === "movie" ? "movies" : mediaType === "music" ? "artists" : "series";
+  const one = (i: number) => (mediaType === "movie" ? api.movies : mediaType === "music" ? api.artists : api.series).renamePreview(i);
+  const renameOne = (i: number) => (mediaType === "movie" ? api.movies : mediaType === "music" ? api.artists : api.series).rename(i);
   const preview = useQuery({
     queryKey: ["rename", mediaType, id ?? "all"],
     queryFn: async (): Promise<RenamePlan[]> =>
-      id === undefined ? api.library.renamePreview(mediaType) : [await (mediaType === "movie" ? api.movies.renamePreview(id) : api.series.renamePreview(id))],
+      id === undefined ? api.library.renamePreview(mediaType) : [await one(id)],
     gcTime: 0,
   });
   const plans = preview.data ?? [];
@@ -33,15 +36,11 @@ export default function RenameDialog({ mediaType, id, onClose }: { mediaType: Me
 
   const run = useApiMutation(
     (): Promise<RenameOutcome> =>
-      id !== undefined
-        ? mediaType === "movie"
-          ? api.movies.rename(id)
-          : api.series.rename(id)
-        : api.library.rename(mediaType, chosen.map((p) => p.id)),
+      id !== undefined ? renameOne(id) : api.library.rename(mediaType, chosen.map((p) => p.id)),
     {
       onSuccess: (r) => {
-        for (const key of [["movies"], ["series"], ["wanted"], ["history"], ["rename"]]) void qc.invalidateQueries({ queryKey: key });
-        if (r.renamed) toast.success(`Renamed ${r.renamed} ${r.renamed === 1 ? noun : mediaType === "movie" ? "movies" : "series"}`);
+        for (const key of [["movies"], ["series"], ["artists"], ["albums"], ["wanted"], ["history"], ["rename"]]) void qc.invalidateQueries({ queryKey: key });
+        if (r.renamed) toast.success(`Renamed ${r.renamed} ${r.renamed === 1 ? noun : nouns}`);
         for (const f of r.failed) toast.error(`${f.title}: ${f.error}`);
         if (!r.failed.length) onClose();
       },
@@ -60,7 +59,7 @@ export default function RenameDialog({ mediaType, id, onClose }: { mediaType: Me
   return (
     <Modal
       wide
-      title={library ? `Rename ${mediaType === "movie" ? "movies" : "series"}` : `Rename ${plans[0]?.title ?? noun}`}
+      title={library ? `Rename ${nouns}` : `Rename ${plans[0]?.title ?? noun}`}
       onClose={onClose}
       footer={
         <>

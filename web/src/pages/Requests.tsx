@@ -16,13 +16,15 @@ function ApproveDialog({ req, onClose }: { req: MediaRequest; onClose: () => voi
   const folders = useQuery({ queryKey: ["rootfolders"], queryFn: api.rootFolders.list });
   const [profile, setProfile] = useState("");
   const [folder, setFolder] = useState("");
+  // Music requests use music profiles; the others video ones.
+  const kindProfiles = profiles.data?.filter((p) => (p.kind === "audio") === (req.media_type === "music"));
   const approve = useApiMutation(
     () =>
       api.requests.approve(req.id, {
         ...(profile ? { quality_profile_id: Number(profile) } : {}),
         ...(folder ? { root_folder_id: Number(folder) } : {}),
       }),
-    { invalidate: [["requests"], ["discover"], ["movies"], ["series"]], success: `Approved ${req.title}`, onSuccess: onClose },
+    { invalidate: [["requests"], ["discover"], ["movies"], ["series"], ["artists"], ["music"]], success: `Approved ${req.title}`, onSuccess: onClose },
   );
   return (
     <Modal
@@ -44,7 +46,7 @@ function ApproveDialog({ req, onClose }: { req: MediaRequest; onClose: () => voi
         <Field label="Quality profile">
           <select value={profile} onChange={(e) => setProfile(e.target.value)}>
             <option value="">Default</option>
-            {profiles.data?.map((p) => (
+            {kindProfiles?.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
@@ -80,19 +82,23 @@ function RequestRow({ r }: { r: MediaRequest }) {
     onSuccess: () => setDeleting(false),
   });
   const mine = r.user.id === user.id;
+  const href = r.media_type === "music" ? `/discover/music/${r.mbid}` : `/discover/${r.media_type}/${r.tmdb_id}`;
   const canDelete = isAdmin || (mine && r.status === "pending");
 
   return (
     <div className="request-row">
-      <Link to={`/discover/${r.media_type}/${r.tmdb_id}`} className="request-poster">
-        <Poster url={r.poster_url} title={r.title} />
+      <Link to={href} className="request-poster">
+        <Poster url={r.poster_url} title={r.title} className={r.media_type === "music" ? "poster-square" : undefined} />
       </Link>
       <div className="request-info">
-        <Link to={`/discover/${r.media_type}/${r.tmdb_id}`} className="request-title">
+        <Link to={href} className="request-title">
           {titleYear(r.title, r.year)}
         </Link>
         <div className="request-meta">
-          <span className={`type-chip type-${r.media_type}`}>{r.media_type === "movie" ? "Movie" : "Series"}</span>
+          <span className={`type-chip type-${r.media_type}`}>{r.media_type === "movie" ? "Movie" : r.media_type === "music" ? "Music" : "Series"}</span>
+          {r.media_type === "music" && (
+            <span className="muted small">{r.albums ? r.albums.map((a) => a.title).join(", ") : "Studio albums"}</span>
+          )}
           {r.media_type === "tv" && (
             <span className="muted small">{r.seasons ? `Season${r.seasons.length > 1 ? "s" : ""} ${r.seasons.join(", ")}` : "All seasons"}</span>
           )}

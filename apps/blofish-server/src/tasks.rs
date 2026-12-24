@@ -12,9 +12,11 @@ pub const NAMES: &[(&str, &str)] = &[
     ("downloads", "Check downloads"),
     ("seeding", "Stop seeding finished downloads"),
     ("library_scan", "Scan media folders"),
+    ("music_match", "Match music with MusicBrainz"),
     ("rss", "RSS sync"),
     ("hunter", "Hunt missing & upgrades"),
     ("refresh_series", "Refresh series metadata"),
+    ("refresh_artists", "Refresh artists and albums"),
     ("library_facts", "Look up titles for library sorting"),
     ("plex_sync", "Sync request availability"),
     ("definitions", "Update indexer definitions"),
@@ -87,6 +89,8 @@ async fn interval_minutes(state: &AppState, name: &str) -> u32 {
         "hunter" => 0,
         "library_scan" => s.library_scan_interval_minutes,
         "refresh_series" => 12 * 60,
+        "refresh_artists" => 24 * 60,
+        "music_match" => 30,
         "library_facts" => 60,
         "plex_sync" => 60,
         "definitions" => 24 * 60,
@@ -102,6 +106,8 @@ async fn run(state: &AppState, name: &str) -> anyhow::Result<String> {
         "hunter" => crate::hunter::run(state).await,
         "library_scan" => crate::scan::run(state).await,
         "refresh_series" => refresh_all_series(state).await,
+        "refresh_artists" => crate::music::refresh_all(state).await,
+        "music_match" => crate::music_scan::match_pending(state).await,
         "library_facts" => crate::libraries::fill_facts(state).await,
         "plex_sync" => sync_requests(state).await,
         "definitions" => update_definitions(state).await,
@@ -135,8 +141,12 @@ async fn sync_requests(state: &AppState) -> anyhow::Result<String> {
     let reqs: Vec<(String, i64)> = sqlx::query_as("SELECT DISTINCT media_type, tmdb_id FROM requests WHERE status = 'approved'")
         .fetch_all(&state.db)
         .await?;
-    for (mt, id) in &reqs {
+    for (mt, id) in reqs.iter().filter(|(mt, _)| mt != "music") {
         crate::requests::refresh_availability(state, mt, *id).await;
+    }
+    let artists: Vec<String> = sqlx::query_scalar("SELECT DISTINCT mbid FROM requests WHERE status = 'approved' AND mbid IS NOT NULL").fetch_all(&state.db).await?;
+    for m in &artists {
+        crate::music_requests::refresh_availability(state, m).await;
     }
     Ok(format!("checked {} requests", reqs.len()))
 }

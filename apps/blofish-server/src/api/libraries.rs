@@ -44,7 +44,8 @@ async fn meta(State(s): State<AppState>, _a: Admin) -> Json<Meta> {
     let tmdb = s.tmdb().await;
     let mut genres = BTreeMap::new();
     for kind in libraries::KINDS {
-        genres.insert(*kind, tmdb.genres(kind).await.unwrap_or_default());
+        let list = if *kind == "music" { MUSIC_GENRES.iter().map(|g| g.to_string()).collect() } else { tmdb.genres(kind).await.unwrap_or_default() };
+        genres.insert(*kind, list);
     }
     Json(Meta { kinds: libraries::KINDS, icons: libraries::ICONS, genres })
 }
@@ -119,6 +120,13 @@ async fn sort_apply(State(s): State<AppState>, _a: Admin, Json(b): Json<SortBody
     Ok(Json(sorting::apply(&s, &b.media_type, &moves).await?))
 }
 
+/// Sorting existing titles into libraries works on movies and series (music: not yet).
 fn check_kind(kind: &str) -> AppResult<()> {
-    if libraries::KINDS.contains(&kind) { Ok(()) } else { Err(bad("media_type must be movie or tv")) }
+    if kind == "movie" || kind == "tv" { Ok(()) } else { Err(bad("media_type must be movie or tv")) }
 }
+
+/// MusicBrainz genre names a music library's rules are likely to use (any genre can be typed).
+const MUSIC_GENRES: &[&str] = &[
+    "ambient", "blues", "children's music", "christmas music", "classical", "comedy", "country", "dance", "electronic", "folk", "hip hop", "house",
+    "jazz", "k-pop", "latin", "metal", "pop", "punk", "r&b", "reggae", "rock", "soul", "soundtrack", "spoken word", "techno", "world",
+];

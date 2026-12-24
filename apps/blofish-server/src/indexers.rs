@@ -154,6 +154,9 @@ pub struct Query {
     pub tvdb_id: Option<i64>,
     pub season: Option<i64>,
     pub episode: Option<i64>,
+    /// Music searches: indexers that take them get these; others search `q`.
+    pub artist: Option<String>,
+    pub album: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -162,12 +165,26 @@ pub enum QueryKind {
     Search,
     Movie,
     Tv,
+    Music,
+}
+
+impl QueryKind {
+    /// The Newznab category family a typed search asks for.
+    pub fn category(self) -> Option<i64> {
+        match self {
+            QueryKind::Movie => Some(2000),
+            QueryKind::Tv => Some(5000),
+            QueryKind::Music => Some(3000),
+            QueryKind::Search => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 struct Caps {
     movie: Option<Vec<String>>,
     tv: Option<Vec<String>>,
+    music: Option<Vec<String>>,
 }
 
 static CAPS: Mutex<Option<HashMap<i64, Caps>>> = Mutex::new(None);
@@ -261,7 +278,7 @@ fn parse_caps(xml: &str) -> Caps {
         match r.read_event() {
             Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
                 let name = e.name().as_ref().to_vec();
-                if name == b"movie-search" || name == b"tv-search" {
+                if name == b"movie-search" || name == b"tv-search" || name == b"audio-search" || name == b"music-search" {
                     let mut available = false;
                     let mut params = vec!["q".to_string()];
                     for a in e.attributes().flatten() {
@@ -273,7 +290,11 @@ fn parse_caps(xml: &str) -> Caps {
                         }
                     }
                     if available {
-                        if name == b"movie-search" { caps.movie = Some(params) } else { caps.tv = Some(params) }
+                        match name.as_slice() {
+                            b"movie-search" => caps.movie = Some(params),
+                            b"tv-search" => caps.tv = Some(params),
+                            _ => caps.music = Some(params),
+                        }
                     }
                 }
             }
@@ -306,11 +327,13 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
     let supported = match q.kind {
         QueryKind::Movie => caps.movie.clone(),
         QueryKind::Tv => caps.tv.clone(),
+        QueryKind::Music => caps.music.clone(),
         QueryKind::Search => None,
     };
     let t = match (q.kind, &supported) {
         (QueryKind::Movie, Some(_)) => "movie",
         (QueryKind::Tv, Some(_)) => "tvsearch",
+        (QueryKind::Music, Some(_)) => "music",
         _ => "search",
     };
     p.push(("t".into(), t.into()));
@@ -324,6 +347,12 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
                 None => format!("{text} S{s:02}"),
             });
         }
+    }
+    // Music: the artist and album fields where the indexer takes both, else the text.
+    if t == "music" && has("artist") && has("album") && q.artist.is_some() && q.album.is_some() {
+        q_text = None;
+        p.push(("artist".into(), q.artist.clone().unwrap_or_default()));
+        p.push(("album".into(), q.album.clone().unwrap_or_default()));
     }
     if let Some(text) = q_text {
         p.push(("q".into(), text));
@@ -347,23 +376,11 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
             p.push(("ep".into(), e.to_string()));
         }
     }
-    let cats = if ix.categories.is_empty() {
-        match q.kind {
-            QueryKind::Movie => vec![2000],
-            QueryKind::Tv => vec![5000],
-            QueryKind::Search => vec![],
-        }
-    } else {
+    let cats = match (ix.categories.is_empty(), q.kind.category()) {
+        (true, family) => family.into_iter().collect(),
         // Only send categories of the right family for typed searches.
-        ix.categories
-            .iter()
-            .copied()
-            .filter(|c| match q.kind {
-                QueryKind::Movie => (2000..3000).contains(c) || *c >= 100000,
-                QueryKind::Tv => (5000..6000).contains(c) || *c >= 100000,
-                QueryKind::Search => true,
-            })
-            .collect()
+        (false, Some(f)) => ix.categories.iter().copied().filter(|c| (f..f + 1000).contains(c) || *c >= 100000).collect(),
+        (false, None) => ix.categories.clone(),
     };
     if !cats.is_empty() {
         p.push(("cat".into(), cats.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",")));
@@ -540,12 +557,8 @@ pub async fn test(http: &reqwest::Client, ix: &Indexer) -> anyhow::Result<String
     let xml = fetch(http, ix, &[("t".into(), "caps".into())]).await?;
     let caps = parse_caps(&xml);
     let rss = search_inner(http, ix, &Query::default()).await?;
-    Ok(format!(
-        "OK — {} recent releases; movie search: {}, tv search: {}",
-        rss.len(),
-        if caps.movie.is_some() { "yes" } else { "no" },
-        if caps.tv.is_some() { "yes" } else { "no" }
-    ))
+    let yes = |c: &Option<Vec<String>>| if c.is_some() { "yes" } else { "no" };
+    Ok(format!("OK — {} recent releases; movie search: {}, tv search: {}, music search: {}", rss.len(), yes(&caps.movie), yes(&caps.tv), yes(&caps.music)))
 }
 
 #[cfg(test)]
@@ -610,9 +623,11 @@ mod tests {
     fn parses_caps() {
         let xml = r#"<caps><searching><search available="yes" supportedParams="q"/>
             <tv-search available="yes" supportedParams="q,season,ep,tvdbid"/>
-            <movie-search available="no" supportedParams="q"/></searching></caps>"#;
+            <movie-search available="no" supportedParams="q"/>
+            <audio-search available="yes" supportedParams="q,artist,album"/></searching></caps>"#;
         let c = parse_caps(xml);
         assert!(c.movie.is_none());
+        assert_eq!(c.music.unwrap(), vec!["q", "artist", "album"]);
         assert!(c.tv.unwrap().contains(&"tvdbid".to_string()));
     }
 

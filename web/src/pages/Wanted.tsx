@@ -13,6 +13,7 @@ type Tab = "missing" | "cutoff";
 const PAGE_SIZE = 25;
 
 function linkFor(w: WantedItem): string | null {
+  if (w.album_id !== null) return `/music/album/${w.album_id}`;
   if (w.media_type === "movie" && w.movie_id !== null) return `/movies/${w.movie_id}`;
   if (w.series_id !== null) return `/tv/${w.series_id}`;
   return null;
@@ -23,6 +24,10 @@ function WantedRow({ w, tab }: { w: WantedItem; tab: Tab }) {
     async () => {
       if (w.media_type === "movie" && w.movie_id !== null) {
         const r = await api.movies.search(w.movie_id);
+        return r.grabbed ? `Grabbed ${r.grabbed.title}` : r.message || "No suitable release";
+      }
+      if (w.album_id !== null) {
+        const r = await api.albums.search(w.album_id);
         return r.grabbed ? `Grabbed ${r.grabbed.title}` : r.message || "No suitable release";
       }
       if (w.episode_id !== null) {
@@ -37,7 +42,7 @@ function WantedRow({ w, tab }: { w: WantedItem; tab: Tab }) {
   return (
     <tr>
       <td>
-        <span className={`type-chip type-${w.media_type}`}>{w.media_type === "movie" ? "Movie" : "Series"}</span>
+        <span className={`type-chip type-${w.media_type}`}>{w.media_type === "movie" ? "Movie" : w.media_type === "music" ? "Album" : "Series"}</span>
       </td>
       <td>{href ? <Link to={href} className="strong-link">{w.title}</Link> : w.title}</td>
       <td className="nowrap hide-sm">{formatDate(w.air_date)}</td>
@@ -91,14 +96,14 @@ export default function Wanted() {
                     <tr>
                       <th style={{ width: 70 }}>Type</th>
                       <th>Title</th>
-                      <th className="hide-sm">Air date</th>
+                      <th className="hide-sm">Released</th>
                       {tab === "cutoff" && <th>Quality</th>}
                       <th className="col-actions" aria-label="Search" />
                     </tr>
                   </thead>
                   <tbody>
                     {data.items.map((w) => (
-                      <WantedRow key={`${w.media_type}-${w.movie_id ?? w.episode_id}`} w={w} tab={tab} />
+                      <WantedRow key={`${w.media_type}-${w.movie_id ?? w.episode_id ?? w.album_id}`} w={w} tab={tab} />
                     ))}
                   </tbody>
                 </table>

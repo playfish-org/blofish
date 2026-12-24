@@ -3,8 +3,10 @@
 //!
 //! A movie's or series' folder is renamed to its folder format, and each video file (with the
 //! subtitles and .nfo next to it that share its name) to its file format, when renaming is on.
-//! A loose movie file in the root folder moves into a folder of its own. Nothing is ever
-//! overwritten: a name already taken is reported and skipped.
+//! A loose movie file in the root folder moves into a folder of its own. An artist's folder is
+//! renamed to the artist folder format, each album's folder (with its cover and anything else
+//! in it) to the album folder format inside it, and each track to the track format. Nothing is
+//! ever overwritten: a name already taken is reported and skipped.
 
 use crate::db;
 use crate::history;
@@ -18,7 +20,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Files that travel with a video when they share its name ("Movie.en.srt", "Movie.nfo").
-pub(crate) const SIDECAR_EXT: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "nfo"];
+pub(crate) const SIDECAR_EXT: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "nfo", "lrc"];
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Change {
@@ -137,6 +139,112 @@ pub async fn plan_series(state: &AppState, s: &SeriesRow) -> anyhow::Result<Plan
     Ok(plan)
 }
 
+pub async fn plan_artist(state: &AppState, a: &crate::music::ArtistRow) -> anyhow::Result<Plan> {
+    let set = state.settings().await;
+    let mut plan = Plan { media_type: "music", id: a.id, title: a.name.clone(), path: a.path.clone(), new_path: a.path.clone(), files: vec![], problems: vec![] };
+    let parent = Path::new(&a.path).parent().map(Path::to_path_buf).unwrap_or_default();
+    let na = naming::Artist { name: &a.name, mbid: &a.mbid };
+    let wanted = parent.join(naming::artist_folder(&set, &na)).to_string_lossy().into_owned();
+    let folder_exists = is_dir(&a.path).await;
+    if wanted != a.path {
+        if !folder_exists {
+            plan.new_path = wanted;
+        } else if let Some(why) = folder_blocked(state, "music", a.id, &a.path, &wanted, true).await? {
+            plan.problems.push(why);
+        } else {
+            plan.new_path = wanted;
+        }
+    }
+    for album in crate::music::albums(&state.db, a.id).await? {
+        let mut tracks: Vec<crate::music::TrackRow> = Vec::new();
+        for t in crate::music::tracks(&state.db, album.id).await? {
+            if let Some(fp) = &t.file_path
+                && is_file(fp).await
+            {
+                tracks.push(t);
+            }
+        }
+        if tracks.is_empty() {
+            continue;
+        }
+        let media = album_media(state, &tracks).await;
+        let nb = naming::Album { title: &album.title, year: album.year(), album_type: &album.album_type, mbid: &album.mbid, media };
+        let album_dir = Path::new(&plan.new_path).join(naming::album_folder(&set, &na, &nb));
+        let discs = tracks.iter().map(|t| t.disc).max().unwrap_or(1).max(
+            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(disc), 1) FROM tracks WHERE album_id = ?").bind(album.id).fetch_one(&state.db).await?,
+        );
+        // Where the files are now; the album's folder moves as a whole when it holds just them.
+        let dirs: std::collections::BTreeSet<PathBuf> = tracks.iter().filter_map(|t| Path::new(t.file_path.as_deref().unwrap_or_default()).parent().map(Path::to_path_buf)).collect();
+        let mut base: Option<PathBuf> = None; // the album's folder after its move, if it moves
+        if dirs.len() == 1 {
+            let dir = dirs.iter().next().cloned().unwrap_or_default();
+            let dir_s = dir.to_string_lossy().into_owned();
+            let now = PathBuf::from(moved(&dir_s, &plan.path, &plan.new_path));
+            let ours = tracks.iter().filter_map(|t| t.file_path.clone()).collect::<std::collections::HashSet<_>>();
+            let only_ours = audio_in(&dir).await.iter().all(|f| ours.contains(f));
+            if now != album_dir && Path::new(&dir_s) != Path::new(&a.path) && only_ours {
+                let target = album_dir.to_string_lossy().into_owned();
+                if is_dir(&target).await && !same_ignoring_case(&now.to_string_lossy(), &target) {
+                    plan.problems.push(format!("{target} already exists, so {} keeps its folder", album.title));
+                } else {
+                    plan.files.push(Change { from: dir_s.clone(), to: target });
+                    base = Some(album_dir.clone());
+                }
+            } else if now == album_dir {
+                base = Some(album_dir.clone());
+            }
+        }
+        for t in &tracks {
+            let fp = t.file_path.clone().unwrap_or_default();
+            let file = Path::new(&fp);
+            let name = if set.rename_tracks {
+                let q = quality::by_id(t.file_quality.as_deref().unwrap_or("audio-unknown"));
+                format!("{}{}", naming::track_file(&set, &na, &nb, &naming::Track { disc: t.disc, number: t.number, title: &t.title }, discs, q.name), dot_ext(file))
+            } else {
+                file_name(file)
+            };
+            // From where the folder moves put it.
+            let (from, to) = match &base {
+                Some(b) => (b.join(file_name(file)), b.join(&name)),
+                None => (file.to_path_buf(), album_dir.join(&name)),
+            };
+            if from != to {
+                add_with_sidecars(&mut plan, &from, &to).await;
+            }
+        }
+    }
+    Ok(plan)
+}
+
+/// The album's audio details, from what import or scan stored; files from before that was
+/// stored are read (one per album) and remembered.
+async fn album_media(state: &AppState, tracks: &[crate::music::TrackRow]) -> naming::MediaInfo {
+    if tracks.iter().all(|t| t.sample_rate.is_none())
+        && let Some(fp) = tracks.iter().find_map(|t| t.file_path.clone())
+    {
+        let path = PathBuf::from(&fp);
+        if let Ok(info) = tokio::task::spawn_blocking(move || crate::music_import::read_file(&path, 0)).await {
+            for t in tracks {
+                let _ = sqlx::query("UPDATE tracks SET bit_depth = ?, sample_rate = ? WHERE id = ?").bind(info.bit_depth).bind(info.sample_rate).bind(t.id).execute(&state.db).await;
+            }
+            return crate::music_import::album_media(tracks.iter().map(|t| (info.bit_depth, info.sample_rate, t.file_quality.as_deref())));
+        }
+    }
+    crate::music_import::album_media(tracks.iter().map(|t| (t.bit_depth, t.sample_rate, t.file_quality.as_deref())))
+}
+
+/// Audio files right inside `dir`.
+async fn audio_in(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(mut rd) = tokio::fs::read_dir(dir).await else { return out };
+    while let Ok(Some(e)) = rd.next_entry().await {
+        if crate::music_import::is_audio(&e.path()) {
+            out.push(e.path().to_string_lossy().into_owned());
+        }
+    }
+    out
+}
+
 /// Why the folder can't become `wanted`, if it can't.
 async fn folder_blocked(state: &AppState, media_type: &str, id: i64, current: &str, wanted: &str, exists: bool) -> anyhow::Result<Option<String>> {
     if is_dir(wanted).await && !same_ignoring_case(current, wanted) {
@@ -155,6 +263,8 @@ async fn folder_blocked(state: &AppState, media_type: &str, id: i64, current: &s
             .bind(&prefix)
             .fetch_one(&state.db)
             .await?
+    } else if media_type == "music" {
+        sqlx::query_scalar("SELECT COUNT(*) FROM artists WHERE id != ? AND (path = ? OR path LIKE ?)").bind(id).bind(current).bind(&prefix).fetch_one(&state.db).await?
     } else {
         sqlx::query_scalar("SELECT COUNT(*) FROM series WHERE id != ? AND (path = ? OR path LIKE ?)").bind(id).bind(current).bind(&prefix).fetch_one(&state.db).await?
     };
@@ -193,9 +303,14 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
         return Ok(());
     }
     let _lock = crate::scan::LIBRARY_LOCK.lock().await;
+    let _attach = crate::music_scan::ATTACH_LOCK.lock().await;
     let busy: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM downloads WHERE {} = ? AND status = 'importing'",
-        if plan.media_type == "movie" { "movie_id" } else { "series_id" }
+        match plan.media_type {
+            "movie" => "movie_id",
+            "music" => "artist_id",
+            _ => "series_id",
+        }
     ))
     .bind(plan.id)
     .fetch_one(&state.db)
@@ -209,7 +324,11 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
         if is_dir(&plan.path).await {
             rename(Path::new(&plan.path), Path::new(&plan.new_path)).await?;
         }
-        let table = if plan.media_type == "movie" { "movies" } else { "series" };
+        let table = match plan.media_type {
+            "movie" => "movies",
+            "music" => "artists",
+            _ => "series",
+        };
         sqlx::query(&format!("UPDATE {table} SET path = ? WHERE id = ?")).bind(&plan.new_path).bind(plan.id).execute(&state.db).await?;
         // Paths in the database that pointed into the old folder.
         if plan.media_type == "movie" {
@@ -217,6 +336,8 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
             if let Some(fp) = fp {
                 sqlx::query("UPDATE movies SET file_path = ? WHERE id = ?").bind(moved(&fp, &plan.path, &plan.new_path)).bind(plan.id).execute(&state.db).await?;
             }
+        } else if plan.media_type == "music" {
+            move_track_paths(state, &plan.path, &plan.new_path).await?;
         } else {
             for (id, fp) in sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM episodes WHERE series_id = ? AND file_path IS NOT NULL")
                 .bind(plan.id)
@@ -241,11 +362,24 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
         if let Some(dir) = Path::new(&c.to).parent() {
             tokio::fs::create_dir_all(dir).await.with_context(|| format!("create {}", dir.display()))?;
         }
+        let is_folder = is_dir(&from).await;
+        if is_folder && is_dir(&c.to).await && !same_ignoring_case(&from, &c.to) {
+            bail!("{} already exists", c.to);
+        }
         rename(Path::new(&from), Path::new(&c.to)).await?;
+        if is_folder {
+            // An album's folder: the tracks in it move along.
+            move_track_paths(state, &from, &c.to).await?;
+            continue;
+        }
         if let Some(dir) = Path::new(&from).parent() {
             emptied.push(dir.to_path_buf());
         }
-        let table = if plan.media_type == "movie" { "movies" } else { "episodes" };
+        let table = match plan.media_type {
+            "movie" => "movies",
+            "music" => "tracks",
+            _ => "episodes",
+        };
         sqlx::query(&format!("UPDATE {table} SET file_path = ? WHERE file_path = ?")).bind(&c.to).bind(&from).execute(&state.db).await?;
     }
 
@@ -260,7 +394,7 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
         }
     }
 
-    history::add(
+    history::add_music(
         &state.db,
         history::Entry {
             event: "renamed",
@@ -271,6 +405,8 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
             title: plan.title.clone(),
             message: summary(plan),
         },
+        (plan.media_type == "music").then_some(plan.id),
+        None,
     )
     .await;
     Ok(())
@@ -300,6 +436,15 @@ fn summary(p: &Plan) -> String {
         parts.push(format!("{} file(s) renamed", p.files.len()));
     }
     parts.join("; ")
+}
+
+/// Track paths inside folder `old` now under `new`.
+async fn move_track_paths(state: &AppState, old: &str, new: &str) -> anyhow::Result<()> {
+    let like = format!("{}/%", old.trim_end_matches('/').replace('%', "\\%").replace('_', "\\_"));
+    for (id, fp) in sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM tracks WHERE file_path LIKE ? ESCAPE '\\'").bind(&like).fetch_all(&state.db).await? {
+        sqlx::query("UPDATE tracks SET file_path = ? WHERE id = ?").bind(moved(&fp, old, new)).bind(id).execute(&state.db).await?;
+    }
+    Ok(())
 }
 
 /// Rename, also when only the case changes on a share that ignores case (via a temporary name).

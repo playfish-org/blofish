@@ -18,6 +18,9 @@ import AddMedia from "./pages/AddMedia";
 import { LibraryPage } from "./pages/Libraries";
 import SeriesList from "./pages/SeriesList";
 import SeriesDetailPage from "./pages/SeriesDetail";
+import ArtistDetailPage from "./pages/ArtistDetail";
+import AlbumDetailPage from "./pages/AlbumDetail";
+import DiscoverArtistPage from "./pages/DiscoverMusic";
 import Wanted from "./pages/Wanted";
 import Activity from "./pages/Activity";
 import Torrents from "./pages/Torrents";
@@ -74,6 +77,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Navigate to="/discover" replace />} />
           <Route path="discover" element={<Discover />} />
+          <Route path="discover/music/:mbid" element={<DiscoverArtistPage />} />
           <Route path="discover/:mediaType/:tmdbId" element={<DiscoverDetailPage />} />
           <Route path="requests" element={<Requests />} />
           <Route path="movies" element={admin(<Movies />)} />
@@ -82,6 +86,8 @@ export default function App() {
           <Route path="tv" element={admin(<SeriesList />)} />
           <Route path="tv/add" element={admin(<AddMedia kind="tv" />)} />
           <Route path="tv/:id" element={admin(<SeriesDetailPage />)} />
+          <Route path="music/artist/:id" element={admin(<ArtistDetailPage />)} />
+          <Route path="music/album/:id" element={admin(<AlbumDetailPage />)} />
           <Route path="library/:slug" element={admin(<LibraryPage />)} />
           <Route path="library/:slug/add" element={admin(<LibraryPage add />)} />
           <Route path="wanted" element={admin(<Wanted />)} />

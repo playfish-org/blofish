@@ -17,6 +17,8 @@ pub struct SearchItem {
     pub media_type: &'static str,
     pub movie_id: Option<i64>,
     pub series_id: Option<i64>,
+    #[serde(default)]
+    pub artist_id: Option<i64>,
     /// manual, auto (a request or a newly added title) or hunter (the missing/upgrade search).
     pub source: &'static str,
     pub started_at: String,
@@ -43,6 +45,7 @@ pub struct NewSearch {
     pub media_type: &'static str,
     pub movie_id: Option<i64>,
     pub series_id: Option<i64>,
+    pub artist_id: Option<i64>,
     pub source: &'static str,
 }
 
@@ -58,6 +61,7 @@ impl Searches {
             media_type: n.media_type,
             movie_id: n.movie_id,
             series_id: n.series_id,
+            artist_id: n.artist_id,
             source: n.source,
             started_at: crate::db::now(),
             finished_at: None,
@@ -112,7 +116,7 @@ mod tests {
     use super::*;
 
     fn new(title: &str) -> NewSearch {
-        NewSearch { title: title.into(), scope: None, media_type: "movie", movie_id: Some(1), series_id: None, source: "manual" }
+        NewSearch { title: title.into(), scope: None, media_type: "movie", movie_id: Some(1), series_id: None, artist_id: None, source: "manual" }
     }
 
     #[test]

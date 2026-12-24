@@ -10,11 +10,25 @@ use crate::tmdb_details::Facts;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-/// The kinds Blofish can manage. Music and books come later.
-pub const KINDS: &[&str] = &["movie", "tv"];
+/// The kinds Blofish can manage. Books come later.
+pub const KINDS: &[&str] = &["movie", "tv", "music"];
 
 /// Icons a library can use (names in the web app's icon set).
-pub const ICONS: &[&str] = &["movies", "tv", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
+pub const ICONS: &[&str] = &["movies", "tv", "music", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
+
+/// The kind of quality profile a library of this kind uses.
+fn profile_kind(kind: &str) -> &'static str {
+    if kind == "music" { "audio" } else { "video" }
+}
+
+async fn check_profile(db: &SqlitePool, kind: &str, id: Option<i64>) -> AppResult<()> {
+    let Some(id) = id else { return Ok(()) };
+    let p = crate::library::profile(db, id).await.map_err(|_| bad("unknown quality profile"))?;
+    if p.kind != profile_kind(kind) {
+        return Err(bad(format!("{} is a {} profile: this library needs a {} one", p.name, if p.kind == "audio" { "music" } else { "video" }, if kind == "music" { "music" } else { "video" })));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct Row {
@@ -145,7 +159,7 @@ pub async fn destination(state: &AppState, kind: &str, tmdb_id: i64, library_id:
             route(&libs, kind, facts.as_ref())
         }
     };
-    let lib = lib.ok_or_else(|| bad(format!("add a {} root folder first (Settings → Libraries)", if kind == "tv" { "series" } else { "movie" })))?;
+    let lib = lib.ok_or_else(|| bad(format!("add a {} root folder first (Settings → Libraries)", match kind { "tv" => "series", "music" => "music", _ => "movie" })))?;
     let root = lib.root_folders.first().ok_or_else(|| bad(format!("{} has no root folder yet (Settings → Libraries)", lib.name)))?;
     Ok((root.id, lib.quality_profile_id))
 }
@@ -270,8 +284,9 @@ pub async fn create(db: &SqlitePool, n: NewLibrary) -> AppResult<Library> {
     if !KINDS.contains(&n.kind.as_str()) {
         return Err(bad(format!("kind must be one of {}", KINDS.join(", "))));
     }
-    let icon = n.icon.unwrap_or_else(|| if n.kind == "tv" { "tv".into() } else { "movies".into() });
+    let icon = n.icon.unwrap_or_else(|| match n.kind.as_str() { "tv" => "tv".into(), "music" => "music".into(), _ => "movies".into() });
     check_icon(&icon)?;
+    check_profile(db, &n.kind, n.quality_profile_id).await?;
     let slug = unique_slug(db, &name, None).await?;
     // The first library of a kind is its default.
     let has_default: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM libraries WHERE kind = ? AND is_default = 1").bind(&n.kind).fetch_one(db).await?;
@@ -305,6 +320,7 @@ pub async fn update(db: &SqlitePool, id: i64, u: LibraryUpdate) -> AppResult<Lib
     check_icon(&icon)?;
     let rules = u.rules.map(clean_rules).unwrap_or(lib.rules);
     let profile = u.quality_profile_id.unwrap_or(lib.quality_profile_id);
+    check_profile(db, &lib.kind, profile).await?;
     // One default per kind: making this one the default takes it from the other.
     let is_default = match u.is_default {
         Some(false) if lib.is_default => return Err(bad("make another library the default instead")),

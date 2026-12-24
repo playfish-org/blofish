@@ -181,6 +181,10 @@ struct HistoryItem {
     movie_id: Option<i64>,
     series_id: Option<i64>,
     episode_id: Option<i64>,
+    #[sqlx(default)]
+    artist_id: Option<i64>,
+    #[sqlx(default)]
+    album_id: Option<i64>,
     title: String,
     message: String,
     created_at: String,

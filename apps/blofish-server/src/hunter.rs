@@ -26,6 +26,7 @@ pub async fn last_run(state: &AppState) -> Option<String> {
 enum Item {
     Movie(MovieRow),
     Episode(EpisodeRow),
+    Album(crate::music::AlbumRow, String),
 }
 
 pub async fn run(state: &AppState) -> anyhow::Result<String> {
@@ -76,6 +77,15 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
             upgrades.push(Item::Episode(e));
         }
     }
+    // Albums: monitored and out, missing tracks or below the cutoff, not searched lately.
+    let busy_albums: HashSet<i64> = crate::music::downloading_album_ids(&state.db).await?.into_iter().collect();
+    let fresh = |a: &crate::music::AlbumRow| !busy_albums.contains(&a.id) && a.last_search_at.as_deref().is_none_or(|t| t < cutoff.as_str());
+    for (a, artist, _) in crate::music::wanted_albums(&state.db, false).await?.into_iter().filter(|(a, _, _)| fresh(a)) {
+        missing.push(Item::Album(a, artist.name));
+    }
+    for (a, artist, _) in crate::music::wanted_albums(&state.db, true).await?.into_iter().filter(|(a, _, _)| fresh(a)) {
+        upgrades.push(Item::Album(a, artist.name));
+    }
     {
         let mut rng = rand::thread_rng();
         missing.shuffle(&mut rng);
@@ -102,6 +112,14 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
                 match search::search_movie(state, m.id, Source::Hunter).await {
                     Ok((_, msg)) => log.push(format!("{}: {msg}", m.display())),
                     Err(e) => log.push(format!("{}: {e}", m.display())),
+                }
+            }
+            Item::Album(a, artist) => {
+                budget -= 1;
+                let label = format!("{artist} - {}", a.display());
+                match search::search_album(state, a.id, Source::Hunter).await {
+                    Ok((_, msg)) => log.push(format!("{label}: {msg}")),
+                    Err(e) => log.push(format!("{label}: {e}")),
                 }
             }
             Item::Episode(e) => {

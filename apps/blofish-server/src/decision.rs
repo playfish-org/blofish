@@ -2,6 +2,8 @@
 
 use crate::indexers::Release;
 use crate::library::{EpisodeRow, MovieRow, QualityProfile, SeriesRow};
+use crate::music::{AlbumFiles, AlbumRow, ArtistRow};
+use crate::music_release;
 use crate::parser::{self, ParsedRelease};
 use crate::quality;
 
@@ -26,16 +28,22 @@ pub struct Common<'a> {
 }
 
 const MIN_SIZE: i64 = 20 * 1024 * 1024;
+/// A short EP in MP3 can be this small.
+const MIN_ALBUM_SIZE: i64 = 3 * 1024 * 1024;
 
 fn common_checks(r: &Release, c: &Common, out: &mut Vec<String>) {
+    common_checks_sized(r, c, MIN_SIZE, "a video", out)
+}
+
+fn common_checks_sized(r: &Release, c: &Common, min_size: i64, what: &str, out: &mut Vec<String>) {
     if !c.profile.allows(&r.quality.id) {
         out.push(format!("{} is not allowed by profile {}", r.quality.name, c.profile.name));
     }
     if r.seeders < c.min_seeders {
         out.push(format!("{} seeders (minimum {})", r.seeders, c.min_seeders));
     }
-    if r.size > 0 && r.size < MIN_SIZE {
-        out.push("release is too small to be a video".into());
+    if r.size > 0 && r.size < min_size {
+        out.push(format!("release is too small to be {what}"));
     }
     if c.blocklist.contains(r) {
         out.push("release is blocklisted".into());
@@ -154,6 +162,26 @@ pub fn evaluate_tv(r: &Release, s: &SeriesRow, target: &TvTarget, c: &Common) ->
     out
 }
 
+/// A release for one album. `r.quality` must be the music quality
+/// (`music_release::detect_quality`), which the music search sets.
+pub fn evaluate_album(r: &Release, artist: &ArtistRow, album: &AlbumRow, files: &AlbumFiles, c: &Common) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(why) = music_release::mismatch(&r.title, &artist.name, &album.title) {
+        out.push(why);
+    }
+    common_checks_sized(r, c, MIN_ALBUM_SIZE, "an album", &mut out);
+    // Upgrades: only a complete album is compared, by its worst file.
+    if files.complete()
+        && let Some(cur) = files.quality.as_deref()
+    {
+        let p = parser::parse(&r.title);
+        if let Some(rej) = upgrade_rejection(Some(cur), r, &p, c.profile) {
+            out.push(rej);
+        }
+    }
+    out
+}
+
 /// Best first: season packs (when allowed), quality, proper, seeders, indexer priority.
 pub fn rank(releases: &mut [Release]) {
     releases.sort_by(|a, b| {
@@ -205,7 +233,7 @@ mod tests {
     }
 
     fn profile() -> QualityProfile {
-        QualityProfile { id: 1, name: "HD".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true }
+        QualityProfile { id: 1, name: "HD".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true, kind: "video".into() }
     }
 
     fn movie(file: Option<&str>) -> MovieRow {
@@ -260,6 +288,39 @@ mod tests {
         let season = vec![ep(2, 1, None), ep(2, 2, None)];
         assert!(evaluate_tv(&rel("Severance.S02.1080p.WEB-DL", 5), &s, &TvTarget::Season { season: 2, wanted: &season }, &c).is_empty());
         assert!(!evaluate_tv(&rel("Severance.S01.1080p.WEB-DL", 5), &s, &TvTarget::Season { season: 2, wanted: &season }, &c).is_empty());
+    }
+
+    #[test]
+    fn album_decisions() {
+        let bl = Blocklist { entries: vec![] };
+        let p = QualityProfile { id: 2, name: "Lossless".into(), qualities: vec!["alac".into(), "flac".into(), "flac-24".into()], cutoff: "flac".into(), upgrade_allowed: true, kind: "audio".into() };
+        let c = Common { profile: &p, blocklist: &bl, min_seeders: 1 };
+        let artist = ArtistRow {
+            id: 1, mbid: "m".into(), name: "Radiohead".into(), sort_name: String::new(), disambiguation: String::new(), artist_type: None, country: None,
+            overview: String::new(), image_url: None, backdrop_url: None, genres: "[]".into(), monitored: true, monitor_new: "all".into(),
+            quality_profile_id: 2, root_folder_id: 1, path: "/music/Radiohead".into(), source: "user".into(), refreshed_at: None, added_at: String::new(),
+        };
+        let album = AlbumRow {
+            id: 1, artist_id: 1, mbid: "a".into(), title: "OK Computer".into(), disambiguation: String::new(), album_type: "Album".into(),
+            secondary_types: "[]".into(), release_date: Some("1997-05-21".into()), cover_url: None, monitored: true, release_mbid: None,
+            tracks_refreshed_at: None, last_search_at: None, added_at: String::new(),
+        };
+        let music = |title: &str, size: i64| {
+            let mut r = rel(title, 10);
+            r.quality = music_release::detect_quality(title).into();
+            r.size = size;
+            r
+        };
+        let none = AlbumFiles::default();
+        assert!(evaluate_album(&music("Radiohead - OK Computer (1997) [FLAC]", 400_000_000), &artist, &album, &none, &c).is_empty());
+        assert!(!evaluate_album(&music("Radiohead - OK Computer (1997) [MP3 320]", 100_000_000), &artist, &album, &none, &c).is_empty(), "MP3 isn't lossless");
+        assert!(!evaluate_album(&music("Radiohead - Amnesiac (2001) [FLAC]", 400_000_000), &artist, &album, &none, &c).is_empty());
+        assert!(!evaluate_album(&music("Radiohead - OK Computer [FLAC]", 1_000_000), &artist, &album, &none, &c).is_empty(), "too small");
+        let have = |q: &str| AlbumFiles { tracks: 12, files: 12, size: 1, quality: Some(q.into()) };
+        assert!(evaluate_album(&music("Radiohead - OK Computer [FLAC]", 400_000_000), &artist, &album, &have("alac"), &c).is_empty(), "upgrade");
+        assert!(!evaluate_album(&music("Radiohead - OK Computer [FLAC 24bit]", 900_000_000), &artist, &album, &have("flac"), &c).is_empty(), "cutoff met");
+        let partial = AlbumFiles { tracks: 12, files: 5, size: 1, quality: Some("flac".into()) };
+        assert!(evaluate_album(&music("Radiohead - OK Computer [FLAC]", 400_000_000), &artist, &album, &partial, &c).is_empty(), "fills in the rest");
     }
 
     #[test]

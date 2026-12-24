@@ -23,7 +23,7 @@ export default function InteractiveSearch({
   const q = useQuery({ queryKey: ["releases", ...queryKey], queryFn: load, staleTime: 0, gcTime: 60_000, retry: false });
   const state = useGrabState();
   const grab = useApiMutation((r: Release) => api.grab({ release: r, ...(typeof target === "function" ? target(r) : target) }), {
-    invalidate: [["queue"], ["movies"], ["series"]],
+    invalidate: [["queue"], ["movies"], ["series"], ["artists"], ["albums"]],
     success: (item) => `Grabbed ${item.title}`,
   });
 

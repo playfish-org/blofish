@@ -10,7 +10,7 @@ const POLL_BUSY_MS = 1500;
 const POLL_IDLE_MS = 30_000;
 /** While a scan runs, reload the library lists this often so new items appear as they are found. */
 const LIVE_REFRESH_MS = 3000;
-const LIBRARY_KEYS = [["movies"], ["series"], ["discover"], ["wanted"], ["library", "unmatched"], ["library", "duplicates"]];
+const LIBRARY_KEYS = [["movies"], ["series"], ["artists"], ["albums"], ["discover"], ["wanted"], ["library", "unmatched"], ["library", "duplicates"]];
 
 /**
  * Runs the library scan (root folders against the database) and refreshes the library lists

@@ -262,6 +262,80 @@ interface SystemStatus {
 interface Page<T> { items: T[]; total: number; page: number; page_size: number }
 ```
 
+```ts
+// ---- Music ----
+
+/** GET /api/music/lookup: an artist on MusicBrainz. */
+interface ArtistLookup {
+  mbid: string; name: string; disambiguation: string;
+  artist_type: string | null; country: string | null; begin: string | null; end: string | null;
+  score: number;
+  artist_id: number | null;          // in the library already
+}
+interface Artist {
+  id: number; mbid: string; name: string; sort_name: string; disambiguation: string;
+  artist_type: string | null; country: string | null;
+  overview: string;                  // from Wikipedia
+  image_url: string | null; backdrop_url: string | null;
+  genres: string[];
+  monitored: boolean;
+  monitor_new: "all" | "none";       // all: new studio albums are monitored as they appear
+  quality_profile_id: number; root_folder_id: number; path: string;
+  album_count: number;               // monitored albums that are out (or have files)
+  album_file_count: number;          // …of which complete
+  track_file_count: number; size_on_disk: number;
+  added_at: string;
+}
+type AlbumStatus = "downloaded" | "partial" | "downloading" | "missing" | "unreleased";
+interface Album {
+  id: number; artist_id: number; mbid: string; title: string; disambiguation: string;
+  album_type: string;                // "Album", "EP", "Single"
+  secondary_types: string[];         // "Live", "Compilation", "Remix", "Soundtrack", …
+  release_date: string | null; year: number | null;
+  cover_url: string | null;
+  monitored: boolean;
+  status: AlbumStatus;
+  track_count: number;               // 0 until the track list has been fetched
+  track_file_count: number; size_on_disk: number;
+  quality: Quality | null;           // the worst quality among its files
+}
+interface ArtistDetail extends Artist { albums: Album[] }
+interface Track { id: number; disc: number; number: number; title: string; duration_ms: number | null; file: MediaFile | null }
+interface AlbumDetail extends Album { artist_name: string; tracks: Track[] }
+type AlbumMonitor = "all" | "latest" | "future" | "none";
+interface NewArtist { mbid: string; quality_profile_id: number; root_folder_id: number; monitored: boolean; monitor: AlbumMonitor; search_now: boolean }
+interface ArtistUpdate { monitored?: boolean; quality_profile_id?: number; monitor_new?: "all" | "none" }
+interface AlbumSearchResult { grabbed: Release | null; message: string }
+interface ArtistSearchResult { grabbed: number; message: string }
+```
+
+```ts
+/** GET /api/music/discover/{mbid}: an artist for users, with each album's state. */
+interface MusicArtistInfo {
+  mbid: string; name: string; disambiguation: string; artist_type: string | null; country: string | null;
+  overview: string; image_url: string | null; backdrop_url: string | null; genres: string[];
+  albums: MusicAlbumInfo[];           // newest first
+  artist_id: number | null;           // in the library
+}
+interface MusicAlbumInfo {
+  mbid: string; title: string; album_type: string; secondary_types: string[]; year: number | null; cover_url: string;
+  status: "available" | "partial" | "wanted" | "requested" | null;
+}
+```
+
+```ts
+/** GET /api/music/trending: popular or new albums (ListenBrainz). */
+interface TrendingAlbum {
+  release_group_mbid: string; title: string; artist_name: string; artist_mbid: string;
+  cover_url: string | null; release_date: string | null;
+  album_type: string | null;          // new releases: "Album" or "EP"
+  tags: string[]; listen_count: number;
+  status: "available" | "partial" | "wanted" | "requested" | null;
+}
+type TrendingList = "popular" | "new";
+type TrendingRange = "week" | "month" | "year" | "all_time";
+```
+
 ## Endpoints
 
 ### Auth
@@ -405,6 +479,23 @@ POST /api/series/{id}/search → `{ grabbed: Release[]; message }` (all missing 
 POST /api/series/{id}/seasons/{season}/search → `{ grabbed: Release[]; message }`
 POST /api/episodes/{id}/search → `{ grabbed: Release[]; message }`
 GET /api/series/{id}/releases?season=N[&episode=M] → `Release[]`
+
+### Music
+GET /api/music/lookup?q= → `ArtistLookup[]` (MusicBrainz artist search)
+GET /api/artists → `Artist[]` · GET /api/artists/{id} → `ArtistDetail` (albums newest first)
+POST /api/artists `NewArtist` → `Artist` (albums from MusicBrainz; track lists of monitored albums follow in the background)
+PUT /api/artists/{id} `ArtistUpdate` → `Artist` (the profile must be a music profile)
+DELETE /api/artists/{id}?delete_files=bool → 204
+POST /api/artists/{id}/refresh → `ArtistDetail` (MusicBrainz details, Wikipedia bio, albums)
+POST /api/artists/{id}/search → `ArtistSearchResult` (wanted monitored albums, at most 10)
+GET /api/albums/{id} → `AlbumDetail` (fetches the track list the first time)
+PUT /api/albums/{id} `{ monitored }` → `AlbumDetail`
+PUT /api/albums/monitor `{ album_ids: number[], monitored }` → 204
+POST /api/albums/{id}/search → `AlbumSearchResult`
+GET /api/albums/{id}/releases → `Release[]` (grab with `POST /api/releases/grab { release, album_id }`)
+GET /api/artists/{id}/rename → `RenamePlan` · POST /api/artists/{id}/rename → `RenameOutcome` (folders, album folders with their covers, tracks)
+GET /api/music/trending?list=popular|new&range=week|month|year|all_time&days= → `TrendingAlbum[]` **[user]** (ListenBrainz: most played albums, or new releases by artists people listen to)
+GET /api/music/discover?q= → `ArtistLookup[]` **[user]** · GET /api/music/discover/{mbid} → `MusicArtistInfo` **[user]** (albums with their state)
 
 ### Wanted
 GET /api/wanted/missing?page=&page_size= → `Page<WantedItem>`

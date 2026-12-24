@@ -80,13 +80,17 @@ pub async fn machine_id(http: &reqwest::Client, base: &str, token: &str) -> anyh
     identity.container.machine_identifier.filter(|m| !m.is_empty()).ok_or_else(|| anyhow!("Plex didn't say which server it is"))
 }
 
-/// Refresh the Plex sections of `media_type` ("movie" | "tv"). If a section's location contains
+/// Refresh the Plex sections of `media_type` ("movie" | "tv" | "music"). If a section's location contains
 /// `folder`, only that folder is scanned; otherwise every section of that type is refreshed.
 pub async fn refresh(http: &reqwest::Client, base: &str, token: &str, media_type: &str, folder: &str) -> anyhow::Result<()> {
     if base.is_empty() {
         return Ok(());
     }
-    let kind = if media_type == "tv" { "show" } else { "movie" };
+    let kind = match media_type {
+        "tv" => "show",
+        "music" => "artist",
+        _ => "movie",
+    };
     let root: Root = get_json(http, base, token, "/library/sections", &[]).await?;
     let sections: Vec<&Section> = root.container.directories.iter().filter(|s| s.kind == kind).collect();
     let exact: Vec<&&Section> = sections.iter().filter(|s| s.locations.iter().any(|l| folder.starts_with(&l.path))).collect();

@@ -86,13 +86,15 @@ pub fn unmatched() -> Vec<Unmatched> {
 }
 
 #[derive(Default)]
-struct Report {
-    added: usize,
-    found: usize,
-    missing: usize,
-    removed: usize,
-    unmatched: Vec<Unmatched>,
-    problems: Vec<String>,
+pub(crate) struct Report {
+    pub added: usize,
+    pub found: usize,
+    pub missing: usize,
+    pub removed: usize,
+    /// Music files whose tags were (re)read into the catalog.
+    pub catalogued: usize,
+    pub unmatched: Vec<Unmatched>,
+    pub problems: Vec<String>,
 }
 
 impl Report {
@@ -103,6 +105,9 @@ impl Report {
         }
         if !self.unmatched.is_empty() {
             parts.push(format!("{} could not be added (listed under Settings → Media Management)", self.unmatched.len()));
+        }
+        if self.catalogued > 0 {
+            parts.push(format!("{} music files catalogued (matched with MusicBrainz in the background)", self.catalogued));
         }
         if !self.problems.is_empty() {
             parts.push(format!("skipped: {}", self.problems.join("; ")));
@@ -127,7 +132,9 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
                 continue;
             }
         };
-        let res = if root.media_type == "movie" {
+        let res = if root.media_type == "music" {
+            crate::music_scan::catalog(state, root, &entries, &mut r).await.map(|n| r.catalogued += n)
+        } else if root.media_type == "movie" {
             scan_movies(state, root, &entries, add_new, &mut r).await
         } else {
             scan_series(state, root, &entries, add_new, &mut r).await
@@ -137,21 +144,35 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
         }
     }
     let msg = r.summary();
+    // New music in the catalog: into the library now (quick, local), then linked with
+    // MusicBrainz in the background.
+    if r.catalogued > 0 || has_new_music(state).await {
+        match crate::music_scan::build_local(state).await {
+            Ok((albums, files)) if files > 0 => tracing::info!("music: {albums} albums ({files} files) added to the library from disk"),
+            Ok(_) => {}
+            Err(e) => tracing::warn!("music library: {e:#}"),
+        }
+        state.tasks.trigger("music_match");
+    }
     r.unmatched.sort_by_key(|u| u.name.to_lowercase());
     *LAST_UNMATCHED.lock().unwrap() = r.unmatched;
-    if r.added + r.found + r.missing + r.removed > 0 {
+    if r.added + r.found + r.missing + r.removed + r.catalogued > 0 {
         tracing::info!("library scan: {msg}");
     }
     Ok(msg)
 }
 
+async fn has_new_music(state: &AppState) -> bool {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM music_files WHERE status = 'new'").fetch_one(&state.db).await.is_ok_and(|n| n > 0)
+}
+
 // ------------------------------------------------------------------ disk
 
 #[derive(Debug, Clone)]
-struct DirEntry {
-    name: String,
-    path: PathBuf,
-    is_dir: bool,
+pub(crate) struct DirEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -160,11 +181,11 @@ struct Video {
     size: u64,
 }
 
-fn skip_name(name: &str) -> bool {
+pub(crate) fn skip_name(name: &str) -> bool {
     name.starts_with('.') || name.starts_with('@') || name.starts_with("#recycle") || name.eq_ignore_ascii_case("lost+found")
 }
 
-async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
+pub(crate) async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
     let path = PathBuf::from(path);
     tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<DirEntry>> {
         let mut out = Vec::new();
@@ -222,7 +243,7 @@ async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
 /// Is `p` really gone? Only when the system says it doesn't exist. Any other error (a stale NFS
 /// handle, a timeout, a share that's half there) means "can't tell", and the library keeps it:
 /// treating those as gone once dropped the files of hundreds of titles while a share hiccuped.
-async fn gone(p: &str) -> bool {
+pub(crate) async fn gone(p: &str) -> bool {
     match tokio::fs::metadata(p).await {
         Ok(_) => false,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
@@ -235,15 +256,15 @@ async fn gone(p: &str) -> bool {
 
 /// Is the root folder still there and not empty? Checked again right before forgetting files,
 /// in case the share dropped out during the scan.
-async fn root_ok(root: &RootFolder) -> bool {
+pub(crate) async fn root_ok(root: &RootFolder) -> bool {
     list_dir(&root.path).await.is_ok_and(|e| !e.is_empty())
 }
 
-fn norm(p: &str) -> String {
+pub(crate) fn norm(p: &str) -> String {
     p.trim_end_matches('/').to_string()
 }
 
-fn under(path: &str, root: &str) -> bool {
+pub(crate) fn under(path: &str, root: &str) -> bool {
     let root = norm(root);
     path.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/'))
 }
@@ -398,20 +419,19 @@ async fn find_on_tmdb(state: &AppState, g: &Guess, media_type: &str) -> anyhow::
 }
 
 /// Skip a folder that recently failed to match; returns the remembered reason.
-fn recently_unmatched(path: &str) -> Option<(String, Option<i64>)> {
+pub(crate) fn recently_unmatched(path: &str) -> Option<(String, Option<i64>)> {
     let map = UNMATCHED.lock().unwrap();
     map.get(path).filter(|(at, ..)| at.elapsed() < RETRY_UNMATCHED).map(|(_, why, dup)| (why.clone(), *dup))
 }
 
-fn remember_unmatched(path: &str, why: String, duplicate_of: Option<i64>) {
+pub(crate) fn remember_unmatched(path: &str, why: String, duplicate_of: Option<i64>) {
     UNMATCHED.lock().unwrap().insert(path.to_string(), (Instant::now(), why, duplicate_of));
 }
 
+/// The first video profile (music profiles can't hold movies or series).
 async fn default_profile(state: &AppState) -> anyhow::Result<i64> {
-    sqlx::query_scalar("SELECT id FROM quality_profiles ORDER BY id LIMIT 1")
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| anyhow!("create a quality profile first"))
+    let profiles = library::profiles(&state.db).await.map_err(|e| anyhow!("{e}"))?;
+    profiles.iter().find(|p| p.kind == "video").map(|p| p.id).ok_or_else(|| anyhow!("create a quality profile first"))
 }
 
 // ------------------------------------------------------------------ removing what's gone

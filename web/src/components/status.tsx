@@ -1,4 +1,4 @@
-import type { DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "../api/types";
+import type { AlbumStatus, DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "../api/types";
 import { Icons } from "./icons";
 import { Badge, type Tone } from "./ui";
 
@@ -8,6 +8,13 @@ export function MediaStatusBadge({ status, monitored = true }: { status: MovieSt
   if (status === "unaired") return <Badge tone="neutral">unaired</Badge>;
   const tone = status === "missing" && !monitored ? "neutral" : movieTone[status];
   return <Badge tone={tone}>{status}</Badge>;
+}
+
+const albumTone: Record<AlbumStatus, Tone> = { downloaded: "good", partial: "warn", downloading: "info", missing: "bad", unreleased: "neutral" };
+
+export function AlbumStatusBadge({ status, monitored = true }: { status: AlbumStatus; monitored?: boolean }) {
+  const tone = (status === "missing" || status === "partial") && !monitored ? "neutral" : albumTone[status];
+  return <Badge tone={tone}>{status === "downloaded" ? "complete" : status}</Badge>;
 }
 
 const reqTone: Record<RequestStatus, Tone> = { pending: "warn", approved: "info", declined: "bad", available: "good" };
@@ -38,7 +45,21 @@ export function cardState(item: DiscoverItem): { kind: CardState; label: string 
 
 /** A small round status icon for the corner of a poster. */
 export function CardStatusIcon({ item }: { item: DiscoverItem }) {
-  const s = cardState(item);
+  return <StatusDot s={cardState(item)} />;
+}
+
+/** The same icon for an album on a Discover list. */
+export function AlbumStatusIcon({ status }: { status: "available" | "partial" | "wanted" | "requested" | null }) {
+  const s: { kind: CardState; label: string } | null =
+    status === "available"
+      ? { kind: "available", label: "Available: in your library" }
+      : status === "requested" || status === "wanted" || status === "partial"
+        ? { kind: "requested", label: status === "partial" ? "Partly in your library, the rest is wanted" : "Requested: being searched for or downloaded" }
+        : null;
+  return <StatusDot s={s} />;
+}
+
+function StatusDot({ s }: { s: { kind: CardState; label: string } | null }) {
   if (!s) return null;
   const icon = s.kind === "available" ? Icons.check : s.kind === "declined" ? Icons.close : Icons.clock;
   return (

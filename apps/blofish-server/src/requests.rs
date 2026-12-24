@@ -26,6 +26,11 @@ pub struct RequestRow {
     /// Where it goes when approved (NULL: routed by library rules).
     #[sqlx(default)]
     pub library_id: Option<i64>,
+    /// Music: the artist's MusicBrainz id, and the albums asked for (NULL: its studio albums).
+    #[sqlx(default)]
+    pub mbid: Option<String>,
+    #[sqlx(default)]
+    pub albums: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +53,9 @@ pub struct Request {
     pub created_at: String,
     pub updated_at: String,
     pub library_id: Option<i64>,
+    /// Music only.
+    pub mbid: Option<String>,
+    pub albums: Option<Vec<crate::music_requests::RequestedAlbum>>,
 }
 
 pub async fn to_api(state: &AppState, r: RequestRow) -> AppResult<Request> {
@@ -69,6 +77,8 @@ pub async fn to_api(state: &AppState, r: RequestRow) -> AppResult<Request> {
         created_at: r.created_at,
         updated_at: r.updated_at,
         library_id: r.library_id,
+        albums: r.albums.as_deref().and_then(|a| serde_json::from_str(a).ok()),
+        mbid: r.mbid,
     })
 }
 
@@ -169,11 +179,9 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
     row(state, id).await
 }
 
+/// The first video profile.
 async fn default_profile(state: &AppState) -> AppResult<i64> {
-    sqlx::query_scalar("SELECT id FROM quality_profiles ORDER BY id LIMIT 1")
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| bad("create a quality profile first"))
+    library::profiles(&state.db).await?.into_iter().find(|p| p.kind == "video").map(|p| p.id).ok_or_else(|| bad("create a quality profile first"))
 }
 
 /// The root folder and quality profile an approved request's title is added with: what the
@@ -195,6 +203,15 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
     let r = row(state, id).await?;
     if r.status != "pending" && r.status != "declined" {
         return Err(bad(format!("request is already {}", r.status)));
+    }
+    if r.media_type == "music" {
+        crate::music_requests::approve(state, &r, profile, root, library).await?;
+        sqlx::query("UPDATE requests SET status = 'approved', updated_at = ? WHERE id = ?").bind(db::now()).bind(id).execute(&state.db).await?;
+        history::add(&state.db, history::Entry { event: "approved", media_type: Some("music"), title: r.title.clone(), ..Default::default() }).await;
+        if let Some(m) = &r.mbid {
+            crate::music_requests::refresh_availability(state, m).await;
+        }
+        return row(state, id).await;
     }
     let seasons: Option<Vec<i64>> = r.seasons.as_deref().and_then(|s| serde_json::from_str(s).ok());
     if r.media_type == "movie" {

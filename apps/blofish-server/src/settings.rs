@@ -58,6 +58,13 @@ pub struct Settings {
     /// Series in an anime library (absolute numbers).
     pub anime_episode_file_format: String,
     pub multi_episode_style: MultiEpisodeStyle,
+    /// Name imported music with the formats below; off keeps the release's file names.
+    pub rename_tracks: bool,
+    pub artist_folder_format: String,
+    pub album_folder_format: String,
+    pub track_file_format: String,
+    /// Albums of more than one disc.
+    pub multi_disc_track_file_format: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -129,6 +136,11 @@ impl Default for Settings {
             episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}".into(),
             anime_episode_file_format: "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode Title} {Quality Full}".into(),
             multi_episode_style: MultiEpisodeStyle::Extend,
+            rename_tracks: true,
+            artist_folder_format: "{Artist Name}".into(),
+            album_folder_format: "{Album Title} ({Release Year})".into(),
+            track_file_format: "{track:00} - {Track Title}".into(),
+            multi_disc_track_file_format: "{medium}-{track:00} - {Track Title}".into(),
         }
     }
 }

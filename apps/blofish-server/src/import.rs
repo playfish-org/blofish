@@ -55,7 +55,7 @@ fn ext(p: &Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("mkv").to_ascii_lowercase()
 }
 
-async fn transfer(src: &Path, dest: &Path, mode: ImportMode) -> anyhow::Result<()> {
+pub(crate) async fn transfer(src: &Path, dest: &Path, mode: ImportMode) -> anyhow::Result<()> {
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await.with_context(|| format!("create {}", parent.display()))?;
     }
@@ -98,7 +98,7 @@ async fn transfer(src: &Path, dest: &Path, mode: ImportMode) -> anyhow::Result<(
     Ok(())
 }
 
-async fn remove_old(old: Option<&str>, new: &Path) {
+pub(crate) async fn remove_old(old: Option<&str>, new: &Path) {
     if let Some(old) = old
         && Path::new(old) != new
             && let Err(e) = tokio::fs::remove_file(old).await
@@ -109,6 +109,10 @@ async fn remove_old(old: Option<&str>, new: &Path) {
 
 /// Import a finished download. Returns a human-readable summary.
 pub async fn import(state: &AppState, dl: &DownloadRow, t: &TorrentInfo) -> anyhow::Result<String> {
+    if dl.artist_id.is_some() {
+        let mode = state.settings().await.import_mode;
+        return crate::music_import::import_album(state, dl, t, mode).await;
+    }
     let files = video_files(t);
     if files.is_empty() {
         bail!("no video files in download (archives are not supported)");

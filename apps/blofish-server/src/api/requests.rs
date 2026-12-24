@@ -42,7 +42,13 @@ async fn list(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): 
 #[derive(Deserialize)]
 struct NewRequest {
     media_type: String,
+    #[serde(default)]
     tmdb_id: i64,
+    /// Music: the artist, and the albums (release-group ids; none = its studio albums).
+    #[serde(default)]
+    mbid: Option<String>,
+    #[serde(default)]
+    albums: Option<Vec<String>>,
     seasons: Option<Vec<i64>>,
     /// Admins only: the library it goes to (else routed by library rules).
     #[serde(default)]
@@ -52,6 +58,11 @@ struct NewRequest {
 async fn create(State(s): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewRequest>) -> AppResult<Json<Request>> {
     if b.media_type == "movie" && b.seasons.is_some() {
         return Err(bad("seasons only apply to series"));
+    }
+    if b.media_type == "music" {
+        let mbid = b.mbid.ok_or_else(|| bad("a music request needs the artist's mbid"))?;
+        let r = crate::music_requests::create(&s, &u, &mbid, b.albums).await?;
+        return Ok(Json(requests::to_api(&s, r).await?));
     }
     let library = if u.is_admin() { b.library_id } else { None };
     let r = requests::create(&s, &u, &b.media_type, b.tmdb_id, b.seasons, library).await?;

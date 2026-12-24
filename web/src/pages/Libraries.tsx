@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Library, LibraryMove, LibraryRule, MediaType, QualityProfile } from "../api/types";
+import type { Library, LibraryKind, LibraryMove, LibraryRule, MediaType, QualityProfile } from "../api/types";
 import { Icons } from "../components/icons";
 import { Badge, Button, Checkbox, Field, Loading, Modal, QueryView, Toggle } from "../components/ui";
 import { formatBytes } from "../lib/format";
@@ -10,12 +10,14 @@ import { kindLabel, libraryOf, useLibraries } from "../lib/libraries";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import AddMedia from "./AddMedia";
+import AddArtist from "./AddArtist";
+import Artists from "./Artists";
 import Movies from "./Movies";
 import SeriesList from "./SeriesList";
 import NotFound from "./NotFound";
 
 const icon = (name: string) => (Icons as Record<string, React.ReactNode>)[name] ?? Icons.movies;
-const invalidateLibrary = [["libraries"], ["rootfolders"], ["movies"], ["series"], ["discover"]];
+const invalidateLibrary = [["libraries"], ["rootfolders"], ["movies"], ["series"], ["artists"], ["discover"]];
 
 // ---------- Pages ----------
 
@@ -26,6 +28,7 @@ export function LibraryPage({ add = false }: { add?: boolean }) {
   if (libs.isPending) return <Loading />;
   const lib = libs.data?.find((l) => l.slug === slug);
   if (!lib) return libs.data ? <NotFound /> : <Navigate to="/movies" replace />;
+  if (lib.kind === "music") return add ? <AddArtist library={lib} /> : <Artists key={lib.id} library={lib} />;
   if (add) return <AddMedia kind={lib.kind} library={lib} />;
   return lib.kind === "movie" ? <Movies key={lib.id} library={lib} /> : <SeriesList key={lib.id} library={lib} />;
 }
@@ -219,11 +222,15 @@ function ruleShort(r: LibraryRule) {
   return [r.genres.join("/"), r.languages.join("/"), r.keywords.join("/"), r.certifications.length ? `rated ${r.certifications.join("/")}` : ""].filter(Boolean).join(" · ");
 }
 
-function LibraryDialog({ existing, kind, profiles, onClose }: { existing: Library | null; kind: MediaType; profiles: QualityProfile[]; onClose: () => void }) {
+const defaultIcon = (k: LibraryKind) => (k === "tv" ? "tv" : k === "music" ? "music" : "movies");
+
+function LibraryDialog({ existing, kind, profiles: allProfiles, onClose }: { existing: Library | null; kind: LibraryKind; profiles: QualityProfile[]; onClose: () => void }) {
   const meta = useQuery({ queryKey: ["libraries", "meta"], queryFn: api.libraries.meta, staleTime: Infinity });
   const [name, setName] = useState(existing?.name ?? "");
-  const [k, setK] = useState<MediaType>(existing?.kind ?? kind);
-  const [iconName, setIconName] = useState(existing?.icon ?? (kind === "tv" ? "tv" : "movies"));
+  const [k, setK] = useState<LibraryKind>(existing?.kind ?? kind);
+  // Music libraries use music profiles; the others video ones.
+  const profiles = allProfiles.filter((p) => (p.kind === "audio") === (k === "music"));
+  const [iconName, setIconName] = useState(existing?.icon ?? defaultIcon(kind));
   const [profile, setProfile] = useState<number | null>(existing?.quality_profile_id ?? null);
   const [anime, setAnime] = useState(existing?.anime ?? false);
   const [isDefault, setIsDefault] = useState(existing?.is_default ?? false);
@@ -296,9 +303,19 @@ function LibraryDialog({ existing, kind, profiles, onClose }: { existing: Librar
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Anime Movies" autoFocus />
         </Field>
         <Field label="Kind" hint={existing ? "Can't change once created" : "What the library holds"}>
-          <select value={k} disabled={!!existing} onChange={(e) => setK(e.target.value as MediaType)}>
+          <select
+            value={k}
+            disabled={!!existing}
+            onChange={(e) => {
+              const next = e.target.value as LibraryKind;
+              if (iconName === defaultIcon(k)) setIconName(defaultIcon(next));
+              setProfile(null);
+              setK(next);
+            }}
+          >
             <option value="movie">Movies</option>
             <option value="tv">Series</option>
+            <option value="music">Music</option>
           </select>
         </Field>
         <Field label="Icon">
@@ -329,7 +346,7 @@ function LibraryDialog({ existing, kind, profiles, onClose }: { existing: Librar
             checked={isDefault}
             onChange={setIsDefault}
             disabled={existing?.is_default}
-            label={`Default ${k === "movie" ? "movie" : "series"} library (takes what no rule claims)`}
+            label={`Default ${k === "movie" ? "movie" : k === "music" ? "music" : "series"} library (takes what no rule claims)`}
           />
         </div>
       </div>
@@ -349,11 +366,19 @@ function LibraryDialog({ existing, kind, profiles, onClose }: { existing: Librar
       ) : (
         <>
           <p className="muted small">
-            New titles go to the first library whose rules match, going by TMDB. A title matches a rule when it fits every filled-in line
-            of it; any one rule is enough. Separate values with commas.
+            {k === "music"
+              ? "New artists go to the first library whose rules match their MusicBrainz genres. Separate genres with commas; any rule is enough."
+              : "New titles go to the first library whose rules match, going by TMDB. A title matches a rule when it fits every filled-in line of it; any one rule is enough. Separate values with commas."}
           </p>
           {rules.map((r, i) => (
             <div key={i} className="rule-box">
+              {k === "music" ? (
+                <div className="form-grid">
+                  <Field label="Genres" hint={genres.length ? `For example: ${genres.join(", ")}` : undefined} wide>
+                    <input value={csv(r.genres)} onChange={(e) => setRule(i, { genres: uncsv(e.target.value) })} placeholder="classical" />
+                  </Field>
+                </div>
+              ) : (
               <div className="form-grid">
                 <Field label="Genres" hint={genres.length ? `TMDB: ${genres.join(", ")}` : undefined} wide>
                   <input value={csv(r.genres)} onChange={(e) => setRule(i, { genres: uncsv(e.target.value) })} placeholder="Animation" />
@@ -368,6 +393,7 @@ function LibraryDialog({ existing, kind, profiles, onClose }: { existing: Librar
                   <input value={csv(r.keywords)} onChange={(e) => setRule(i, { keywords: uncsv(e.target.value) })} placeholder="concert, stand-up comedy" />
                 </Field>
               </div>
+              )}
               <Button variant="ghost" icon={Icons.trash} onClick={() => setRules((rs) => rs.filter((_, j) => j !== i))}>
                 Remove rule
               </Button>
@@ -436,7 +462,7 @@ export function LibrariesTab() {
   const [editing, setEditing] = useState<Library | "new" | null>(null);
   const [sorting, setSorting] = useState<MediaType | null>(null);
   const profileName = (id: number | null) => profiles.data?.find((p) => p.id === id)?.name;
-  const kinds: MediaType[] = ["movie", "tv"];
+  const kinds: LibraryKind[] = ["movie", "tv", "music"];
 
   return (
     <QueryView query={libs}>
@@ -457,8 +483,8 @@ export function LibrariesTab() {
             </div>
           </div>
           <p className="muted small">
-            New titles go to the first library whose rules match their TMDB details, else to the default. Libraries without a root folder are
-            off. “Sort” moves existing titles the rules claim.
+            New titles go to the first library whose rules match their TMDB details (artists: their MusicBrainz genres), else to the
+            default. Libraries without a root folder are off. “Sort” moves existing titles the rules claim.
           </p>
           <div className="table-wrap flush">
             <table className="table hover library-table">

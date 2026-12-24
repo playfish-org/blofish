@@ -21,12 +21,19 @@ pub struct QualityProfile {
     pub cutoff: String,
     #[serde(default = "yes")]
     pub upgrade_allowed: bool,
+    /// "video" or "audio", from its qualities (read-only).
+    #[serde(default)]
+    pub kind: String,
 }
 fn yes() -> bool {
     true
 }
 
 impl QualityProfile {
+    /// "audio" for a music profile, else "video".
+    pub fn kind_of(qualities: &[String]) -> &'static str {
+        if qualities.first().is_some_and(|q| quality::is_audio(q)) { "audio" } else { "video" }
+    }
     pub fn allows(&self, q: &str) -> bool {
         self.qualities.iter().any(|x| x == q)
     }
@@ -47,6 +54,9 @@ impl QualityProfile {
         if let Some(q) = self.qualities.iter().find(|q| !quality::is_valid_id(q)) {
             return Err(bad(format!("unknown quality {q}")));
         }
+        if self.qualities.iter().any(|q| quality::is_audio(q)) != self.qualities.iter().all(|q| quality::is_audio(q)) {
+            return Err(bad("a profile holds either video or music qualities, not both"));
+        }
         if !self.allows(&self.cutoff) {
             return Err(bad("cutoff must be one of the allowed qualities"));
         }
@@ -65,13 +75,8 @@ struct ProfileRow {
 
 impl From<ProfileRow> for QualityProfile {
     fn from(r: ProfileRow) -> Self {
-        QualityProfile {
-            id: r.id,
-            name: r.name,
-            qualities: serde_json::from_str(&r.qualities).unwrap_or_default(),
-            cutoff: r.cutoff,
-            upgrade_allowed: r.upgrade_allowed,
-        }
+        let qualities: Vec<String> = serde_json::from_str(&r.qualities).unwrap_or_default();
+        QualityProfile { id: r.id, name: r.name, kind: QualityProfile::kind_of(&qualities).into(), qualities, cutoff: r.cutoff, upgrade_allowed: r.upgrade_allowed }
     }
 }
 
@@ -85,24 +90,50 @@ pub async fn profile(db: &SqlitePool, id: i64) -> AppResult<QualityProfile> {
     Ok(row.into())
 }
 
-/// Seed default profiles on first start.
-pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM quality_profiles").fetch_one(db).await?;
-    if n > 0 {
-        return Ok(());
+/// A profile for movies or series (not a music one).
+pub async fn video_profile(db: &SqlitePool, id: i64) -> AppResult<QualityProfile> {
+    let p = profile(db, id).await.map_err(|_| bad("unknown quality profile"))?;
+    if p.kind != "video" {
+        return Err(bad(format!("{} is a music profile: pick a video profile", p.name)));
     }
-    let defaults: [(&str, &[&str], &str); 3] = [
-        ("HD-1080p", &["webdl-1080p", "webrip-1080p", "bluray-1080p", "hdtv-1080p"], "bluray-1080p"),
-        ("HD - 720p/1080p", &["hdtv-720p", "webrip-720p", "webdl-720p", "bluray-720p", "hdtv-1080p", "webrip-1080p", "webdl-1080p", "bluray-1080p"], "webdl-1080p"),
-        ("Ultra-HD", &["webdl-2160p", "webrip-2160p", "bluray-2160p", "remux-2160p"], "remux-2160p"),
-    ];
-    for (name, qs, cutoff) in defaults {
-        sqlx::query("INSERT INTO quality_profiles (name, qualities, cutoff, upgrade_allowed) VALUES (?, ?, ?, 1)")
-            .bind(name)
-            .bind(serde_json::to_string(qs)?)
-            .bind(cutoff)
-            .execute(db)
-            .await?;
+    Ok(p)
+}
+
+/// Seed default profiles: the video ones on first start, the music ones when there are none yet
+/// (first start, or the upgrade that added music, which also gives the Music library its default).
+pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
+    let existing = profiles(db).await?;
+    type Defaults<'a> = [(&'a str, &'a [&'a str], &'a str)];
+    let insert = |list: &'static Defaults<'static>| async move {
+        let mut ids = Vec::new();
+        for (name, qs, cutoff) in list {
+            let id = sqlx::query("INSERT INTO quality_profiles (name, qualities, cutoff, upgrade_allowed) VALUES (?, ?, ?, 1)")
+                .bind(name)
+                .bind(serde_json::to_string(qs)?)
+                .bind(cutoff)
+                .execute(db)
+                .await?
+                .last_insert_rowid();
+            ids.push(id);
+        }
+        anyhow::Ok(ids)
+    };
+    if !existing.iter().any(|p| p.kind == "video") {
+        const VIDEO: &Defaults = &[
+            ("HD-1080p", &["webdl-1080p", "webrip-1080p", "bluray-1080p", "hdtv-1080p"], "bluray-1080p"),
+            ("HD - 720p/1080p", &["hdtv-720p", "webrip-720p", "webdl-720p", "bluray-720p", "hdtv-1080p", "webrip-1080p", "webdl-1080p", "bluray-1080p"], "webdl-1080p"),
+            ("Ultra-HD", &["webdl-2160p", "webrip-2160p", "bluray-2160p", "remux-2160p"], "remux-2160p"),
+        ];
+        insert(VIDEO).await?;
+    }
+    if !existing.iter().any(|p| p.kind == "audio") {
+        const AUDIO: &Defaults = &[
+            ("Lossless", &["alac", "wav", "flac", "flac-24"], "flac"),
+            ("Any music", &["audio-unknown", "mp3-192", "mp3-vbr-v2", "mp3", "aac", "ogg", "mp3-256", "mp3-vbr-v0", "mp3-320", "alac", "wav", "flac", "flac-24"], "flac"),
+            ("MP3", &["mp3", "mp3-256", "mp3-vbr-v0", "mp3-320"], "mp3-320"),
+        ];
+        let ids = insert(AUDIO).await?;
+        sqlx::query("UPDATE libraries SET quality_profile_id = ? WHERE kind = 'music' AND quality_profile_id IS NULL").bind(ids[1]).execute(db).await?;
     }
     Ok(())
 }
@@ -286,10 +317,10 @@ pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> 
     if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM movies WHERE tmdb_id = ?").bind(o.tmdb_id).fetch_optional(&state.db).await? {
         return Err(AppError::Conflict(format!("movie is already in the library (id {id})")));
     }
-    profile(&state.db, o.quality_profile_id).await.map_err(|_| bad("unknown quality profile"))?;
+    video_profile(&state.db, o.quality_profile_id).await?;
     let root = root_folder(&state.db, o.root_folder_id).await.map_err(|_| bad("unknown root folder"))?;
     if root.media_type != "movie" {
-        return Err(bad("that root folder is for series"));
+        return Err(bad("that root folder isn't for movies"));
     }
     let d = state.tmdb().await.movie(o.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.release_date);
@@ -541,10 +572,10 @@ pub async fn add_series(state: &AppState, o: &AddSeriesOptions) -> AppResult<Ser
     if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(o.base.tmdb_id).fetch_optional(&state.db).await? {
         return Err(AppError::Conflict(format!("series is already in the library (id {id})")));
     }
-    profile(&state.db, o.base.quality_profile_id).await.map_err(|_| bad("unknown quality profile"))?;
+    video_profile(&state.db, o.base.quality_profile_id).await?;
     let root = root_folder(&state.db, o.base.root_folder_id).await.map_err(|_| bad("unknown root folder"))?;
     if root.media_type != "tv" {
-        return Err(bad("that root folder is for movies"));
+        return Err(bad("that root folder isn't for series"));
     }
     let d = state.tmdb().await.tv(o.base.tmdb_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
     let year = tmdb::year_of(&d.first_air_date);
@@ -680,8 +711,10 @@ mod tests {
 
     #[test]
     fn profile_logic() {
-        let p = QualityProfile { id: 1, name: "x".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true };
+        let p = QualityProfile { id: 1, name: "x".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true, kind: String::new() };
         assert!(p.validate().is_ok());
+        let mixed = QualityProfile { qualities: vec!["webdl-1080p".into(), "flac".into()], ..p.clone() };
+        assert!(mixed.validate().is_err());
         assert!(p.wants_upgrade("webdl-1080p"));
         assert!(!p.wants_upgrade("bluray-1080p"));
         assert!(!p.wants_upgrade("remux-1080p"));

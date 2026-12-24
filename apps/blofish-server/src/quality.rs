@@ -1,4 +1,6 @@
-//! The quality ladder. Rank decides "better": a higher rank is preferred.
+//! The quality ladders. Rank decides "better": a higher rank is preferred. Video and audio
+//! qualities share one list (audio ranks start at 100) but are only ever compared within a kind:
+//! a quality profile holds qualities of one kind.
 
 use serde::Serialize;
 
@@ -9,11 +11,19 @@ pub struct Quality {
     pub resolution: u32,
     pub source: &'static str,
     pub rank: u32,
+    /// "video" or "audio".
+    pub kind: &'static str,
 }
 
 macro_rules! q {
     ($id:literal, $name:literal, $res:literal, $src:literal, $rank:literal) => {
-        Quality { id: $id, name: $name, resolution: $res, source: $src, rank: $rank }
+        Quality { id: $id, name: $name, resolution: $res, source: $src, rank: $rank, kind: "video" }
+    };
+}
+
+macro_rules! a {
+    ($id:literal, $name:literal, $src:literal, $rank:literal) => {
+        Quality { id: $id, name: $name, resolution: 0, source: $src, rank: $rank, kind: "audio" }
     };
 }
 
@@ -43,7 +53,28 @@ pub const ALL: &[Quality] = &[
     q!("webdl-2160p", "WEBDL-2160p", 2160, "webdl", 21),
     q!("bluray-2160p", "Bluray-2160p", 2160, "bluray", 22),
     q!("remux-2160p", "Remux-2160p", 2160, "remux", 23),
+    // Music, as Lidarr ranks it. "MP3" is an MP3 release that doesn't say its bitrate (most scene
+    // releases: usually V0 or 320). "Unknown audio" names no format at all; once imported, the
+    // files' own quality is recorded.
+    a!("audio-unknown", "Unknown audio", "unknown", 100),
+    a!("mp3-128", "MP3-128", "lossy", 101),
+    a!("mp3-192", "MP3-192", "lossy", 102),
+    a!("mp3-vbr-v2", "MP3-VBR-V2", "lossy", 103),
+    a!("mp3", "MP3", "lossy", 104),
+    a!("aac", "AAC", "lossy", 105),
+    a!("ogg", "OGG Vorbis/Opus", "lossy", 106),
+    a!("mp3-256", "MP3-256", "lossy", 107),
+    a!("mp3-vbr-v0", "MP3-VBR-V0", "lossy", 108),
+    a!("mp3-320", "MP3-320", "lossy", 109),
+    a!("alac", "ALAC", "lossless", 110),
+    a!("wav", "WAV", "lossless", 111),
+    a!("flac", "FLAC", "lossless", 112),
+    a!("flac-24", "FLAC 24bit", "lossless", 113),
 ];
+
+pub fn is_audio(id: &str) -> bool {
+    by_id(id).kind == "audio"
+}
 
 pub const UNKNOWN: Quality = ALL[0];
 
@@ -118,5 +149,11 @@ mod tests {
         assert_eq!(from_parts("", 0).id, "unknown");
         assert_eq!(from_parts("", 720).id, "webdl-720p");
         assert_eq!(from_parts("cam", 1080).id, "cam");
+    }
+
+    #[test]
+    fn kinds() {
+        assert!(is_audio("flac") && !is_audio("bluray-1080p") && !is_audio("unknown"));
+        assert!(ALL.iter().filter(|q| q.kind == "audio").all(|q| q.rank >= 100));
     }
 }

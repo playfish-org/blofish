@@ -6,6 +6,7 @@ use crate::error::{bad, AppError, AppResult};
 use crate::history;
 use crate::indexers::{self, Query, QueryKind, Release};
 use crate::library::{self, EpisodeRow, MovieRow, SeriesRow};
+use crate::music::{self, AlbumRow, ArtistRow};
 use crate::searches::{Guard, NewSearch};
 use crate::state::AppState;
 use futures::future::join_all;
@@ -34,6 +35,7 @@ pub enum GrabTarget {
     None,
     Movie(i64),
     Episodes { series_id: i64, episode_ids: Vec<i64> },
+    Album { artist_id: i64, album_id: i64 },
 }
 
 pub async fn blocklist(state: &AppState) -> AppResult<Blocklist> {
@@ -117,6 +119,7 @@ pub async fn search_movie(state: &AppState, movie_id: i64, source: Source) -> Ap
         media_type: "movie",
         movie_id: Some(movie_id),
         series_id: None,
+        artist_id: None,
         source: source.as_str(),
     });
     let r = async {
@@ -267,6 +270,7 @@ pub async fn search_series(state: &AppState, series_id: i64, scope: TvScope, sou
         media_type: "tv",
         movie_id: None,
         series_id: Some(series_id),
+        artist_id: None,
         source: source.as_str(),
     });
     let r = search_wanted(state, &s, &all, wanted, explicit, scope, source).await;
@@ -340,10 +344,114 @@ async fn search_wanted(
     Ok((grabbed, notes.join("; ")))
 }
 
+// ------------------------------------------------------------------ music
+
+fn album_query(artist: &ArtistRow, album: &AlbumRow) -> Query {
+    Query {
+        kind: QueryKind::Music,
+        q: Some(format!("{} {}", query_title(&artist.name), query_title(&album.title))),
+        artist: Some(artist.name.clone()),
+        album: Some(album.title.clone()),
+        ..Default::default()
+    }
+}
+
+/// Search for an album and judge every release.
+pub async fn album_releases(state: &AppState, album_id: i64, source: Source) -> AppResult<(ArtistRow, AlbumRow, Vec<Release>)> {
+    let album = music::album_row(&state.db, album_id).await?;
+    let artist = music::artist_row(&state.db, album.artist_id).await?;
+    let profile = library::profile(&state.db, artist.quality_profile_id).await?;
+    log_search(state, source).await;
+    let mut rels = query_all(state, &album_query(&artist, &album)).await?;
+    let files = music::album_files(&state.db, Some(artist.id)).await?.remove(&album.id).unwrap_or_default();
+    let bl = blocklist(state).await?;
+    let min_seeders = state.settings().await.min_seeders as i64;
+    let c = Common { profile: &profile, blocklist: &bl, min_seeders };
+    for r in &mut rels {
+        r.quality = crate::music_release::detect_quality(&r.title).into();
+        let rej = decision::evaluate_album(r, &artist, &album, &files, &c);
+        r.approved = Some(rej.is_empty());
+        r.rejections = Some(rej);
+    }
+    decision::rank(&mut rels);
+    sqlx::query("UPDATE albums SET last_search_at = ? WHERE id = ?").bind(db::now()).bind(album.id).execute(&state.db).await?;
+    Ok((artist, album, rels))
+}
+
+/// Automatic album search: grab the best approved release, if any.
+pub async fn search_album(state: &AppState, album_id: i64, source: Source) -> AppResult<(Option<Release>, String)> {
+    if music::downloading_album_ids(&state.db).await?.contains(&album_id) {
+        return Ok((None, "already downloading".into()));
+    }
+    let album = music::album_row(&state.db, album_id).await?;
+    let artist = music::artist_row(&state.db, album.artist_id).await?;
+    let tracked = state.searches.start(NewSearch {
+        title: artist.name.clone(),
+        scope: Some(album.display()),
+        media_type: "music",
+        movie_id: None,
+        series_id: None,
+        artist_id: Some(artist.id),
+        source: source.as_str(),
+    });
+    let r = async {
+        let (artist, album, rels) = album_releases(state, album_id, source).await?;
+        let total = rels.len();
+        match rels.into_iter().find(|r| r.approved == Some(true)) {
+            Some(best) => {
+                grab(state, &best, GrabTarget::Album { artist_id: artist.id, album_id: album.id }).await?;
+                Ok((Some(best.clone()), format!("grabbed {}", best.title)))
+            }
+            None => Ok((None, format!("no acceptable release among {total} results"))),
+        }
+    }
+    .await;
+    finish(tracked, &r, |(grabbed, _)| grabbed.is_some());
+    r
+}
+
+/// Search for an artist's wanted albums (monitored, out, missing or below the cutoff), newest
+/// first, a few at a time.
+pub async fn search_artist(state: &AppState, artist_id: i64, source: Source) -> AppResult<(usize, String)> {
+    const MAX_ALBUM_SEARCHES: usize = 10;
+    let artist = music::artist_row(&state.db, artist_id).await?;
+    let profile = library::profile(&state.db, artist.quality_profile_id).await?;
+    let files = music::album_files(&state.db, Some(artist_id)).await?;
+    let busy = music::downloading_album_ids(&state.db).await?;
+    let wanted: Vec<music::AlbumRow> = music::albums(&state.db, artist_id)
+        .await?
+        .into_iter()
+        .rev()
+        .filter(|a| a.monitored && a.released() && !busy.contains(&a.id))
+        .filter(|a| music::album_wanted(&files.get(&a.id).cloned().unwrap_or_default(), &profile))
+        .collect();
+    if wanted.is_empty() {
+        return Ok((0, "nothing wanted".into()));
+    }
+    let mut grabbed = 0;
+    let mut notes = Vec::new();
+    for a in wanted.iter().take(MAX_ALBUM_SEARCHES) {
+        match search_album(state, a.id, source).await {
+            Ok((Some(_), _)) => grabbed += 1,
+            Ok((None, _)) => {}
+            Err(e) => notes.push(format!("{}: {e}", a.title)),
+        }
+    }
+    let mut msg = format!("searched {} album(s), grabbed {grabbed}", wanted.len().min(MAX_ALBUM_SEARCHES));
+    if wanted.len() > MAX_ALBUM_SEARCHES {
+        msg.push_str("; the rest will be picked up later");
+    }
+    if !notes.is_empty() {
+        msg.push_str(&format!("; {}", notes.join("; ")));
+    }
+    Ok((grabbed, msg))
+}
+
 // ------------------------------------------------------------------ grab
 
 pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResult<i64> {
     let _guard = state.import_lock.lock().await;
+    let mut music_target: (Option<i64>, Vec<i64>) = (None, vec![]);
     let (media_type, category, movie_id, series_id, episode_ids, label) = match &target {
         GrabTarget::Movie(id) => {
             if library::active_download_movie_ids(&state.db).await?.contains(id) {
@@ -359,6 +467,18 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
             }
             let s = library::series_row(&state.db, *series_id).await?;
             ("tv", "tv", None, Some(*series_id), episode_ids.clone(), s.title)
+        }
+        GrabTarget::Album { artist_id, album_id } => {
+            if music::downloading_album_ids(&state.db).await?.contains(album_id) {
+                return Err(AppError::Conflict("album is already downloading".into()));
+            }
+            let a = music::album_row(&state.db, *album_id).await?;
+            let artist = music::artist_row(&state.db, *artist_id).await?;
+            if a.artist_id != artist.id {
+                return Err(bad("that album isn't by that artist"));
+            }
+            music_target = (Some(artist.id), vec![a.id]);
+            ("music", "music", None, None, vec![], format!("{} - {}", artist.name, a.display()))
         }
         GrabTarget::None => ("movie", "manual", None, None, vec![], r.title.clone()),
     };
@@ -384,8 +504,8 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
     let status = if matches!(target, GrabTarget::None) { "removed" } else { "downloading" };
     let now = db::now();
     let id = sqlx::query(
-        "INSERT INTO downloads (info_hash, title, guid, indexer, media_type, movie_id, series_id, episode_ids, quality, size, status, added_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO downloads (info_hash, title, guid, indexer, media_type, movie_id, series_id, episode_ids, quality, size, status, added_at, updated_at, artist_id, album_ids)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(&info.info_hash)
     .bind(&r.title)
@@ -400,10 +520,12 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
     .bind(status)
     .bind(&now)
     .bind(&now)
+    .bind(music_target.0)
+    .bind(serde_json::to_string(&music_target.1).unwrap())
     .execute(&state.db)
     .await?
     .last_insert_rowid();
-    history::add(
+    history::add_music(
         &state.db,
         history::Entry {
             event: "grabbed",
@@ -414,6 +536,8 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
             title: label,
             message: format!("{} from {} ({})", r.title, r.indexer, r.quality.name),
         },
+        music_target.0,
+        music_target.1.first().copied(),
     )
     .await;
     tracing::info!(release = %r.title, indexer = %r.indexer, "grabbed");

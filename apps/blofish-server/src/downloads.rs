@@ -27,11 +27,18 @@ pub struct DownloadRow {
     pub error: Option<String>,
     pub added_at: String,
     pub updated_at: String,
+    #[sqlx(default)]
+    pub artist_id: Option<i64>,
+    #[sqlx(default)]
+    pub album_ids: String,
 }
 
 impl DownloadRow {
     pub fn episode_ids(&self) -> Vec<i64> {
         serde_json::from_str(&self.episode_ids).unwrap_or_default()
+    }
+    pub fn album_ids(&self) -> Vec<i64> {
+        serde_json::from_str(&self.album_ids).unwrap_or_default()
     }
 }
 
@@ -106,13 +113,18 @@ async fn label(state: &AppState, dl: &DownloadRow) -> String {
         && let Ok(s) = crate::library::series_row(&state.db, id).await {
             return s.title;
         }
+    if let Some(id) = dl.artist_id
+        && let Ok(a) = crate::music::artist_row(&state.db, id).await
+    {
+        return a.name;
+    }
     dl.title.clone()
 }
 
 /// Mark failed; optionally blocklist the release and look for another one.
 pub async fn fail(state: &AppState, dl: &DownloadRow, msg: &str, blocklist_and_retry: bool) {
     set_status(state, dl.id, "failed", Some(msg)).await;
-    history::add(
+    history::add_music(
         &state.db,
         history::Entry {
             event: "download_failed",
@@ -123,6 +135,8 @@ pub async fn fail(state: &AppState, dl: &DownloadRow, msg: &str, blocklist_and_r
             title: label(state, dl).await,
             message: format!("{}: {msg}", dl.title),
         },
+        dl.artist_id,
+        dl.album_ids().first().copied(),
     )
     .await;
     if blocklist_and_retry {
@@ -161,6 +175,8 @@ pub fn retry_search(state: &AppState, dl: &DownloadRow) {
                 TvScope { season, episode_id: None }
             };
             search::search_series(&state, series_id, scope, Source::Auto).await.map(|(_, m)| m)
+        } else if let Some(album_id) = dl.album_ids().first().copied() {
+            search::search_album(&state, album_id, Source::Auto).await.map(|(_, m)| m)
         } else {
             return;
         };
@@ -182,6 +198,8 @@ pub struct QueueItem {
     pub movie_id: Option<i64>,
     pub series_id: Option<i64>,
     pub episode_ids: Vec<i64>,
+    pub artist_id: Option<i64>,
+    pub album_ids: Vec<i64>,
     pub media_title: String,
     pub quality: crate::quality::Quality,
     pub size: i64,
@@ -197,6 +215,12 @@ pub struct QueueItem {
 
 pub async fn media_title(state: &AppState, dl: &DownloadRow) -> String {
     let base = label(state, dl).await;
+    if dl.artist_id.is_some()
+        && let Some(id) = dl.album_ids().first()
+        && let Ok(a) = crate::music::album_row(&state.db, *id).await
+    {
+        return format!("{base} - {}", a.display());
+    }
     let eps = dl.episode_ids();
     if dl.series_id.is_some() && !eps.is_empty() {
         let mut rows = Vec::new();
@@ -224,6 +248,8 @@ pub fn queue_item(dl: DownloadRow, t: Option<&TorrentInfo>, media_title: String)
     let state_name = t.map(|t| serde_json::to_value(t.state).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
     QueueItem {
         episode_ids: dl.episode_ids(),
+        album_ids: dl.album_ids(),
+        artist_id: dl.artist_id,
         id: dl.id,
         info_hash: dl.info_hash,
         title: dl.title,
