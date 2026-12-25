@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/series/{id}/search", post(search_series))
         .route("/series/{id}/seasons/{season}/search", post(search_season))
         .route("/series/{id}/releases", get(series_releases))
-        .route("/episodes/{id}", put(update_episode))
+        .route("/episodes/{id}", get(get_episode).put(update_episode))
         .route("/episodes/{id}/search", post(search_episode))
         .route("/library/unmatched", get(unmatched))
         .route("/movies/{id}/rename", get(rename_movie_preview).post(rename_movie))
@@ -273,6 +273,11 @@ async fn monitor_season(State(s): State<AppState>, _a: Admin, Path((id, season))
     library::adopt(&s.db, "tv", id).await?;
     sqlx::query("UPDATE episodes SET monitored = ? WHERE series_id = ? AND season = ?").bind(b.monitored).bind(id).bind(season).execute(&s.db).await?;
     Ok(Json(library::series_detail(&s.db, id).await?))
+}
+
+async fn get_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Episode>> {
+    let e = library::episode_row(&s.db, id).await?;
+    Ok(Json(library::episode_api(e, &library::downloading_episode_ids(&s.db).await?)))
 }
 
 async fn update_episode(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>, Json(b): Json<Monitored>) -> AppResult<Json<Episode>> {

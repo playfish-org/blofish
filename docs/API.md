@@ -477,7 +477,7 @@ PUT /api/series/{id} `{ monitored?, quality_profile_id? }` → `Series`
 DELETE /api/series/{id}?delete_files=bool → 204
 POST /api/series/{id}/refresh → `SeriesDetail` (re-fetch episodes from TMDB)
 PUT /api/series/{id}/seasons/{season} `{ monitored }` → `SeriesDetail` (sets all its episodes)
-PUT /api/episodes/{id} `{ monitored }` → `Episode`
+GET /api/episodes/{id} → `Episode` · PUT /api/episodes/{id} `{ monitored }` → `Episode`
 POST /api/series/{id}/search → `{ grabbed: Release[]; message }` (all missing monitored episodes; prefers season packs)
 POST /api/series/{id}/seasons/{season}/search → `{ grabbed: Release[]; message }`
 POST /api/episodes/{id}/search → `{ grabbed: Release[]; message }`
