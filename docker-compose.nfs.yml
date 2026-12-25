@@ -22,6 +22,9 @@ services:
   blofish:
     volumes:
       - media:/data
+  playfish:
+    volumes:
+      - media:/data:ro
 
 volumes:
   media:
