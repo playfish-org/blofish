@@ -244,6 +244,11 @@ export const api = {
     resume: (hash: string) => post<void>(`/torrents/${hash}/resume`),
     remove: (hash: string, delete_files: boolean) => del(`/torrents/${hash}`, { delete_files }),
   },
+  keys: {
+    list: () => get<T.ApiKey[]>("/keys"),
+    create: (name: string) => post<T.CreatedApiKey>("/keys", { name }),
+    remove: (id: number) => del(`/keys/${id}`),
+  },
   system: {
     status: () => get<T.SystemStatus>("/system/status"),
     runTask: (name: string) => post<void>(`/system/tasks/${name}/run`),

@@ -92,12 +92,27 @@ pub struct CurrentUser(pub User);
 /// A logged-in admin.
 pub struct Admin(pub User);
 
+/// An API key from `X-Api-Key: <key>` or `Authorization: Bearer <key>`.
+fn api_key(parts: &Parts) -> Option<String> {
+    let h = |name| parts.headers.get(name).and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty());
+    h("x-api-key").or_else(|| h("authorization").and_then(|v| v.strip_prefix("Bearer "))).map(str::to_string)
+}
+
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let token = session_token(&jar).ok_or(AppError::Unauthorized)?;
-        user_for_token(state, &token).await?.map(CurrentUser).ok_or(AppError::Unauthorized)
+        if let Some(token) = session_token(&jar) {
+            return user_for_token(state, &token).await?.map(CurrentUser).ok_or(AppError::Unauthorized);
+        }
+        let key = api_key(parts).ok_or(AppError::Unauthorized)?;
+        let user = crate::api_keys::user_for_key(&state.db, &key).await?.ok_or(AppError::Unauthorized)?;
+        // Checked after the key, so a wrong key is always 401 and a right one learns what it may do.
+        let path = parts.extensions.get::<axum::extract::OriginalUri>().map_or(parts.uri.path(), |u| u.0.path());
+        if !crate::api_keys::allowed(&parts.method, path) {
+            return Err(AppError::Forbidden);
+        }
+        Ok(CurrentUser(user))
     }
 }
 

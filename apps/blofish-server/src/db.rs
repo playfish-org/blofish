@@ -31,6 +31,10 @@ async fn drop_root_folder_check(pool: &SqlitePool) -> anyhow::Result<()> {
     sqlx::query("PRAGMA foreign_keys = OFF").execute(&mut *conn).await?;
     let rebuilt = async {
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        // Dropping the table drops its triggers (the change log's): made again afterwards.
+        let triggers: Vec<String> = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'")
+            .fetch_all(&mut *tx)
+            .await?;
         for step in [
             "CREATE TABLE root_folders_new (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,6 +47,9 @@ async fn drop_root_folder_check(pool: &SqlitePool) -> anyhow::Result<()> {
             "ALTER TABLE root_folders_new RENAME TO root_folders",
         ] {
             sqlx::query(step).execute(&mut *tx).await?;
+        }
+        for sql in &triggers {
+            sqlx::query(sql).execute(&mut *tx).await?;
         }
         let broken: Vec<(String,)> = sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&mut *tx).await?;
         if !broken.is_empty() {
@@ -88,9 +95,26 @@ pub fn from_now(d: chrono::Duration) -> String {
     (chrono::Utc::now() + d).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// A new database in a folder of its own, for tests.
+#[cfg(test)]
+pub async fn test_pool() -> SqlitePool {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("blofish-test-db-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    connect(&dir).await.unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn root_folders_keep_their_change_triggers() {
+        let db = test_pool().await;
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'").fetch_one(&db).await.unwrap();
+        assert_eq!(n, 3);
+    }
 
     #[test]
     fn adopts_the_old_database() {

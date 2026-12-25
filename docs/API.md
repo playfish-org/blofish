@@ -5,6 +5,9 @@ set by `/api/auth/login` or `/api/auth/setup`; the frontend uses `fetch(..., {cr
 Errors: non-2xx status with body `{ "error": string }`. 401 = not logged in, 403 = not admin.
 Timestamps are ISO-8601 strings (UTC). IDs are integers.
 
+Other apps (Playfish) use an **API key** instead: `X-Api-Key: <key>` or `Authorization: Bearer <key>`.
+A key acts as the admin who made it, but only for reading the library (see "API keys and sync").
+
 Roles: `admin` can do everything; `user` can only use Discover and their own Requests
 (endpoints marked **[user]**). Everything else is admin-only.
 
@@ -519,7 +522,33 @@ DELETE /api/torrents/{hash}?delete_files=bool → 204
 
 ### System
 GET /api/system/status → `SystemStatus`
-POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `library_facts`, `plex_sync`, `definitions`)
+POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `library_facts`, `plex_sync`, `definitions`, `changes`)
+
+### API keys and sync
+Keys are made by an admin (Settings → Users → API keys); only a SHA-256 of each is stored, and the key is
+returned once, by POST. A key may only GET: `/movies`, `/series`, `/artists`, `/authors`, `/libraries`,
+`/{movies,series,episodes,artists,albums,authors,books}/{id}`, `/{albums,books}/{id}/cover`, `/img`,
+`/sync` and `/events`. Anything else is 403; an unknown key is 401.
+
+GET /api/keys → `ApiKey[]` · POST /api/keys `{name}` → `ApiKey & {key}` · DELETE /api/keys/{id} → 204 (admin, not by key)
+
+```ts
+interface ApiKey { id: number; name: string; prefix: string; username: string; created_at: string; last_used_at: string | null }
+```
+
+The **change log** holds the latest change of every movie, series, episode, artist, album, track, author,
+book, library and root folder, numbered by `seq` (triggers in migrations/0020_library_changes.sql, so every
+way the library changes is covered; columns like `last_search_at` don't count). Deletions are kept 30 days
+(task `changes`), so a client away longer starts over. Types are in web/src/api/generated (`SyncPage`,
+`LibraryChange`, `ChangeEntity`).
+
+- GET /api/sync?since={seq} → `SyncPage { seq, reset, changes, more }`. Without `since` (or too far behind)
+  `reset` is true: fetch the whole library, then carry on from the `seq` given (taken before the fetch, so
+  nothing is missed). `more`: ask again straight away. Fetch each changed item (or its `parent_id`) to see
+  what it is now; `deleted` items are gone.
+- GET /api/events → server-sent events: `ready` `{"seq":n}` on connecting, then `change` (data: a
+  `LibraryChange`, id: its seq) within about 2 s of each change, and `reset` `{"seq":n}` when the client must
+  fetch everything again. Resumes after `Last-Event-ID` or `?since=`.
 
 ## Image URLs
 `poster_url`/`backdrop_url` are absolute TMDB image URLs (`https://image.tmdb.org/t/p/w500/...` and `/w1280/...`).

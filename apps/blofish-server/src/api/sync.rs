@@ -1,0 +1,118 @@
+//! API keys, and keeping other apps in step with the library: GET /sync (catch up) and
+//! GET /events (live, as server-sent events).
+
+use crate::api_keys::{self, ApiKey};
+use crate::auth::Admin;
+use crate::changes;
+use crate::error::{bad, AppError, AppResult};
+use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::{delete, get};
+use axum::{Json, Router};
+use blofish_model::SyncPage;
+use futures::stream::{self, Stream, StreamExt};
+use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
+use std::time::Duration;
+
+/// How often /events looks for new changes.
+const POLL: Duration = Duration::from_secs(2);
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/keys", get(list_keys).post(create_key))
+        .route("/keys/{id}", delete(delete_key))
+        .route("/sync", get(sync))
+        .route("/events", get(events))
+}
+
+async fn list_keys(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<ApiKey>>> {
+    Ok(Json(api_keys::list(&s.db).await?))
+}
+
+#[derive(Deserialize)]
+struct NewKey {
+    name: String,
+}
+
+#[derive(Serialize)]
+struct CreatedKey {
+    /// The key itself: shown this once.
+    key: String,
+    #[serde(flatten)]
+    api_key: ApiKey,
+}
+
+async fn create_key(State(s): State<AppState>, Admin(user): Admin, Json(b): Json<NewKey>) -> AppResult<Json<CreatedKey>> {
+    let name = b.name.trim();
+    if name.is_empty() {
+        return Err(bad("give the key a name, e.g. the app that will use it"));
+    }
+    let (key, api_key) = api_keys::create(&s.db, user.id, name).await?;
+    Ok(Json(CreatedKey { key, api_key }))
+}
+
+async fn delete_key(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    if api_keys::delete(&s.db, id).await? { Ok(StatusCode::NO_CONTENT) } else { Err(AppError::NotFound) }
+}
+
+#[derive(Deserialize)]
+struct Since {
+    since: Option<i64>,
+}
+
+async fn sync(State(s): State<AppState>, _a: Admin, Query(q): Query<Since>) -> AppResult<Json<SyncPage>> {
+    Ok(Json(changes::sync(&s.db, q.since).await?))
+}
+
+/// Server-sent events: `ready` (data `{"seq": n}`) when connected, then `change` for each
+/// change (data: a LibraryChange; the event id is its seq), and `reset` (data `{"seq": n}`)
+/// when the client is too far behind and must fetch the whole library again. Resumes after the
+/// `Last-Event-ID` header (browsers send it when reconnecting) or `?since=`.
+async fn events(State(s): State<AppState>, _a: Admin, headers: HeaderMap, Query(q): Query<Since>) -> AppResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    let resume = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).or(q.since);
+    let (latest, pruned) = changes::position(&s.db).await?;
+    let (from, reset) = match resume {
+        Some(n) if changes::can_resume(n, latest, pruned) => (n, false),
+        Some(_) => (latest, true),
+        None => (latest, false),
+    };
+    let first = if reset { seq_event("reset", latest) } else { seq_event("ready", from) };
+
+    // Each step waits, then sends what changed since `last` (possibly nothing).
+    let later = stream::unfold((s, from), |(s, last)| async move {
+        tokio::time::sleep(POLL).await;
+        let (events, last) = match next(&s, last).await {
+            Ok(x) => x,
+            Err(e) => {
+                tracing::warn!("library events: {e}");
+                (vec![], last)
+            }
+        };
+        Some((stream::iter(events), (s, last)))
+    })
+    .flatten();
+    let all = stream::once(async move { first }).chain(later).map(Ok);
+    Ok(Sse::new(all).keep_alive(KeepAlive::default()))
+}
+
+/// The events after `last`, and the seq to carry on from.
+async fn next(s: &AppState, last: i64) -> anyhow::Result<(Vec<Event>, i64)> {
+    let (latest, pruned) = changes::position(&s.db).await?;
+    if last < pruned || last > latest {
+        return Ok((vec![seq_event("reset", latest)], latest));
+    }
+    let mut out = vec![];
+    let mut last = last;
+    for c in changes::after(&s.db, last).await? {
+        last = c.seq;
+        out.push(Event::default().event("change").id(c.seq.to_string()).json_data(&c)?);
+    }
+    Ok((out, last))
+}
+
+fn seq_event(name: &str, seq: i64) -> Event {
+    Event::default().event(name).data(format!("{{\"seq\":{seq}}}"))
+}

@@ -2,7 +2,7 @@ import { useDeferredValue, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { ColonReplacement, LibraryKind, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "../api/types";
+import type { ApiKey, ColonReplacement, CreatedApiKey, LibraryKind, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "../api/types";
 import { Icons } from "../components/icons";
 import { Badge, Button, Checkbox, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
 import { AUTH_KEY, useAuth } from "../lib/auth";
@@ -963,6 +963,15 @@ function UserDialog({ existing, onClose }: { existing: UserItem | null; onClose:
 }
 
 function UsersTab() {
+  return (
+    <>
+      <UsersPanel />
+      <ApiKeysPanel />
+    </>
+  );
+}
+
+function UsersPanel() {
   const { user: me } = useAuth();
   const q = useQuery({ queryKey: ["users"], queryFn: api.users.list });
   const [editing, setEditing] = useState<UserItem | "new" | null>(null);
@@ -1067,6 +1076,128 @@ function UsersTab() {
         />
       )}
     </section>
+  );
+}
+
+/** Keys for other apps (Playfish) to read the library with. */
+function ApiKeysPanel() {
+  const q = useQuery({ queryKey: ["api-keys"], queryFn: api.keys.list });
+  const [creating, setCreating] = useState(false);
+  const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const remove = useApiMutation((id: number) => api.keys.remove(id), {
+    invalidate: [["api-keys"]],
+    success: "Key revoked",
+    onSuccess: () => setRevoking(null),
+  });
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>API keys</h3>
+        <Button variant="primary" size="sm" icon={Icons.plus} onClick={() => setCreating(true)}>
+          New key
+        </Button>
+      </div>
+      <p className="muted small">
+        For other apps, such as a media player, to read your library and follow its changes. A key can only read: titles, episodes, music, books,
+        pictures and the change feed. It can't change anything, search indexers or see settings.
+      </p>
+      <QueryView query={q}>
+        {(keys) =>
+          keys.length === 0 ? (
+            <p className="muted small">No keys yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Key</th>
+                    <th className="hide-sm">Made by</th>
+                    <th className="hide-sm">Created</th>
+                    <th>Last used</th>
+                    <th className="col-actions" aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {keys.map((k) => (
+                    <tr key={k.id}>
+                      <td className="strong">{k.name}</td>
+                      <td>
+                        <code>{k.prefix}…</code>
+                      </td>
+                      <td className="hide-sm">{k.username}</td>
+                      <td className="hide-sm">{formatDate(k.created_at)}</td>
+                      <td>{k.last_used_at ? formatRelative(k.last_used_at) : <span className="muted">never</span>}</td>
+                      <td className="col-actions">
+                        <button className="icon-btn" title="Revoke" onClick={() => setRevoking(k)}>
+                          {Icons.trash}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </QueryView>
+      {creating && <NewKeyDialog onClose={() => setCreating(false)} />}
+      {revoking && (
+        <ConfirmDialog
+          title={`Revoke “${revoking.name}”?`}
+          message="Apps using this key stop getting in at once."
+          confirmLabel="Revoke"
+          loading={remove.isPending}
+          onConfirm={() => remove.mutate(revoking.id)}
+          onClose={() => setRevoking(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function NewKeyDialog({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState("Playfish");
+  const [made, setMade] = useState<CreatedApiKey | null>(null);
+  const [copied, setCopied] = useState(false);
+  const create = useApiMutation((n: string) => api.keys.create(n), { invalidate: [["api-keys"]], onSuccess: setMade });
+  const copy = () => {
+    if (!made) return;
+    void navigator.clipboard?.writeText(made.key).then(() => setCopied(true));
+  };
+  if (made) {
+    return (
+      <Modal title={`Key for ${made.name}`} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+        <p>Copy it now: it isn't shown again. If it's lost, revoke it and make another.</p>
+        <div className="input-row">
+          <input readOnly value={made.key} onFocus={(e) => e.target.select()} spellCheck={false} className="mono" />
+          <Button onClick={copy} icon={copied ? Icons.check : undefined}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+        <p className="muted small">
+          Apps send it in an <code>X-Api-Key</code> header (or <code>Authorization: Bearer …</code>).
+        </p>
+      </Modal>
+    );
+  }
+  return (
+    <Modal
+      title="New API key"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={create.isPending} disabled={!name.trim()} onClick={() => create.mutate(name.trim())}>
+            Create key
+          </Button>
+        </>
+      }
+    >
+      <Field label="Name" hint="Which app will use it">
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && create.mutate(name.trim())} />
+      </Field>
+    </Modal>
   );
 }
 

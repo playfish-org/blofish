@@ -10,6 +10,7 @@ mod music;
 mod requests;
 mod session;
 mod storage;
+mod sync;
 mod system;
 
 use crate::state::AppState;
@@ -28,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .merge(activity::routes())
         .merge(system::routes())
         .merge(storage::routes())
+        .merge(sync::routes())
         .fallback(|| async { crate::error::AppError::NotFound })
 }
 

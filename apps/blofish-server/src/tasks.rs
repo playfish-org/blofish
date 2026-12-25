@@ -22,6 +22,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("library_facts", "Look up titles for library sorting"),
     ("plex_sync", "Sync request availability"),
     ("definitions", "Update indexer definitions"),
+    ("changes", "Forget old library changes"),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -98,6 +99,7 @@ async fn interval_minutes(state: &AppState, name: &str) -> u32 {
         "library_facts" => 60,
         "plex_sync" => 60,
         "definitions" => 24 * 60,
+        "changes" => 24 * 60,
         _ => 0,
     }
 }
@@ -117,6 +119,7 @@ async fn run(state: &AppState, name: &str) -> anyhow::Result<String> {
         "library_facts" => crate::libraries::fill_facts(state).await,
         "plex_sync" => sync_requests(state).await,
         "definitions" => update_definitions(state).await,
+        "changes" => crate::changes::prune(&state.db).await,
         _ => Ok(String::new()),
     }
 }
