@@ -14,9 +14,11 @@ use crate::musicbrainz::{self, MusicBrainz};
 use crate::naming;
 use crate::quality;
 use crate::state::AppState;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
+
+pub use blofish_model::{Album, AlbumDetail, AlbumStatus, Artist, ArtistDetail, Track};
 
 /// Track lists older than this are fetched again by the nightly refresh.
 const TRACKS_MAX_AGE_DAYS: i64 = 30;
@@ -179,45 +181,20 @@ pub async fn album_files(db: &SqlitePool, artist_id: Option<i64>) -> AppResult<H
     Ok(out)
 }
 
-pub fn album_status(a: &AlbumRow, f: &AlbumFiles, downloading: bool) -> &'static str {
+pub fn album_status(a: &AlbumRow, f: &AlbumFiles, downloading: bool) -> AlbumStatus {
     if f.complete() {
-        "downloaded"
+        AlbumStatus::Downloaded
     } else if downloading {
-        "downloading"
+        AlbumStatus::Downloading
     } else if f.files > 0 {
-        "partial"
+        AlbumStatus::Partial
     } else if !a.released() {
-        "unreleased"
+        AlbumStatus::Unreleased
     } else {
-        "missing"
+        AlbumStatus::Missing
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Artist {
-    pub id: i64,
-    pub mbid: String,
-    pub name: String,
-    pub sort_name: String,
-    pub disambiguation: String,
-    pub artist_type: Option<String>,
-    pub country: Option<String>,
-    pub overview: String,
-    pub image_url: Option<String>,
-    pub backdrop_url: Option<String>,
-    pub genres: Vec<String>,
-    pub monitored: bool,
-    pub monitor_new: String,
-    pub quality_profile_id: i64,
-    pub root_folder_id: i64,
-    pub path: String,
-    /// Monitored albums, and how many of them are complete.
-    pub album_count: i64,
-    pub album_file_count: i64,
-    pub track_file_count: i64,
-    pub size_on_disk: i64,
-    pub added_at: String,
-}
 
 pub fn artist_api(r: ArtistRow, albums: &[AlbumRow], files: &HashMap<i64, AlbumFiles>) -> Artist {
     let mine: Vec<&AlbumRow> = albums.iter().filter(|a| a.artist_id == r.id).collect();
@@ -255,26 +232,6 @@ pub async fn artist(db: &SqlitePool, id: i64) -> AppResult<Artist> {
     Ok(artist_api(r, &albums, &files))
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Album {
-    pub id: i64,
-    pub artist_id: i64,
-    pub mbid: String,
-    pub title: String,
-    pub disambiguation: String,
-    pub album_type: String,
-    pub secondary_types: Vec<String>,
-    pub release_date: Option<String>,
-    pub year: Option<i64>,
-    pub cover_url: Option<String>,
-    pub monitored: bool,
-    pub status: &'static str,
-    /// 0 until the track list has been fetched.
-    pub track_count: i64,
-    pub track_file_count: i64,
-    pub size_on_disk: i64,
-    pub quality: Option<quality::Quality>,
-}
 
 pub fn album_api(a: AlbumRow, f: &AlbumFiles, downloading: bool) -> Album {
     Album {
@@ -284,7 +241,7 @@ pub fn album_api(a: AlbumRow, f: &AlbumFiles, downloading: bool) -> Album {
         track_count: f.tracks,
         track_file_count: f.files,
         size_on_disk: f.size,
-        quality: f.quality.as_deref().map(quality::by_id),
+        quality: f.quality.as_deref().map(|q| quality::by_id(q).into()),
         id: a.id,
         artist_id: a.artist_id,
         mbid: a.mbid,
@@ -297,12 +254,6 @@ pub fn album_api(a: AlbumRow, f: &AlbumFiles, downloading: bool) -> Album {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ArtistDetail {
-    #[serde(flatten)]
-    pub artist: Artist,
-    pub albums: Vec<Album>,
-}
 
 pub async fn artist_detail(db: &SqlitePool, id: i64) -> AppResult<ArtistDetail> {
     let r = artist_row(db, id).await?;
@@ -322,23 +273,7 @@ pub async fn artist_detail(db: &SqlitePool, id: i64) -> AppResult<ArtistDetail> 
     Ok(ArtistDetail { artist, albums })
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Track {
-    pub id: i64,
-    pub disc: i64,
-    pub number: i64,
-    pub title: String,
-    pub duration_ms: Option<i64>,
-    pub file: Option<MediaFile>,
-}
 
-#[derive(Debug, Clone, Serialize)]
-pub struct AlbumDetail {
-    #[serde(flatten)]
-    pub album: Album,
-    pub artist_name: String,
-    pub tracks: Vec<Track>,
-}
 
 pub async fn album_detail(db: &SqlitePool, id: i64) -> AppResult<AlbumDetail> {
     let a = album_row(db, id).await?;
@@ -356,7 +291,7 @@ pub async fn album_detail(db: &SqlitePool, id: i64) -> AppResult<AlbumDetail> {
                 file: t.file_path.as_ref().map(|p| MediaFile {
                     path: p.clone(),
                     size: t.file_size.unwrap_or(0),
-                    quality: quality::by_id(t.file_quality.as_deref().unwrap_or("unknown")),
+                    quality: quality::by_id(t.file_quality.as_deref().unwrap_or("unknown")).into(),
                     imported_at: t.file_imported_at.clone().unwrap_or_default(),
                 }),
                 id: t.id,
@@ -822,10 +757,10 @@ mod tests {
     fn statuses() {
         let a = album(Some("1997"), "Album", "[]");
         let f = |tracks, files| AlbumFiles { tracks, files, size: 0, quality: None };
-        assert_eq!(album_status(&a, &f(12, 12), false), "downloaded");
-        assert_eq!(album_status(&a, &f(12, 3), false), "partial");
-        assert_eq!(album_status(&a, &f(12, 3), true), "downloading");
-        assert_eq!(album_status(&a, &f(0, 0), false), "missing");
-        assert_eq!(album_status(&album(Some("2999"), "Album", "[]"), &f(0, 0), false), "unreleased");
+        assert_eq!(album_status(&a, &f(12, 12), false), AlbumStatus::Downloaded);
+        assert_eq!(album_status(&a, &f(12, 3), false), AlbumStatus::Partial);
+        assert_eq!(album_status(&a, &f(12, 3), true), AlbumStatus::Downloading);
+        assert_eq!(album_status(&a, &f(0, 0), false), AlbumStatus::Missing);
+        assert_eq!(album_status(&album(Some("2999"), "Album", "[]"), &f(0, 0), false), AlbumStatus::Unreleased);
     }
 }

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 torrent-api.workspace = true
+blofish-model = { workspace = true, features = ["sqlx"] }
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

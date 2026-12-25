@@ -7,11 +7,10 @@ use crate::error::{bad, AppError, AppResult};
 use crate::library::RootFolder;
 use crate::state::AppState;
 use crate::tmdb_details::Facts;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::SqlitePool;
 
-/// The kinds Blofish can manage.
-pub const KINDS: &[&str] = &["movie", "tv", "music", "audiobook", "book"];
+pub use blofish_model::{Library, Rule, KINDS};
 
 /// Icons a library can use (names in the web app's icon set).
 pub const ICONS: &[&str] = &["movies", "tv", "music", "headphones", "book", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
@@ -55,42 +54,15 @@ struct Row {
     built_in: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Library {
-    pub id: i64,
-    pub name: String,
-    pub slug: String,
-    pub kind: String,
-    pub icon: String,
-    pub position: i64,
-    pub is_default: bool,
-    pub anime: bool,
-    pub quality_profile_id: Option<i64>,
-    pub rules: Vec<Rule>,
-    pub built_in: bool,
-    pub root_folders: Vec<RootFolder>,
+
+
+/// Whether a title's TMDB facts let it into a library.
+pub trait Matches {
+    fn matches(&self, f: &Facts) -> bool;
 }
 
-/// One way into a library: every list that isn't empty must share a value with the title
-/// (case-insensitive). A rule with every list empty matches nothing.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct Rule {
-    #[serde(default)]
-    pub genres: Vec<String>,
-    #[serde(default)]
-    pub languages: Vec<String>,
-    #[serde(default)]
-    pub keywords: Vec<String>,
-    #[serde(default)]
-    pub certifications: Vec<String>,
-}
-
-impl Rule {
-    pub fn is_empty(&self) -> bool {
-        self.genres.is_empty() && self.languages.is_empty() && self.keywords.is_empty() && self.certifications.is_empty()
-    }
-
-    pub fn matches(&self, f: &Facts) -> bool {
+impl Matches for Rule {
+    fn matches(&self, f: &Facts) -> bool {
         let any = |want: &[String], have: &[String]| want.is_empty() || want.iter().any(|w| have.iter().any(|h| h.trim().eq_ignore_ascii_case(w.trim())));
         let one = |v: &Option<String>| v.iter().cloned().collect::<Vec<_>>();
         !self.is_empty()
@@ -101,8 +73,8 @@ impl Rule {
     }
 }
 
-impl Library {
-    pub fn matches(&self, f: &Facts) -> bool {
+impl Matches for Library {
+    fn matches(&self, f: &Facts) -> bool {
         self.rules.iter().any(|r| r.matches(f))
     }
 }

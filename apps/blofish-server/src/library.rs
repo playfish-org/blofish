@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
+pub use blofish_model::{Episode, EpisodeStatus, ListFacts, MediaFile, Movie, MovieStatus, RootFolder, SeasonGroup, Series, SeriesDetail};
+
 // ------------------------------------------------------------------ profiles
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,17 +153,6 @@ pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
 
 // ------------------------------------------------------------------ root folders
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
-pub struct RootFolder {
-    pub id: i64,
-    pub path: String,
-    pub media_type: String,
-    /// The library it belongs to (every root folder has one; NULL only before migration 0005).
-    #[sqlx(default)]
-    pub library_id: Option<i64>,
-    #[sqlx(skip)]
-    pub free_space: Option<u64>,
-}
 
 pub async fn root_folder(db: &SqlitePool, id: i64) -> AppResult<RootFolder> {
     Ok(sqlx::query_as("SELECT id, path, media_type, library_id FROM root_folders WHERE id = ?").bind(id).fetch_one(db).await?)
@@ -229,13 +220,6 @@ pub struct MovieRow {
     pub facts: Option<String>,
 }
 
-/// What the library pages filter and sort on, from the stored TMDB facts.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ListFacts {
-    pub genres: Vec<String>,
-    pub language: Option<String>,
-    pub certification: Option<String>,
-}
 
 pub fn list_facts(json: &Option<String>) -> ListFacts {
     let f: crate::tmdb_details::Facts = json.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
@@ -251,43 +235,16 @@ impl MovieRow {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaFile {
-    pub path: String,
-    pub size: i64,
-    pub quality: quality::Quality,
-    pub imported_at: String,
-}
 
 fn media_file(path: &Option<String>, size: Option<i64>, q: &Option<String>, at: &Option<String>) -> Option<MediaFile> {
     path.as_ref().map(|p| MediaFile {
         path: p.clone(),
         size: size.unwrap_or(0),
-        quality: quality::by_id(q.as_deref().unwrap_or("unknown")),
+        quality: quality::by_id(q.as_deref().unwrap_or("unknown")).into(),
         imported_at: at.clone().unwrap_or_default(),
     })
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Movie {
-    pub id: i64,
-    pub tmdb_id: i64,
-    pub imdb_id: Option<String>,
-    pub title: String,
-    pub year: Option<i64>,
-    pub overview: String,
-    pub poster_url: Option<String>,
-    pub backdrop_url: Option<String>,
-    pub monitored: bool,
-    pub quality_profile_id: i64,
-    pub root_folder_id: i64,
-    pub path: String,
-    pub status: &'static str,
-    pub file: Option<MediaFile>,
-    pub added_at: String,
-    #[serde(flatten)]
-    pub facts: ListFacts,
-}
 
 pub async fn active_download_movie_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
     Ok(sqlx::query_scalar(
@@ -299,11 +256,11 @@ pub async fn active_download_movie_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
 
 pub fn movie_api(r: MovieRow, downloading: &[i64]) -> Movie {
     let status = if downloading.contains(&r.id) {
-        "downloading"
+        MovieStatus::Downloading
     } else if r.file_path.is_some() {
-        "downloaded"
+        MovieStatus::Downloaded
     } else {
-        "missing"
+        MovieStatus::Missing
     };
     Movie {
         facts: list_facts(&r.facts),
@@ -441,56 +398,9 @@ impl EpisodeRow {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Series {
-    pub id: i64,
-    pub tmdb_id: i64,
-    pub title: String,
-    pub year: Option<i64>,
-    pub overview: String,
-    pub poster_url: Option<String>,
-    pub backdrop_url: Option<String>,
-    pub status: String,
-    pub monitored: bool,
-    pub quality_profile_id: i64,
-    pub root_folder_id: i64,
-    pub path: String,
-    pub episode_count: i64,
-    pub episode_file_count: i64,
-    pub added_at: String,
-    #[serde(flatten)]
-    pub facts: ListFacts,
-    /// Episode files on disk (set by the list; 0 elsewhere).
-    pub size_on_disk: i64,
-}
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Episode {
-    pub id: i64,
-    pub series_id: i64,
-    pub season: i64,
-    pub episode: i64,
-    pub title: String,
-    pub air_date: Option<String>,
-    pub overview: String,
-    pub monitored: bool,
-    pub status: &'static str,
-    pub file: Option<MediaFile>,
-}
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SeasonGroup {
-    pub season: i64,
-    pub monitored: bool,
-    pub episodes: Vec<Episode>,
-}
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SeriesDetail {
-    #[serde(flatten)]
-    pub series: Series,
-    pub seasons: Vec<SeasonGroup>,
-}
 
 pub fn series_api(r: SeriesRow, counts: (i64, i64)) -> Series {
     Series {
@@ -523,13 +433,13 @@ pub async fn downloading_episode_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
 
 pub fn episode_api(e: EpisodeRow, downloading: &[i64]) -> Episode {
     let status = if e.file_path.is_some() {
-        "downloaded"
+        EpisodeStatus::Downloaded
     } else if downloading.contains(&e.id) {
-        "downloading"
+        EpisodeStatus::Downloading
     } else if !e.aired() {
-        "unaired"
+        EpisodeStatus::Unaired
     } else {
-        "missing"
+        EpisodeStatus::Missing
     };
     Episode {
         file: media_file(&e.file_path, e.file_size, &e.file_quality, &e.file_imported_at),

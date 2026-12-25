@@ -15,6 +15,25 @@ pub struct Quality {
     pub kind: &'static str,
 }
 
+impl From<Quality> for blofish_model::Quality {
+    fn from(q: Quality) -> Self {
+        use blofish_model::QualityKind as K;
+        blofish_model::Quality {
+            id: q.id.into(),
+            name: q.name.into(),
+            resolution: q.resolution,
+            source: q.source.into(),
+            rank: q.rank,
+            kind: match q.kind {
+                "audio" => K::Audio,
+                "ebook" => K::Ebook,
+                "audiobook" => K::Audiobook,
+                _ => K::Video,
+            },
+        }
+    }
+}
+
 macro_rules! q {
     ($id:literal, $name:literal, $res:literal, $src:literal, $rank:literal) => {
         Quality { id: $id, name: $name, resolution: $res, source: $src, rank: $rank, kind: "video" }

@@ -12,9 +12,11 @@ use crate::music_release::words;
 use crate::openlibrary::OpenLibrary;
 use crate::quality;
 use crate::state::AppState;
-use serde::Serialize;
+
 use sqlx::SqlitePool;
 use std::collections::HashMap;
+
+pub use blofish_model::{Author, AuthorDetail, Book, BookStatus};
 
 pub fn is_local(key: &str) -> bool {
     key.starts_with("local:")
@@ -105,68 +107,23 @@ pub async fn books_of(db: &SqlitePool, author_id: i64) -> AppResult<Vec<BookRow>
 
 // ------------------------------------------------------------------ what the API returns
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Author {
-    pub id: i64,
-    pub kind: String,
-    pub key: String,
-    pub name: String,
-    /// "Asimov, Isaac" (the name when unknown).
-    pub sort_name: String,
-    pub overview: String,
-    pub image_url: Option<String>,
-    pub monitored: bool,
-    pub monitor_new: String,
-    pub quality_profile_id: i64,
-    pub root_folder_id: i64,
-    pub path: String,
-    /// Books on disk, and books known (on disk or monitored).
-    pub book_file_count: i64,
-    pub book_count: i64,
-    pub size_on_disk: i64,
-    pub linked: bool,
-    pub added_at: String,
-}
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Book {
-    pub id: i64,
-    pub author_id: i64,
-    pub key: String,
-    pub title: String,
-    pub subtitle: String,
-    pub series: Option<String>,
-    pub series_position: Option<String>,
-    pub release_date: Option<String>,
-    pub year: Option<i64>,
-    pub cover_url: Option<String>,
-    pub overview: String,
-    pub narrators: Vec<String>,
-    pub runtime_min: Option<i64>,
-    pub monitored: bool,
-    /// downloaded | downloading | missing | unreleased
-    pub status: &'static str,
-    pub file_path: Option<String>,
-    pub file_size: Option<i64>,
-    pub file_count: Option<i64>,
-    pub quality: Option<quality::Quality>,
-}
 
 pub fn book_api(b: BookRow, downloading: bool) -> Book {
     let status = if b.file_path.is_some() {
-        "downloaded"
+        BookStatus::Downloaded
     } else if downloading {
-        "downloading"
+        BookStatus::Downloading
     } else if !b.released() {
-        "unreleased"
+        BookStatus::Unreleased
     } else {
-        "missing"
+        BookStatus::Missing
     };
     Book {
         status,
         year: b.year(),
         narrators: serde_json::from_str(&b.narrators).unwrap_or_default(),
-        quality: b.file_quality.as_deref().filter(|_| b.file_path.is_some()).map(quality::by_id),
+        quality: b.file_quality.as_deref().filter(|_| b.file_path.is_some()).map(|q| quality::by_id(q).into()),
         id: b.id,
         author_id: b.author_id,
         key: b.key,
@@ -236,12 +193,6 @@ pub async fn author(db: &SqlitePool, id: i64) -> AppResult<Author> {
     Ok(author_api(a, c))
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct AuthorDetail {
-    #[serde(flatten)]
-    pub author: Author,
-    pub books: Vec<Book>,
-}
 
 pub async fn downloading_book_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
     Ok(sqlx::query_scalar("SELECT DISTINCT book_id FROM downloads WHERE book_id IS NOT NULL AND status IN ('queued','downloading','importing')").fetch_all(db).await?)
