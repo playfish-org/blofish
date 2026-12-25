@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 torrent-api.workspace = true
 blofish-model = { workspace = true, features = ["sqlx"] }
+blofish-images = { workspace = true, features = ["axum"] }
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true
@@ -40,4 +41,3 @@ unicode-normalization = "0.1.26"
 base64 = "0.23.1"
 lofty = "0.26.0"
 sha2 = "0.10"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
