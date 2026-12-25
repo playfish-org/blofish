@@ -69,6 +69,13 @@ pub struct SearchItem {
     pub vote_average: Option<f64>,
 }
 
+/// A YouTube video: watch at https://www.youtube.com/watch?v={key}.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Trailer {
+    pub key: String,
+    pub name: String,
+}
+
 /// One page of TMDB results. TMDB serves 20 per page and at most 500 pages.
 #[derive(Debug, Deserialize)]
 pub struct Paged<T> {
@@ -246,6 +253,37 @@ impl Tmdb {
     }
 
     /// TMDB's genre names for movies or TV (English).
+    /// The best trailer TMDB lists for a movie ("movie") or a series ("tv"): an official YouTube
+    /// trailer in English first, then any trailer, then a teaser.
+    pub async fn trailer(&self, kind: &str, id: i64) -> anyhow::Result<Option<Trailer>> {
+        #[derive(Deserialize)]
+        struct Videos {
+            results: Vec<Video>,
+        }
+        #[derive(Deserialize)]
+        struct Video {
+            key: String,
+            name: String,
+            site: String,
+            #[serde(rename = "type")]
+            kind: String,
+            #[serde(default)]
+            official: bool,
+            #[serde(default)]
+            iso_639_1: Option<String>,
+        }
+        let v: Videos = self.get(&format!("/{kind}/{id}/videos"), &[]).await?;
+        let score = |x: &Video| {
+            let kind = match x.kind.as_str() {
+                "Trailer" => 4,
+                "Teaser" => 2,
+                _ => 0,
+            };
+            kind + u8::from(x.official) * 2 + u8::from(x.iso_639_1.as_deref() == Some("en"))
+        };
+        Ok(v.results.into_iter().filter(|x| x.site == "YouTube" && score(x) >= 2).max_by_key(score).map(|x| Trailer { key: x.key, name: x.name }))
+    }
+
     pub async fn genres(&self, kind: &str) -> anyhow::Result<Vec<String>> {
         #[derive(Deserialize)]
         struct List {

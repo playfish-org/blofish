@@ -2,7 +2,7 @@
 
 use super::{Page, PageQuery};
 use crate::auth::Admin;
-use crate::error::{bad, AppResult};
+use crate::error::{bad, AppError, AppResult};
 use crate::history;
 use crate::indexers::Release;
 use crate::library::{self, AddOptions, AddSeriesOptions, Episode, Movie, MonitorMode, Series, SeriesDetail};
@@ -19,10 +19,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/movies", get(list_movies).post(add_movie))
         .route("/movies/{id}", get(get_movie).put(update_movie).delete(delete_movie))
+        .route("/movies/{id}/trailer", get(movie_trailer))
         .route("/movies/{id}/search", post(search_movie))
         .route("/movies/{id}/releases", get(movie_releases))
         .route("/series", get(list_series).post(add_series))
         .route("/series/{id}", get(get_series).put(update_series).delete(delete_series))
+        .route("/series/{id}/trailer", get(series_trailer))
         .route("/series/{id}/refresh", post(refresh_series))
         .route("/series/{id}/seasons/{season}", put(monitor_season))
         .route("/series/{id}/search", post(search_series))
@@ -69,6 +71,17 @@ async fn list_movies(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec
     let rows: Vec<library::MovieRow> = sqlx::query_as("SELECT * FROM movies ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
     let dl = library::active_download_movie_ids(&s.db).await?;
     Ok(Json(rows.into_iter().map(|r| library::movie_api(r, &dl)).collect()))
+}
+
+/// The best trailer TMDB has for a movie (404: none).
+async fn movie_trailer(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::tmdb::Trailer>> {
+    let m = library::movie_row(&s.db, id).await?;
+    s.tmdb().await.trailer("movie", m.tmdb_id).await.map_err(AppError::Internal)?.map(Json).ok_or(AppError::NotFound)
+}
+
+async fn series_trailer(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::tmdb::Trailer>> {
+    let tmdb_id: i64 = sqlx::query_scalar("SELECT tmdb_id FROM series WHERE id = ?").bind(id).fetch_one(&s.db).await?;
+    s.tmdb().await.trailer("tv", tmdb_id).await.map_err(AppError::Internal)?.map(Json).ok_or(AppError::NotFound)
 }
 
 async fn get_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Movie>> {

@@ -97,6 +97,7 @@ pub fn allowed(method: &axum::http::Method, path: &str) -> bool {
             r"(?:movies|series|artists|authors|libraries)",
             r"|(?:movies|series|episodes|artists|albums|authors|books)/\d+",
             r"|(?:albums|books)/\d+/cover",
+            r"|(?:movies|series)/\d+/trailer",
             r"|sync|events|img",
             r")/?$"
         ))
@@ -122,7 +123,7 @@ mod tests {
 
     #[test]
     fn what_keys_may_do() {
-        for p in ["/api/movies", "/movies", "/movies/12", "/series/3", "/episodes/9", "/artists", "/albums/4", "/albums/4/cover",
+        for p in ["/api/movies", "/movies", "/movies/12", "/movies/12/trailer", "/series/3/trailer", "/series/3", "/episodes/9", "/artists", "/albums/4", "/albums/4/cover",
             "/authors/2", "/books/7/cover", "/libraries", "/sync", "/events", "/img"]
         {
             assert!(allowed(&Method::GET, p), "{p}");
