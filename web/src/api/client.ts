@@ -190,6 +190,23 @@ export const api = {
     renamePreview: (id: number) => get<T.RenamePlan>(`/artists/${id}/rename`),
     rename: (id: number) => post<T.RenameOutcome>(`/artists/${id}/rename`),
   },
+  authors: {
+    list: (kind: "audiobook" | "book") => get<T.Author[]>("/authors", { kind }),
+    lookup: (kind: "audiobook" | "book", q: string) => get<T.AuthorLookup[]>("/authors/lookup", { kind, q }),
+    add: (a: T.NewAuthor) => post<T.Author>("/authors", a),
+    search: (id: number) => post<T.ArtistSearchResult>(`/authors/${id}/search`),
+    get: (id: number) => get<T.AuthorDetail>(`/authors/${id}`),
+    update: (id: number, u: { monitored?: boolean; quality_profile_id?: number; monitor_new?: "all" | "none" }) => put<T.Author>(`/authors/${id}`, u),
+    remove: (id: number) => del(`/authors/${id}`),
+    refresh: (id: number) => post<T.AuthorDetail>(`/authors/${id}/refresh`),
+  },
+  books: {
+    get: (id: number) => get<T.BookDetail>(`/books/${id}`),
+    setMonitored: (id: number, monitored: boolean) => put<T.Book>(`/books/${id}`, { monitored }),
+    progress: (kind: "audiobook" | "book") => get<T.BookProgress>("/books/progress", { kind }),
+    search: (id: number) => post<T.AlbumSearchResult>(`/books/${id}/search`),
+    releases: (id: number) => get<T.Release[]>(`/books/${id}/releases`),
+  },
   albums: {
     get: (id: number) => get<T.AlbumDetail>(`/albums/${id}`),
     setMonitored: (id: number, monitored: boolean) => put<T.AlbumDetail>(`/albums/${id}`, { monitored }),
@@ -230,5 +247,7 @@ export const api = {
   system: {
     status: () => get<T.SystemStatus>("/system/status"),
     runTask: (name: string) => post<void>(`/system/tasks/${name}/run`),
+    imageCache: () => get<T.ImageCacheStats>("/system/image-cache"),
+    clearImageCache: () => request<T.ImageCacheStats>("DELETE", "/system/image-cache"),
   },
 };

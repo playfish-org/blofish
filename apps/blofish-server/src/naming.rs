@@ -25,6 +25,8 @@ pub const ALBUM_TOKENS: &[&str] = &[
     "Album Title", "Album CleanTitle", "Album TitleThe", "Album Type", "Release Year", "Album MbId",
     "MediaInfo AudioCodec", "MediaInfo AudioBitsPerSample", "MediaInfo AudioSampleRate",
 ];
+pub const AUTHOR_TOKENS: &[&str] = &["Author Name", "Author CleanName", "Author NameThe", "Author SortName"];
+pub const BOOK_TOKENS: &[&str] = &["Book Title", "Book CleanTitle", "Book TitleThe", "Book Subtitle", "Series Title", "Series Position", "Release Year", "Narrator", "Quality Full"];
 pub const TRACK_TOKENS: &[&str] = &["track", "medium", "Track Title", "Track CleanTitle", "Quality Full", "Quality Title"];
 
 pub struct Movie<'a> {
@@ -100,6 +102,19 @@ pub struct Track<'a> {
     pub title: &'a str,
 }
 
+pub struct Author<'a> {
+    pub name: &'a str,
+}
+
+pub struct Book<'a> {
+    pub title: &'a str,
+    pub subtitle: &'a str,
+    pub series: Option<&'a str>,
+    pub position: Option<&'a str>,
+    pub year: Option<i64>,
+    pub narrator: Option<&'a str>,
+}
+
 // ------------------------------------------------------------------ names
 
 pub fn movie_folder(s: &Settings, m: &Movie) -> String {
@@ -165,6 +180,51 @@ pub fn track_file(s: &Settings, a: &Artist, b: &Album, t: &Track, discs: i64, qu
         "quality full" | "quality title" => Some(quality.to_string()),
         _ => album_value(b, k).or_else(|| artist_value(a, k)),
     })
+}
+
+pub fn author_folder(s: &Settings, a: &Author) -> String {
+    render(s, &s.author_folder_format, |t, _| author_value(a, t))
+}
+
+pub fn book_folder(s: &Settings, a: &Author, b: &Book) -> String {
+    render(s, &s.book_folder_format, |t, f| book_value(b, None, t, f).or_else(|| author_value(a, t)))
+}
+
+/// Without the extension: an ebook's file, or an audiobook that is one file.
+pub fn book_file(s: &Settings, a: &Author, b: &Book, quality: &str) -> String {
+    render(s, &s.book_file_format, |t, f| book_value(b, Some(quality), t, f).or_else(|| author_value(a, t)))
+}
+
+fn author_value(a: &Author, t: &str) -> Option<String> {
+    match t {
+        "author name" => Some(a.name.to_string()),
+        "author cleanname" => Some(clean_title(a.name)),
+        "author namethe" => Some(title_the(a.name)),
+        // "Isaac Asimov" → "Asimov, Isaac"
+        "author sortname" => Some(match a.name.rsplit_once(' ') {
+            Some((first, last)) => format!("{last}, {first}"),
+            None => a.name.to_string(),
+        }),
+        _ => None,
+    }
+}
+
+fn book_value(b: &Book, quality: Option<&str>, t: &str, f: Option<&str>) -> Option<String> {
+    match t {
+        "book title" => Some(b.title.to_string()),
+        "book cleantitle" => Some(clean_title(b.title)),
+        "book titlethe" => Some(title_the(b.title)),
+        "book subtitle" => Some(b.subtitle.to_string()).filter(|s| !s.is_empty()),
+        "series title" => b.series.map(String::from),
+        "series position" => b.position.map(|p| match (p.parse::<i64>(), f) {
+            (Ok(n), Some(_)) => pad(n, f),
+            _ => p.to_string(),
+        }),
+        "release year" => b.year.map(|y| y.to_string()),
+        "narrator" => b.narrator.map(String::from),
+        "quality full" | "quality title" => quality.map(String::from),
+        _ => None,
+    }
 }
 
 fn artist_value(a: &Artist, t: &str) -> Option<String> {
@@ -292,7 +352,7 @@ fn separator(token: &str) -> Option<char> {
 }
 
 fn known(key: &str) -> bool {
-    MOVIE_TOKENS.iter().chain(SERIES_TOKENS).chain(EPISODE_TOKENS).chain(ARTIST_TOKENS).chain(ALBUM_TOKENS).chain(TRACK_TOKENS).any(|t| normalise(t) == key)
+    MOVIE_TOKENS.iter().chain(SERIES_TOKENS).chain(EPISODE_TOKENS).chain(ARTIST_TOKENS).chain(ALBUM_TOKENS).chain(TRACK_TOKENS).chain(AUTHOR_TOKENS).chain(BOOK_TOKENS).any(|t| normalise(t) == key)
 }
 
 fn pad(n: i64, format: Option<&str>) -> String {
@@ -391,6 +451,11 @@ pub fn validate(s: &Settings) -> Vec<String> {
     check("Artist folder format", &s.artist_folder_format, &[ARTIST_TOKENS], &[ARTIST_NAME]);
     check("Album folder format", &s.album_folder_format, &[ARTIST_TOKENS, ALBUM_TOKENS], &[ALBUM_TITLE]);
     check("Track file format", &s.track_file_format, &[ARTIST_TOKENS, ALBUM_TOKENS, TRACK_TOKENS], &[&["track"]]);
+    const AUTHOR_NAME: &[&str] = &["Author Name", "Author CleanName", "Author NameThe", "Author SortName"];
+    const BOOK_TITLE: &[&str] = &["Book Title", "Book CleanTitle", "Book TitleThe"];
+    check("Author folder format", &s.author_folder_format, &[AUTHOR_TOKENS], &[AUTHOR_NAME]);
+    check("Book folder format", &s.book_folder_format, &[AUTHOR_TOKENS, BOOK_TOKENS], &[BOOK_TITLE]);
+    check("Book file format", &s.book_file_format, &[AUTHOR_TOKENS, BOOK_TOKENS], &[BOOK_TITLE]);
     check("Multi-disc track file format", &s.multi_disc_track_file_format, &[ARTIST_TOKENS, ALBUM_TOKENS, TRACK_TOKENS], &[&["track"], &["medium"]]);
     errors
 }
@@ -408,6 +473,9 @@ pub struct Examples {
     pub album_folder: String,
     pub track_file: String,
     pub multi_disc_track_file: String,
+    pub author_folder: String,
+    pub book_folder: String,
+    pub book_file: String,
     pub errors: Vec<String>,
 }
 
@@ -430,7 +498,12 @@ pub fn examples(s: &Settings) -> Examples {
         media: MediaInfo { codec: Some("FLAC".into()), bits: Some(24), sample_rate: Some(96000) },
     };
     let track = Track { disc: 2, number: 3, title: "Track Title (Live)" };
+    let author = Author { name: "Isaac Asimov" };
+    let book = Book { title: "The Book: Title", subtitle: "A Novel", series: Some("The Series"), position: Some("2"), year: Some(1951), narrator: Some("Scott Brick") };
     Examples {
+        author_folder: author_folder(s, &author),
+        book_folder: book_folder(s, &author, &book),
+        book_file: book_file(s, &author, &book, "EPUB") + ".epub",
         artist_folder: artist_folder(s, &artist),
         album_folder: album_folder(s, &artist, &album),
         track_file: track_file(s, &artist, &album, &track, 1, "FLAC") + ".flac",
@@ -468,6 +541,12 @@ mod tests {
         assert_eq!(e.album_folder, "Album - Title (2017)");
         assert_eq!(e.track_file, "03 - Track Title (Live).flac");
         assert_eq!(e.multi_disc_track_file, "2-03 - Track Title (Live).flac");
+        assert_eq!(e.author_folder, "Isaac Asimov");
+        assert_eq!(e.book_folder, "The Book - Title (1951)");
+        assert_eq!(e.book_file, "The Book - Title - Isaac Asimov.epub");
+        let s = Settings { book_folder_format: "{Series Title} {Series Position:00} - {Book Title}".into(), author_folder_format: "{Author SortName}".into(), ..settings() };
+        let ex = examples(&s);
+        assert_eq!((ex.author_folder.as_str(), ex.book_folder.as_str()), ("Asimov, Isaac", "The Series 02 - The Book - Title"));
         let s = Settings {
             album_folder_format: "({Release Year}) {Artist Name} - {Album Title} [{MediaInfo AudioBitsPerSample}Bit-{MediaInfo AudioSampleRate}kHz]".into(),
             track_file_format: "{track:00}. {Track Title}".into(),

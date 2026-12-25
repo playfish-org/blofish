@@ -1,5 +1,11 @@
 mod api;
+mod audible;
+mod audiobookshelf;
 mod auth;
+mod book_scan;
+mod book_import;
+mod book_release;
+mod books;
 mod cardigann;
 mod db;
 mod decision;
@@ -9,6 +15,7 @@ mod error;
 mod history;
 mod hunter;
 mod import;
+mod images;
 mod indexers;
 mod libraries;
 mod listenbrainz;
@@ -20,6 +27,7 @@ mod music_requests;
 mod music_scan;
 mod musicbrainz;
 mod naming;
+mod openlibrary;
 mod parser;
 mod plex;
 mod plex_auth;
@@ -60,6 +68,7 @@ async fn main() -> anyhow::Result<()> {
 
     let pool = db::connect(&config_dir).await?;
     cardigann::catalog::init(&config_dir);
+    images::init(&config_dir);
     library::seed_defaults(&pool).await?;
     let settings = settings::load(&pool).await?;
     cardigann::flaresolverr::configure(&settings.flaresolverr_url);

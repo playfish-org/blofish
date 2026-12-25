@@ -43,6 +43,7 @@ function MovieView({ m }: { m: Movie }) {
   return (
     <div className="detail">
       <MediaHero
+        kind="movie"
         title={m.title}
         year={m.year}
         posterUrl={m.poster_url}

@@ -12,6 +12,7 @@ import { formatDate } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { DiscoverCard } from "./Discover";
 import { requestable, SeasonPicker, useRequest } from "../components/RequestDialog";
+import { img } from "../lib/images";
 
 // ---------- formatting helpers ----------
 
@@ -53,7 +54,7 @@ function ProviderLogos({ providers, link, small }: { providers: WatchProvider[];
     <div className={`dd-providers${small ? " small" : ""}`}>
       {list.map((p) => {
         const body = p.logo_url ? (
-          <img src={p.logo_url} alt={p.name} loading="lazy" />
+          <img src={img(p.logo_url, 100) ?? undefined} alt={p.name} loading="lazy" />
         ) : (
           <span className="dd-provider-name">{p.name}</span>
         );
@@ -179,13 +180,13 @@ function Facts({ d }: { d: DiscoverDetail }) {
   );
 }
 
-function CastCard({ p }: { p: Person }) {
+function CastCard({ p, kind }: { p: Person; kind: MediaType }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="cast-card" title={p.character ? `${p.name} as ${p.character}` : p.name}>
       <div className="cast-photo">
         {p.profile_url && !failed ? (
-          <img src={p.profile_url} alt="" loading="lazy" onError={() => setFailed(true)} />
+          <img src={img(p.profile_url, 200, kind) ?? undefined} alt="" loading="lazy" onError={() => setFailed(true)} />
         ) : (
           <svg viewBox="0 0 24 24" aria-hidden>
             <circle cx="12" cy="9" r="4" />
@@ -230,7 +231,7 @@ function DetailView({ d }: { d: DiscoverDetail }) {
 
   return (
     <div className="detail dd">
-      <div className="hero dd-hero" style={d.backdrop_url ? { backgroundImage: `url(${d.backdrop_url})` } : undefined}>
+      <div className="hero dd-hero" style={d.backdrop_url ? { backgroundImage: `url("${img(d.backdrop_url, 1280, d.media_type)}")` } : undefined}>
         <div className="hero-shade" />
         <button className="hero-back icon-btn" onClick={() => navigate(-1)} aria-label="Back">
           {Icons.back}
@@ -238,7 +239,7 @@ function DetailView({ d }: { d: DiscoverDetail }) {
       </div>
       <div className="dd-wrap">
         <header className="dd-head">
-          <Poster url={d.poster_url} title={d.title} className="detail-poster dd-poster" />
+          <Poster url={d.poster_url} title={d.title} width={500} kind={d.media_type} className="detail-poster dd-poster" />
           <div className="dd-info">
             <div className="detail-badges">
               <span className={`type-chip type-${d.media_type}`}>{d.media_type === "movie" ? "Movie" : "Series"}</span>
@@ -351,7 +352,7 @@ function DetailView({ d }: { d: DiscoverDetail }) {
         {d.cast.length > 0 && (
           <Shelf title="Cast">
             {d.cast.map((p, i) => (
-              <CastCard key={`${p.name}-${i}`} p={p} />
+              <CastCard key={`${p.name}-${i}`} p={p} kind={d.media_type} />
             ))}
           </Shelf>
         )}

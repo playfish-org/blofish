@@ -88,6 +88,7 @@ function ArtistInfoView({ a }: { a: MusicArtistInfo }) {
   return (
     <div className="detail">
       <MediaHero
+        kind="music"
         square
         title={a.name}
         year={null}
@@ -159,7 +160,7 @@ function ArtistInfoView({ a }: { a: MusicArtistInfo }) {
                 return (
                   <label key={x.mbid} className={open(x) ? "album-row album-pick" : "album-row album-pick dim"}>
                     <input type="checkbox" checked={chosen.has(x.mbid)} disabled={!open(x)} onChange={() => toggle(x.mbid)} />
-                    <Poster url={x.cover_url} title={x.title} className="album-cover poster-square" />
+                    <Poster url={x.cover_url} title={x.title} className="album-cover poster-square" width={100} kind="music" />
                     <div className="min-w-0">
                       <div className="album-title">{x.title}</div>
                       <div className="album-meta muted small">

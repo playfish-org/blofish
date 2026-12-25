@@ -133,7 +133,40 @@ pub async fn sync(state: &AppState) -> anyhow::Result<String> {
         }
     }
     grabbed += sync_albums(state, &releases, &profiles, &bl, min_seeders).await?;
+    grabbed += sync_books(state, &releases, &profiles, &bl, min_seeders).await?;
     Ok(format!("{total} new releases, grabbed {grabbed}"))
+}
+
+/// Wanted books and audiobooks: every new release is tried against each.
+async fn sync_books(state: &AppState, releases: &[Release], profiles: &HashMap<i64, QualityProfile>, bl: &decision::Blocklist, min_seeders: i64) -> anyhow::Result<usize> {
+    let busy: HashSet<i64> = crate::books::downloading_book_ids(&state.db).await?.into_iter().collect();
+    let wanted: Vec<_> = crate::books::wanted_books(&state.db, false).await?.into_iter().chain(crate::books::wanted_books(&state.db, true).await?).filter(|(b, _)| !busy.contains(&b.id)).collect();
+    let mut grabbed = 0;
+    for (book, author) in &wanted {
+        let Some(profile) = profiles.get(&author.quality_profile_id) else { continue };
+        let c = Common { profile, blocklist: bl, min_seeders };
+        let audiobook = author.kind == "audiobook";
+        let mut approved: Vec<Release> = releases
+            .iter()
+            .filter(|r| r.season.is_none())
+            .filter_map(|r| {
+                let mut r = r.clone();
+                r.quality = crate::book_release::detect_quality(&r.title, audiobook).into();
+                decision::evaluate_book(&r, author, book, &c).is_empty().then(|| {
+                    r.approved = Some(true);
+                    r
+                })
+            })
+            .collect();
+        if approved.is_empty() {
+            continue;
+        }
+        decision::rank(&mut approved);
+        if search::grab(state, &approved[0], GrabTarget::Book { author_id: author.id, book_id: book.id }).await.is_ok() {
+            grabbed += 1;
+        }
+    }
+    Ok(grabbed)
 }
 
 /// Wanted albums: a release is tried against the albums of the artist its name starts with.

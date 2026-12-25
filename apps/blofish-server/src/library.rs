@@ -30,9 +30,9 @@ fn yes() -> bool {
 }
 
 impl QualityProfile {
-    /// "audio" for a music profile, else "video".
+    /// The kind of its qualities: "video", "audio" (music), "ebook" or "audiobook".
     pub fn kind_of(qualities: &[String]) -> &'static str {
-        if qualities.first().is_some_and(|q| quality::is_audio(q)) { "audio" } else { "video" }
+        qualities.first().map(|q| quality::by_id(q).kind).unwrap_or("video")
     }
     pub fn allows(&self, q: &str) -> bool {
         self.qualities.iter().any(|x| x == q)
@@ -54,8 +54,9 @@ impl QualityProfile {
         if let Some(q) = self.qualities.iter().find(|q| !quality::is_valid_id(q)) {
             return Err(bad(format!("unknown quality {q}")));
         }
-        if self.qualities.iter().any(|q| quality::is_audio(q)) != self.qualities.iter().all(|q| quality::is_audio(q)) {
-            return Err(bad("a profile holds either video or music qualities, not both"));
+        let kind = Self::kind_of(&self.qualities);
+        if self.qualities.iter().any(|q| quality::by_id(q).kind != kind) {
+            return Err(bad("a profile holds qualities of one kind: video, music, ebooks or audiobooks"));
         }
         if !self.allows(&self.cutoff) {
             return Err(bad("cutoff must be one of the allowed qualities"));
@@ -135,6 +136,16 @@ pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
         let ids = insert(AUDIO).await?;
         sqlx::query("UPDATE libraries SET quality_profile_id = ? WHERE kind = 'music' AND quality_profile_id IS NULL").bind(ids[1]).execute(db).await?;
     }
+    if !existing.iter().any(|p| p.kind == "ebook") {
+        const EBOOK: &Defaults = &[("Ebooks", &["ebook-unknown", "pdf", "mobi", "azw3", "epub"], "epub")];
+        let ids = insert(EBOOK).await?;
+        sqlx::query("UPDATE libraries SET quality_profile_id = ? WHERE kind = 'book' AND quality_profile_id IS NULL").bind(ids[0]).execute(db).await?;
+    }
+    if !existing.iter().any(|p| p.kind == "audiobook") {
+        const AUDIOBOOK: &Defaults = &[("Audiobooks", &["audiobook-unknown", "audiobook-mp3", "audiobook-m4b", "audiobook-flac"], "audiobook-m4b")];
+        let ids = insert(AUDIOBOOK).await?;
+        sqlx::query("UPDATE libraries SET quality_profile_id = ? WHERE kind = 'audiobook' AND quality_profile_id IS NULL").bind(ids[0]).execute(db).await?;
+    }
     Ok(())
 }
 
@@ -213,6 +224,22 @@ pub struct MovieRow {
     pub added_at: String,
     /// 'user', 'request' or 'scan': see migrations/0004_library_source.sql.
     pub source: String,
+    /// TMDB facts as JSON (tmdb_details::Facts); NULL until looked up.
+    #[sqlx(default)]
+    pub facts: Option<String>,
+}
+
+/// What the library pages filter and sort on, from the stored TMDB facts.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ListFacts {
+    pub genres: Vec<String>,
+    pub language: Option<String>,
+    pub certification: Option<String>,
+}
+
+pub fn list_facts(json: &Option<String>) -> ListFacts {
+    let f: crate::tmdb_details::Facts = json.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+    ListFacts { genres: f.genres, language: f.language, certification: f.certification }
 }
 
 impl MovieRow {
@@ -258,6 +285,8 @@ pub struct Movie {
     pub status: &'static str,
     pub file: Option<MediaFile>,
     pub added_at: String,
+    #[serde(flatten)]
+    pub facts: ListFacts,
 }
 
 pub async fn active_download_movie_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
@@ -277,6 +306,7 @@ pub fn movie_api(r: MovieRow, downloading: &[i64]) -> Movie {
         "missing"
     };
     Movie {
+        facts: list_facts(&r.facts),
         file: media_file(&r.file_path, r.file_size, &r.file_quality, &r.file_imported_at),
         id: r.id,
         tmdb_id: r.tmdb_id,
@@ -376,6 +406,8 @@ pub struct SeriesRow {
     pub added_at: String,
     /// 'user', 'request' or 'scan': see migrations/0004_library_source.sql.
     pub source: String,
+    #[sqlx(default)]
+    pub facts: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -426,6 +458,10 @@ pub struct Series {
     pub episode_count: i64,
     pub episode_file_count: i64,
     pub added_at: String,
+    #[serde(flatten)]
+    pub facts: ListFacts,
+    /// Episode files on disk (set by the list; 0 elsewhere).
+    pub size_on_disk: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -458,6 +494,8 @@ pub struct SeriesDetail {
 
 pub fn series_api(r: SeriesRow, counts: (i64, i64)) -> Series {
     Series {
+        facts: list_facts(&r.facts),
+        size_on_disk: 0,
         id: r.id,
         tmdb_id: r.tmdb_id,
         title: r.title,

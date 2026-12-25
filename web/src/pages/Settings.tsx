@@ -2,10 +2,11 @@ import { useDeferredValue, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { ColonReplacement, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "../api/types";
+import type { ColonReplacement, LibraryKind, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "../api/types";
 import { Icons } from "../components/icons";
 import { Badge, Button, Checkbox, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "../components/ui";
-import { useAuth } from "../lib/auth";
+import { AUTH_KEY, useAuth } from "../lib/auth";
+import { kindLabel } from "../lib/libraries";
 import { errorMessage, formatDate, formatRelative } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
@@ -16,7 +17,7 @@ import { StorageTab } from "./Storage";
 const TABS = [
   { key: "general", label: "General" },
   { key: "torrent", label: "Torrent client" },
-  { key: "plex", label: "Plex" },
+  { key: "plex", label: "Media servers" },
   { key: "storage", label: "Storage" },
   { key: "libraries", label: "Libraries" },
   { key: "media", label: "Media management" },
@@ -47,6 +48,7 @@ function useSettingsForm() {
       qc.setQueryData(["settings"], s);
       setDraft({});
       void qc.invalidateQueries({ queryKey: ["system"] });
+      void qc.invalidateQueries({ queryKey: AUTH_KEY });
     },
   });
 
@@ -281,6 +283,24 @@ function PlexTab() {
             <TestResultNote result={form.testResult} />
           </section>
           <section className="panel">
+            <h3>Audiobookshelf</h3>
+            <p className="muted small">
+              Serves your books and audiobooks. Blofish asks it to rescan after importing a book. Leave the URL empty to disable. The API token
+              is under Settings → Users → your user in Audiobookshelf.
+            </p>
+            <div className="form-grid">
+              <Field label="URL" wide hint="e.g. http://192.168.1.10:13378">
+                <input value={s.audiobookshelf_url} onChange={(e) => form.set("audiobookshelf_url", e.target.value)} inputMode="url" />
+              </Field>
+              <Field label="API token" wide>
+                <input value={s.audiobookshelf_token} onChange={(e) => form.set("audiobookshelf_token", e.target.value)} spellCheck={false} autoComplete="off" />
+              </Field>
+            </div>
+            <div className="inline-actions">
+              <TestButton form={form} target="audiobookshelf" />
+            </div>
+          </section>
+          <section className="panel">
             <h3>Sign in with Plex</h3>
             <p className="muted small">
               Anyone who owns this Plex server or has it shared with them can sign in with their Plex account. Their Blofish account is made the first time they do, with the User role. Your own Plex account
@@ -460,12 +480,48 @@ function LibraryScanPanel() {
   );
 }
 
+const PICTURE_KINDS: [LibraryKind, string][] = [
+  ["movie", "TMDB posters, backdrops and cast photos"],
+  ["tv", "TMDB posters, backdrops and cast photos"],
+  ["music", "Cover Art Archive covers, Wikimedia artist photos and covers in album folders"],
+  ["audiobook", "Audible covers and author photos, and covers in audiobook folders"],
+  ["book", "OpenLibrary covers and author photos"],
+];
+
+/** Which kinds of library use the image cache (System → Image cache shows what it holds). */
+function PicturesPanel() {
+  const form = useSettingsForm();
+  return (
+    <SettingsShell form={form}>
+      {(s) => (
+        <section className="panel">
+          <h3>Image cache</h3>
+          <p className="muted small">
+            Pictures of these kinds are fetched once by Blofish, kept on the server and shown at the size a page needs; your library's are
+            fetched ahead of time. Kinds left off load their pictures straight from where they come from, every time. Cached pictures of a
+            kind you turn off are removed after two months, or at once with Clear in <Link to="/system">System</Link>.
+          </p>
+          {PICTURE_KINDS.map(([k, what]) => (
+            <Toggle
+              key={k}
+              checked={s.image_cache_kinds.includes(k)}
+              onChange={(v) => form.set("image_cache_kinds", v ? [...s.image_cache_kinds, k] : s.image_cache_kinds.filter((x) => x !== k))}
+              label={`${kindLabel(k)}: ${what}`}
+            />
+          ))}
+        </section>
+      )}
+    </SettingsShell>
+  );
+}
+
 function MediaTab() {
   return (
     <>
       <ImportPanel />
       <NamingPanel />
       <LibraryScanPanel />
+      <PicturesPanel />
     </>
   );
 }
@@ -498,10 +554,14 @@ const ALBUM_TOKENS = [
 ];
 const TRACK_TOKENS = ["{track:00}", "{medium}", "{Track Title}", "{Track CleanTitle}", "{Quality Full}"];
 
+const AUTHOR_TOKENS = ["{Author Name}", "{Author SortName}", "{Author CleanName}"];
+const BOOK_TOKENS = ["{Book Title}", "{Book Subtitle}", "{Series Title}", "{Series Position:00}", "{Release Year}", "{Narrator}", "{Quality Full}"];
+
 const NAMING_KEYS = [
   "rename_movies", "rename_episodes", "replace_illegal_characters", "colon_replacement", "movie_folder_format", "movie_file_format",
   "series_folder_format", "season_folder_format", "episode_file_format", "anime_episode_file_format", "multi_episode_style",
   "rename_tracks", "artist_folder_format", "album_folder_format", "track_file_format", "multi_disc_track_file_format",
+  "rename_books", "author_folder_format", "book_folder_format", "book_file_format",
 ] as const;
 
 /** Radarr/Sonarr-style naming, with each format shown applied to a sample title as you type. */
@@ -614,6 +674,19 @@ function NamingPanel() {
             </Field>
           </div>
 
+          <h4 className="settings-subhead">Books and audiobooks</h4>
+          <Toggle checked={s.rename_books} onChange={(v) => form.set("rename_books", v)} label="Rename books (off keeps the release's names)" />
+          <div className="naming-fields">
+            <Field label="Author folder format" hint={example("Author folder format", ex?.author_folder)}>
+              <input className="mono" value={s.author_folder_format} onChange={(e) => form.set("author_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Book folder format" hint={example("Book folder format", ex?.book_folder)}>
+              <input className="mono" value={s.book_folder_format} onChange={(e) => form.set("book_folder_format", e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Book file format" hint={example("Book file format", ex?.book_file) ?? "An ebook, or an audiobook that is one file; audiobooks of several files keep their names"}>
+              <input className="mono" value={s.book_file_format} onChange={(e) => form.set("book_file_format", e.target.value)} spellCheck={false} />
+            </Field>
+          </div>
           <details className="naming-tokens">
             <summary>Tokens</summary>
             <dl>
@@ -629,6 +702,10 @@ function NamingPanel() {
               <dd>{ALBUM_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
               <dt>Tracks</dt>
               <dd>{TRACK_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Authors</dt>
+              <dd>{AUTHOR_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
+              <dt>Books</dt>
+              <dd>{BOOK_TOKENS.map((t) => <code key={t}>{t}</code>)}</dd>
             </dl>
             <p className="muted small">
               Names ignore case. Write <code>{"{Movie.Title}"}</code> or <code>{"{Movie_Title}"}</code> to put dots or underscores between the
@@ -648,6 +725,7 @@ function NamingPanel() {
 // ---------- Quality profiles ----------
 
 type QualityKind = Quality["kind"];
+const KIND_ORDER: QualityKind[] = ["video", "audio", "audiobook", "ebook"];
 
 function ProfileDialog({ existing, kind, qualities: all, onClose }: { existing: QualityProfile | null; kind: QualityKind; qualities: Quality[]; onClose: () => void }) {
   // A profile holds qualities of one kind: video for movies and series, audio for music.
@@ -655,7 +733,7 @@ function ProfileDialog({ existing, kind, qualities: all, onClose }: { existing: 
   const best = [...qualities].sort((a, b) => b.rank - a.rank);
   const [name, setName] = useState(existing?.name ?? "");
   const [allowed, setAllowed] = useState<Set<string>>(
-    () => new Set(existing?.qualities ?? qualities.filter((q) => (q.kind === "audio" ? q.source === "lossless" : q.resolution >= 720)).map((q) => q.id)),
+    () => new Set(existing?.qualities ?? qualities.filter((q) => (q.kind === "audio" ? q.source === "lossless" : q.kind === "video" ? q.resolution >= 720 : true)).map((q) => q.id)),
   );
   const [cutoff, setCutoff] = useState(existing?.cutoff ?? "");
   const [upgrades, setUpgrades] = useState(existing?.upgrade_allowed ?? true);
@@ -676,7 +754,7 @@ function ProfileDialog({ existing, kind, qualities: all, onClose }: { existing: 
 
   return (
     <Modal
-      title={existing ? `Edit ${existing.name}` : kind === "audio" ? "New music profile" : "New quality profile"}
+      title={existing ? `Edit ${existing.name}` : { video: "New quality profile", audio: "New music profile", ebook: "New book profile", audiobook: "New audiobook profile" }[kind]}
       onClose={onClose}
       footer={
         <>
@@ -756,6 +834,12 @@ function ProfilesTab() {
       <div className="panel-head">
         <h3>Quality profiles</h3>
         <div className="inline-actions">
+          <Button size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("audiobook")}>
+            New audiobook profile
+          </Button>
+          <Button size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("ebook")}>
+            New book profile
+          </Button>
           <Button size="sm" icon={Icons.plus} disabled={!qualities.data} onClick={() => setEditing("audio")}>
             New music profile
           </Button>
@@ -770,11 +854,11 @@ function ProfilesTab() {
             <EmptyState title="No profiles" hint="Create one before adding movies or series." />
           ) : (
             <div className="card-grid">
-              {[...list].sort((a, b) => Number(a.kind === "audio") - Number(b.kind === "audio") || a.id - b.id).map((p) => (
+              {[...list].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.id - b.id).map((p) => (
                 <div className="profile-card" key={p.id}>
                   <div className="panel-head">
                     <strong>
-                      {p.name} {p.kind === "audio" && <Badge tone="info">music</Badge>}
+                      {p.name} {p.kind !== "video" && <Badge tone="info">{{ audio: "music", ebook: "books", audiobook: "audiobooks", video: "" }[p.kind]}</Badge>}
                     </strong>
                     <div className="row-actions">
                       <button className="icon-btn" title="Edit" onClick={() => setEditing(p)} disabled={!qualities.data}>

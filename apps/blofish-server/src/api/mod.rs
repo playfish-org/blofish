@@ -2,6 +2,7 @@
 
 mod activity;
 mod admin;
+mod books;
 mod discover;
 mod libraries;
 mod library;
@@ -23,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .merge(library::routes())
         .merge(libraries::routes())
         .merge(music::routes())
+        .merge(books::routes())
         .merge(activity::routes())
         .merge(system::routes())
         .merge(storage::routes())

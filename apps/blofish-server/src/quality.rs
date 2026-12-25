@@ -27,6 +27,12 @@ macro_rules! a {
     };
 }
 
+macro_rules! b {
+    ($id:literal, $name:literal, $kind:literal, $rank:literal) => {
+        Quality { id: $id, name: $name, resolution: 0, source: $kind, rank: $rank, kind: $kind }
+    };
+}
+
 pub const ALL: &[Quality] = &[
     q!("unknown", "Unknown", 0, "unknown", 0),
     // Pre-release copies, ranked below everything else as in Radarr. No default profile allows them.
@@ -70,11 +76,18 @@ pub const ALL: &[Quality] = &[
     a!("wav", "WAV", "lossless", 111),
     a!("flac", "FLAC", "lossless", 112),
     a!("flac-24", "FLAC 24bit", "lossless", 113),
+    // Ebooks (rank 200+) and audiobooks (250+).
+    b!("ebook-unknown", "Unknown ebook", "ebook", 200),
+    b!("pdf", "PDF", "ebook", 201),
+    b!("mobi", "MOBI", "ebook", 202),
+    b!("azw3", "AZW3", "ebook", 203),
+    b!("epub", "EPUB", "ebook", 204),
+    b!("audiobook-unknown", "Unknown audiobook", "audiobook", 250),
+    b!("audiobook-mp3", "MP3", "audiobook", 251),
+    b!("audiobook-m4b", "M4B", "audiobook", 252),
+    b!("audiobook-flac", "FLAC", "audiobook", 253),
 ];
 
-pub fn is_audio(id: &str) -> bool {
-    by_id(id).kind == "audio"
-}
 
 pub const UNKNOWN: Quality = ALL[0];
 
@@ -153,7 +166,7 @@ mod tests {
 
     #[test]
     fn kinds() {
-        assert!(is_audio("flac") && !is_audio("bluray-1080p") && !is_audio("unknown"));
+        assert!(by_id("flac").kind == "audio" && by_id("bluray-1080p").kind == "video" && by_id("epub").kind == "ebook" && by_id("audiobook-m4b").kind == "audiobook");
         assert!(ALL.iter().filter(|q| q.kind == "audio").all(|q| q.rank >= 100));
     }
 }

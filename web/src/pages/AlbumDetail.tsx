@@ -69,6 +69,7 @@ function AlbumView({ a }: { a: AlbumDetail }) {
   return (
     <div className="detail">
       <MediaHero
+        kind="music"
         square
         title={a.title}
         year={a.year}

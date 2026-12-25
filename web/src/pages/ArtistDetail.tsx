@@ -43,7 +43,7 @@ function AlbumRow({ artistId, album, onInteractive }: { artistId: number; album:
     <div className={album.monitored ? "album-row" : "album-row dim"}>
       <MonitorButton monitored={album.monitored} disabled={monitor.isPending} onChange={(v) => monitor.mutate(v)} />
       <Link to={`/music/album/${album.id}`} tabIndex={-1}>
-        <Poster url={album.cover_url} title={album.title} className="album-cover poster-square" />
+        <Poster url={album.cover_url} title={album.title} className="album-cover poster-square" width={100} kind="music" />
       </Link>
       <div className="min-w-0">
         <Link to={`/music/album/${album.id}`} className="album-title">
@@ -160,6 +160,7 @@ function ArtistView({ a }: { a: ArtistDetail }) {
   return (
     <div className="detail">
       <MediaHero
+        kind="music"
         square
         title={a.name}
         year={null}

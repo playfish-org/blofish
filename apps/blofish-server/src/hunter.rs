@@ -27,6 +27,7 @@ enum Item {
     Movie(MovieRow),
     Episode(EpisodeRow),
     Album(crate::music::AlbumRow, String),
+    Book(crate::books::BookRow, String),
 }
 
 pub async fn run(state: &AppState) -> anyhow::Result<String> {
@@ -86,6 +87,15 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
     for (a, artist, _) in crate::music::wanted_albums(&state.db, true).await?.into_iter().filter(|(a, _, _)| fresh(a)) {
         upgrades.push(Item::Album(a, artist.name));
     }
+    // Books and audiobooks, the same way.
+    let busy_books: HashSet<i64> = crate::books::downloading_book_ids(&state.db).await?.into_iter().collect();
+    let fresh_book = |b: &crate::books::BookRow| !busy_books.contains(&b.id) && b.last_search_at.as_deref().is_none_or(|t| t < cutoff.as_str());
+    for (b, a) in crate::books::wanted_books(&state.db, false).await?.into_iter().filter(|(b, _)| fresh_book(b)) {
+        missing.push(Item::Book(b, a.name));
+    }
+    for (b, a) in crate::books::wanted_books(&state.db, true).await?.into_iter().filter(|(b, _)| fresh_book(b)) {
+        upgrades.push(Item::Book(b, a.name));
+    }
     {
         let mut rng = rand::thread_rng();
         missing.shuffle(&mut rng);
@@ -112,6 +122,14 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
                 match search::search_movie(state, m.id, Source::Hunter).await {
                     Ok((_, msg)) => log.push(format!("{}: {msg}", m.display())),
                     Err(e) => log.push(format!("{}: {e}", m.display())),
+                }
+            }
+            Item::Book(b, author) => {
+                budget -= 1;
+                let label = format!("{author} - {}", b.title);
+                match search::search_book(state, b.id, Source::Hunter).await {
+                    Ok((_, msg)) => log.push(format!("{label}: {msg}")),
+                    Err(e) => log.push(format!("{label}: {e}")),
                 }
             }
             Item::Album(a, artist) => {

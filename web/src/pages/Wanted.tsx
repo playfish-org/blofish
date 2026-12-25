@@ -13,6 +13,7 @@ type Tab = "missing" | "cutoff";
 const PAGE_SIZE = 25;
 
 function linkFor(w: WantedItem): string | null {
+  if (w.book_id !== null) return `/books/${w.book_id}`;
   if (w.album_id !== null) return `/music/album/${w.album_id}`;
   if (w.media_type === "movie" && w.movie_id !== null) return `/movies/${w.movie_id}`;
   if (w.series_id !== null) return `/tv/${w.series_id}`;
@@ -24,6 +25,10 @@ function WantedRow({ w, tab }: { w: WantedItem; tab: Tab }) {
     async () => {
       if (w.media_type === "movie" && w.movie_id !== null) {
         const r = await api.movies.search(w.movie_id);
+        return r.grabbed ? `Grabbed ${r.grabbed.title}` : r.message || "No suitable release";
+      }
+      if (w.book_id !== null) {
+        const r = await api.books.search(w.book_id);
         return r.grabbed ? `Grabbed ${r.grabbed.title}` : r.message || "No suitable release";
       }
       if (w.album_id !== null) {
@@ -42,7 +47,7 @@ function WantedRow({ w, tab }: { w: WantedItem; tab: Tab }) {
   return (
     <tr>
       <td>
-        <span className={`type-chip type-${w.media_type}`}>{w.media_type === "movie" ? "Movie" : w.media_type === "music" ? "Album" : "Series"}</span>
+        <span className={`type-chip type-${w.media_type}`}>{({ movie: "Movie", tv: "Series", music: "Album", audiobook: "Audiobook", book: "Book" } as const)[w.media_type]}</span>
       </td>
       <td>{href ? <Link to={href} className="strong-link">{w.title}</Link> : w.title}</td>
       <td className="nowrap hide-sm">{formatDate(w.air_date)}</td>
@@ -103,7 +108,7 @@ export default function Wanted() {
                   </thead>
                   <tbody>
                     {data.items.map((w) => (
-                      <WantedRow key={`${w.media_type}-${w.movie_id ?? w.episode_id ?? w.album_id}`} w={w} tab={tab} />
+                      <WantedRow key={`${w.media_type}-${w.movie_id ?? w.episode_id ?? w.album_id ?? w.book_id}`} w={w} tab={tab} />
                     ))}
                   </tbody>
                 </table>

@@ -93,6 +93,10 @@ pub(crate) struct Report {
     pub removed: usize,
     /// Music files whose tags were (re)read into the catalog.
     pub catalogued: usize,
+    /// Book and audiobook files whose tags were (re)read.
+    pub book_files: usize,
+    /// Books placed in the library from disk this scan.
+    pub books_added: usize,
     pub unmatched: Vec<Unmatched>,
     pub problems: Vec<String>,
 }
@@ -109,6 +113,11 @@ impl Report {
         if self.catalogued > 0 {
             parts.push(format!("{} music files catalogued (matched with MusicBrainz in the background)", self.catalogued));
         }
+        if self.books_added > 0 {
+            parts.push(format!("{} books added from {} files (matched with Audible and OpenLibrary in the background)", self.books_added, self.book_files));
+        } else if self.book_files > 0 {
+            parts.push(format!("{} book files checked", self.book_files));
+        }
         if !self.problems.is_empty() {
             parts.push(format!("skipped: {}", self.problems.join("; ")));
         }
@@ -124,6 +133,7 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
     }
     let add_new = state.settings().await.library_scan_add_new;
     let mut r = Report::default();
+    let mut books_seen = false;
     for root in &roots {
         let entries = match list_dir(&root.path).await {
             Ok(e) => e,
@@ -132,7 +142,12 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
                 continue;
             }
         };
-        let res = if root.media_type == "music" {
+        let res = if root.media_type == "audiobook" || root.media_type == "book" {
+            crate::book_scan::catalog(state, root, &entries, &mut r).await.map(|n| {
+                r.book_files += n;
+                books_seen = true;
+            })
+        } else if root.media_type == "music" {
             crate::music_scan::catalog(state, root, &entries, &mut r).await.map(|n| r.catalogued += n)
         } else if root.media_type == "movie" {
             scan_movies(state, root, &entries, add_new, &mut r).await
@@ -143,7 +158,18 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
             r.problems.push(format!("{} ({e:#})", root.path));
         }
     }
-    let msg = r.summary();
+    // New books: into the library now (quick, local), then linked with Audible / OpenLibrary.
+    if books_seen || has_new_books(state).await {
+        match crate::book_scan::build_local(state).await {
+            Ok((books, files)) if files > 0 => {
+                r.books_added += books;
+                tracing::info!("books: {books} books ({files} files) added to the library from disk");
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("book library: {e:#}"),
+        }
+        state.tasks.trigger("book_match");
+    }
     // New music in the catalog: into the library now (quick, local), then linked with
     // MusicBrainz in the background.
     if r.catalogued > 0 || has_new_music(state).await {
@@ -154,12 +180,17 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
         }
         state.tasks.trigger("music_match");
     }
+    let msg = r.summary();
     r.unmatched.sort_by_key(|u| u.name.to_lowercase());
     *LAST_UNMATCHED.lock().unwrap() = r.unmatched;
-    if r.added + r.found + r.missing + r.removed + r.catalogued > 0 {
+    if r.added + r.found + r.missing + r.removed + r.catalogued + r.book_files > 0 {
         tracing::info!("library scan: {msg}");
     }
     Ok(msg)
+}
+
+async fn has_new_books(state: &AppState) -> bool {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM book_files WHERE status = 'new'").fetch_one(&state.db).await.is_ok_and(|n| n > 0)
 }
 
 async fn has_new_music(state: &AppState) -> bool {
@@ -185,6 +216,24 @@ pub(crate) fn skip_name(name: &str) -> bool {
     name.starts_with('.') || name.starts_with('@') || name.starts_with("#recycle") || name.eq_ignore_ascii_case("lost+found")
 }
 
+/// Plex's folders for a title's extras ("Featurettes/Bourne Orientation.mkv"): never the title itself.
+const EXTRAS_DIRS: &[&str] = &["behind the scenes", "deleted scenes", "featurettes", "interviews", "scenes", "shorts", "trailers", "other", "extras", "bonus", "bonus features"];
+/// Plex's name endings for extras next to the video ("Alien-featurette.mkv").
+const EXTRAS_SUFFIXES: &[&str] = &["-behindthescenes", "-deleted", "-featurette", "-interview", "-scene", "-short", "-trailer", "-other"];
+
+pub(crate) fn is_extras_dir(name: &str) -> bool {
+    EXTRAS_DIRS.contains(&name.to_lowercase().as_str())
+}
+
+/// Is this video an extra: in an extras folder below `title_dir`, or named like one.
+pub(crate) fn is_extra(title_dir: &str, video: &str) -> bool {
+    let rel = video.strip_prefix(title_dir).unwrap_or(video);
+    let p = Path::new(rel);
+    let in_dir = p.parent().is_some_and(|d| d.components().any(|c| is_extras_dir(&c.as_os_str().to_string_lossy())));
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    in_dir || EXTRAS_SUFFIXES.iter().any(|x| stem.ends_with(x))
+}
+
 pub(crate) async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
     let path = PathBuf::from(path);
     tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<DirEntry>> {
@@ -205,7 +254,7 @@ pub(crate) async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
     .await?
 }
 
-/// Video files under `dir` (up to `depth` levels), without samples and trailers.
+/// Video files under `dir` (up to `depth` levels), without samples, trailers and extras.
 async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
@@ -219,13 +268,14 @@ async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
                 let p = e.path();
                 let Ok(meta) = std::fs::metadata(&p) else { continue };
                 if meta.is_dir() {
-                    if depth > 0 {
+                    if depth > 0 && !is_extras_dir(&name) {
                         walk(&p, depth - 1, out);
                     }
                 } else if is_video(&p) {
                     let lower = name.to_lowercase();
                     let extra = lower.contains("sample") || lower.contains("trailer");
-                    if !(extra && meta.len() < SAMPLE_MAX) {
+                    let plex_extra = EXTRAS_SUFFIXES.iter().any(|x| p.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().ends_with(x)));
+                    if !(extra && meta.len() < SAMPLE_MAX) && !plex_extra {
                         out.push(Video { path: p, size: meta.len() });
                     }
                 }
@@ -546,6 +596,22 @@ async fn check_movie(state: &AppState, root: &RootFolder, m: &MovieRow, r: &mut 
         has_file = false;
         requests::refresh_availability(state, "movie", m.tmdb_id).await;
     }
+    // An extra picked as the movie's file (older scans did, when the real file was out of
+    // sight for a moment): pick again, if there's a real video.
+    if has_file
+        && let Some(fp) = &m.file_path
+        && is_extra(&m.path, fp)
+        && let Some(best) = videos_in(Path::new(&m.path), MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size)
+    {
+        history::add(
+            &state.db,
+            history::Entry { event: "missing", media_type: Some("movie"), movie_id: Some(m.id), series_id: None, episode_id: None, title: m.display(), message: format!("{fp} is an extra, not the movie") },
+        )
+        .await;
+        attach_movie(state, m, &best).await?;
+        r.found += 1;
+        return Ok(());
+    }
     if !has_file
         && let Some(best) = videos_in(Path::new(&m.path), MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size)
     {
@@ -812,6 +878,16 @@ async fn sync_series(state: &AppState, root: &RootFolder, s: &SeriesRow, r: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extras() {
+        let d = "/m/The Bourne Identity (2002)";
+        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Featurettes/Bourne Orientation.mkv"));
+        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Behind The Scenes/x.mkv"));
+        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Alien-featurette.mkv"));
+        assert!(!is_extra(d, "/m/The Bourne Identity (2002)/The Bourne Identity (2002) Bluray-2160p.mkv"));
+        assert!(!is_extra("/m/Other People (2016)", "/m/Other People (2016)/Other People (2016).mkv"));
+    }
 
     fn item(id: i64, title: &str, date: &str) -> SearchItem {
         serde_json::from_value(serde_json::json!({ "id": id, "title": title, "release_date": date })).unwrap()

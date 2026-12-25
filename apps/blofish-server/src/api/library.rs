@@ -166,11 +166,20 @@ async fn list_series(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec
     ))
     .fetch_all(&s.db)
     .await?;
+    let sizes: std::collections::HashMap<i64, i64> =
+        sqlx::query_as::<_, (i64, i64)>("SELECT series_id, COALESCE(SUM(file_size), 0) FROM episodes WHERE file_path IS NOT NULL GROUP BY series_id")
+            .fetch_all(&s.db)
+            .await?
+            .into_iter()
+            .collect();
     Ok(Json(
         rows.into_iter()
             .map(|r| {
                 let c = counts.iter().find(|c| c.0 == r.id).map(|c| (c.1, c.2)).unwrap_or((0, 0));
-                library::series_api(r, c)
+                let size = sizes.get(&r.id).copied().unwrap_or(0);
+                let mut x = library::series_api(r, c);
+                x.size_on_disk = size;
+                x
             })
             .collect(),
     ))
@@ -312,6 +321,8 @@ struct WantedItem {
     series_id: Option<i64>,
     artist_id: Option<i64>,
     album_id: Option<i64>,
+    author_id: Option<i64>,
+    book_id: Option<i64>,
     title: String,
     air_date: Option<String>,
     current_quality: Option<quality::Quality>,
@@ -338,6 +349,8 @@ async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> 
                 series_id: None,
                 artist_id: None,
                 album_id: None,
+                author_id: None,
+                book_id: None,
                 title: m.display(),
                 air_date: None,
                 current_quality: m.file_quality.as_deref().filter(|_| m.file_path.is_some()).map(quality::by_id),
@@ -385,12 +398,31 @@ async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> 
                 series_id: Some(e.series_id),
                 artist_id: None,
                 album_id: None,
+                author_id: None,
+                book_id: None,
                 title: format!("{} S{:02}E{:02}{ep_title}", e.series_title, e.season, e.episode),
                 air_date: e.air_date,
                 current_quality: e.file_quality.as_deref().filter(|_| e.file_path.is_some()).map(quality::by_id),
                 cutoff: p.cutoff.clone(),
             });
         }
+    }
+    for (b, a) in crate::books::wanted_books(&s.db, cutoff_unmet).await? {
+        let Some(p) = prof(a.quality_profile_id) else { continue };
+        out.push(WantedItem {
+            media_type: if a.kind == "audiobook" { "audiobook" } else { "book" },
+            movie_id: None,
+            episode_id: None,
+            series_id: None,
+            artist_id: None,
+            album_id: None,
+            author_id: Some(a.id),
+            book_id: Some(b.id),
+            title: format!("{} - {}", a.name, b.title),
+            air_date: b.release_date.clone(),
+            current_quality: b.file_quality.as_deref().filter(|_| b.file_path.is_some()).map(quality::by_id),
+            cutoff: p.cutoff.clone(),
+        });
     }
     for (a, artist, f) in crate::music::wanted_albums(&s.db, cutoff_unmet).await? {
         let Some(p) = prof(artist.quality_profile_id) else { continue };
@@ -401,6 +433,8 @@ async fn wanted(s: &AppState, cutoff_unmet: bool) -> AppResult<Vec<WantedItem>> 
             series_id: None,
             artist_id: Some(artist.id),
             album_id: Some(a.id),
+            author_id: None,
+            book_id: None,
             title: format!("{} - {}", artist.name, a.title),
             air_date: a.release_date.clone(),
             current_quality: f.quality.as_deref().filter(|_| f.files > 0).map(quality::by_id),

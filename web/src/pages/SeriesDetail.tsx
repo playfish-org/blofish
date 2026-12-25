@@ -177,6 +177,7 @@ function SeriesView({ s }: { s: SeriesDetail }) {
   return (
     <div className="detail">
       <MediaHero
+        kind="tv"
         title={s.title}
         year={s.year}
         posterUrl={s.poster_url}

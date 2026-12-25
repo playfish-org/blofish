@@ -88,7 +88,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
   return (
     <div className="request-row">
       <Link to={href} className="request-poster">
-        <Poster url={r.poster_url} title={r.title} className={r.media_type === "music" ? "poster-square" : undefined} />
+        <Poster url={r.poster_url} title={r.title} kind={r.media_type} className={r.media_type === "music" ? "poster-square" : undefined} />
       </Link>
       <div className="request-info">
         <Link to={href} className="request-title">

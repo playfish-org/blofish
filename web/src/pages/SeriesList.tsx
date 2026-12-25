@@ -9,9 +9,9 @@ import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { Badge, Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
 import { libraryPath } from "../lib/libraries";
+import { formatBytes, formatDate } from "../lib/format";
+import { decade, languageName, ListControls, SortTh, titleSort, useListView, type ListConfig } from "../lib/listView";
 import { useViewMode } from "../lib/useViewMode";
-
-type Filter = "all" | "missing" | "complete" | "continuing" | "ended" | "unmonitored";
 
 export function seriesCompletion(s: Series): { tone: Tone; label: string; frac: number } {
   const frac = s.episode_count ? s.episode_file_count / s.episode_count : 0;
@@ -31,7 +31,6 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
   const series = { ...seriesAll, data: seriesAll.data?.filter(inLibrary) } as typeof seriesAll;
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const [mode, setMode] = useViewMode("series");
-  const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
@@ -39,28 +38,47 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
   const dupCount = dups.data?.length ?? 0;
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
-  const apply = (list: Series[]) => {
-    const needle = q.trim().toLowerCase();
-    return list
-      .filter((s) => {
-        const complete = s.episode_count > 0 && s.episode_file_count >= s.episode_count;
-        switch (filter) {
-          case "missing":
-            return !complete && s.monitored && s.episode_count > 0;
-          case "complete":
-            return complete;
-          case "continuing":
-          case "ended":
-            return s.status === filter;
-          case "unmonitored":
-            return !s.monitored;
-          default:
-            return true;
-        }
-      })
-      .filter((s) => !needle || s.title.toLowerCase().includes(needle))
-      .sort((a, b) => a.title.localeCompare(b.title));
-  };
+  const config = useMemo<ListConfig<Series>>(() => {
+    const complete = (s: Series) => s.episode_count > 0 && s.episode_file_count >= s.episode_count;
+    return {
+      storageKey: `series.${library?.slug ?? "all"}`,
+      id: (s) => s.id,
+      text: (s) => `${s.title} ${s.year ?? ""}`,
+      quick: [
+        { key: "missing", label: "Missing episodes", test: (s) => !complete(s) && s.monitored && s.episode_count > 0 },
+        { key: "complete", label: "Complete", test: complete },
+        { key: "continuing", label: "Continuing", test: (s) => s.status === "continuing" },
+        { key: "ended", label: "Ended", test: (s) => s.status === "ended" },
+        { key: "upcoming", label: "Not started yet", test: (s) => s.episode_count === 0 },
+        { key: "unmonitored", label: "Unmonitored", test: (s) => !s.monitored },
+        { key: "empty", label: "Nothing on disk", test: (s) => s.episode_file_count === 0 },
+        { key: "nofacts", label: "No TMDB details", test: (s) => s.genres.length === 0 && !s.certification },
+      ],
+      fields: [
+        { key: "genre", label: "Genre", values: (s) => s.genres },
+        { key: "year", label: "Year", values: (s) => s.year, order: "desc" },
+        { key: "decade", label: "Decade", values: (s) => decade(s.year), order: "desc" },
+        { key: "rating", label: "Content rating", values: (s) => s.certification },
+        { key: "language", label: "Language", values: (s) => s.language, order: "count", format: languageName },
+        { key: "status", label: "Status", values: (s) => s.status },
+        { key: "profile", label: "Quality profile", values: (s) => profileName.get(s.quality_profile_id) },
+      ],
+      sorts: [
+        { key: "title", label: "Title", value: (s) => titleSort(s.title) },
+        { key: "year", label: "Year", value: (s) => s.year, desc: true },
+        { key: "added", label: "Date Added", value: (s) => s.added_at, desc: true },
+        { key: "episodes", label: "Episodes on Disk", value: (s) => s.episode_file_count, desc: true },
+        { key: "progress", label: "Progress", value: (s) => (s.episode_count ? s.episode_file_count / s.episode_count : null), desc: true },
+        { key: "missing", label: "Missing Episodes", value: (s) => s.episode_count - s.episode_file_count, desc: true },
+        { key: "size", label: "Size", value: (s) => s.size_on_disk, desc: true },
+        { key: "rating", label: "Content Rating", value: (s) => s.certification },
+        { key: "status", label: "Status", value: (s) => s.status },
+        { key: "profile", label: "Quality Profile", value: (s) => profileName.get(s.quality_profile_id) },
+      ],
+      defaultSort: "title",
+    };
+  }, [library?.slug, profileName]);
+  const view = useListView(config, series.data, q);
 
   return (
     <div className="page">
@@ -90,18 +108,6 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
       />
       <div className="toolbar">
         <SearchInput value={q} onChange={setQ} placeholder="Filter series…" />
-        <Segmented<Filter>
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { key: "all", label: "All" },
-            { key: "missing", label: "Missing" },
-            { key: "complete", label: "Complete" },
-            { key: "continuing", label: "Continuing" },
-            { key: "ended", label: "Ended" },
-            { key: "unmonitored", label: "Unmonitored" },
-          ]}
-        />
         <Segmented
           value={mode}
           onChange={setMode}
@@ -111,6 +117,7 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
           ]}
         />
       </div>
+      {!!series.data?.length && <ListControls view={view} noun={["series", "series"]} />}
       <QueryView query={series}>
         {(all) => {
           if (!all.length)
@@ -126,7 +133,7 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
                 }
               />
             );
-          const list = apply(all);
+          const list = view.shown;
           if (!list.length) return <EmptyState title="Nothing matches" hint="Try another filter." />;
           if (mode === "grid")
             return (
@@ -136,7 +143,7 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
                   return (
                     <Link key={s.id} to={`/tv/${s.id}`} className={s.monitored ? "media-card" : "media-card unmonitored"}>
                       <div className="media-card-poster">
-                        <Poster url={s.poster_url} title={s.title} />
+                        <Poster url={s.poster_url} title={s.title} kind="tv" />
                       </div>
                       <Progress value={c.frac} tone={c.tone} />
                       <div className="media-card-meta">
@@ -160,10 +167,13 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
               <table className="table hover">
                 <thead>
                   <tr>
-                    <th>Title</th>
-                    <th className="hide-sm">Status</th>
-                    <th>Episodes</th>
-                    <th className="hide-sm">Profile</th>
+                    <SortTh view={view} sort="title">Title</SortTh>
+                    <SortTh view={view} sort="year" className="num">Year</SortTh>
+                    <SortTh view={view} sort="status" className="hide-sm">Status</SortTh>
+                    <SortTh view={view} sort="progress">Episodes</SortTh>
+                    <SortTh view={view} sort="profile" className="hide-sm">Profile</SortTh>
+                    <SortTh view={view} sort="added" className="hide-sm">Added</SortTh>
+                    <SortTh view={view} sort="size" className="num hide-sm">Size</SortTh>
                   </tr>
                 </thead>
                 <tbody>
@@ -174,9 +184,9 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
                         <td>
                           <Link to={`/tv/${s.id}`} className="strong-link">
                             {s.title}
-                          </Link>{" "}
-                          <span className="muted small">{s.year ?? ""}</span>
+                          </Link>
                         </td>
+                        <td className="num">{s.year ?? "—"}</td>
                         <td className="hide-sm">
                           <Badge tone={s.status === "continuing" ? "info" : "neutral"}>{s.status}</Badge>
                         </td>
@@ -187,6 +197,8 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
                           </span>
                         </td>
                         <td className="hide-sm">{profileName.get(s.quality_profile_id) ?? "—"}</td>
+                        <td className="hide-sm nowrap">{formatDate(s.added_at)}</td>
+                        <td className="num hide-sm nowrap">{s.size_on_disk ? formatBytes(s.size_on_disk) : "—"}</td>
                       </tr>
                     );
                   })}

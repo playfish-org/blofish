@@ -252,7 +252,7 @@ fn query_vars(site: &Site, q: &Query) -> anyhow::Result<(Vars, Vec<i64>)> {
         QueryKind::Movie => ("movie-search", vec![2000]),
         QueryKind::Tv => ("tv-search", vec![5000]),
         QueryKind::Music => ("music-search", vec![3000]),
-        QueryKind::Search => ("search", vec![]),
+        QueryKind::Book | QueryKind::Audiobook | QueryKind::Search => ("search", vec![]),
     };
     let supported = def.mode(mode);
     let has = |p: &str| supported.is_some_and(|s| s.iter().any(|x| x == p));

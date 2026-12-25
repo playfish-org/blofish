@@ -109,6 +109,10 @@ pub(crate) async fn remove_old(old: Option<&str>, new: &Path) {
 
 /// Import a finished download. Returns a human-readable summary.
 pub async fn import(state: &AppState, dl: &DownloadRow, t: &TorrentInfo) -> anyhow::Result<String> {
+    if dl.book_id.is_some() {
+        let mode = state.settings().await.import_mode;
+        return crate::book_import::import_book(state, dl, t, mode).await;
+    }
     if dl.artist_id.is_some() {
         let mode = state.settings().await.import_mode;
         return crate::music_import::import_album(state, dl, t, mode).await;

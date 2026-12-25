@@ -6,12 +6,14 @@ import type { Library, LibraryKind, LibraryMove, LibraryRule, MediaType, Quality
 import { Icons } from "../components/icons";
 import { Badge, Button, Checkbox, Field, Loading, Modal, QueryView, Toggle } from "../components/ui";
 import { formatBytes } from "../lib/format";
-import { kindLabel, libraryOf, useLibraries } from "../lib/libraries";
+import { kindLabel, libraryOf, profileKind, useLibraries } from "../lib/libraries";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 import AddMedia from "./AddMedia";
 import AddArtist from "./AddArtist";
 import Artists from "./Artists";
+import Authors from "./Authors";
+import AddAuthor from "./AddAuthor";
 import Movies from "./Movies";
 import SeriesList from "./SeriesList";
 import NotFound from "./NotFound";
@@ -29,6 +31,7 @@ export function LibraryPage({ add = false }: { add?: boolean }) {
   const lib = libs.data?.find((l) => l.slug === slug);
   if (!lib) return libs.data ? <NotFound /> : <Navigate to="/movies" replace />;
   if (lib.kind === "music") return add ? <AddArtist library={lib} /> : <Artists key={lib.id} library={lib} />;
+  if (lib.kind === "audiobook" || lib.kind === "book") return add ? <AddAuthor library={lib} /> : <Authors key={lib.id} library={lib} />;
   if (add) return <AddMedia kind={lib.kind} library={lib} />;
   return lib.kind === "movie" ? <Movies key={lib.id} library={lib} /> : <SeriesList key={lib.id} library={lib} />;
 }
@@ -222,14 +225,14 @@ function ruleShort(r: LibraryRule) {
   return [r.genres.join("/"), r.languages.join("/"), r.keywords.join("/"), r.certifications.length ? `rated ${r.certifications.join("/")}` : ""].filter(Boolean).join(" · ");
 }
 
-const defaultIcon = (k: LibraryKind) => (k === "tv" ? "tv" : k === "music" ? "music" : "movies");
+const defaultIcon = (k: LibraryKind) => ({ movie: "movies", tv: "tv", music: "music", audiobook: "headphones", book: "book" })[k];
 
 function LibraryDialog({ existing, kind, profiles: allProfiles, onClose }: { existing: Library | null; kind: LibraryKind; profiles: QualityProfile[]; onClose: () => void }) {
   const meta = useQuery({ queryKey: ["libraries", "meta"], queryFn: api.libraries.meta, staleTime: Infinity });
   const [name, setName] = useState(existing?.name ?? "");
   const [k, setK] = useState<LibraryKind>(existing?.kind ?? kind);
   // Music libraries use music profiles; the others video ones.
-  const profiles = allProfiles.filter((p) => (p.kind === "audio") === (k === "music"));
+  const profiles = allProfiles.filter((p) => p.kind === profileKind(k));
   const [iconName, setIconName] = useState(existing?.icon ?? defaultIcon(kind));
   const [profile, setProfile] = useState<number | null>(existing?.quality_profile_id ?? null);
   const [anime, setAnime] = useState(existing?.anime ?? false);
@@ -316,6 +319,8 @@ function LibraryDialog({ existing, kind, profiles: allProfiles, onClose }: { exi
             <option value="movie">Movies</option>
             <option value="tv">Series</option>
             <option value="music">Music</option>
+            <option value="audiobook">Audiobooks</option>
+            <option value="book">Books</option>
           </select>
         </Field>
         <Field label="Icon">
@@ -346,7 +351,7 @@ function LibraryDialog({ existing, kind, profiles: allProfiles, onClose }: { exi
             checked={isDefault}
             onChange={setIsDefault}
             disabled={existing?.is_default}
-            label={`Default ${k === "movie" ? "movie" : k === "music" ? "music" : "series"} library (takes what no rule claims)`}
+            label={`Default ${kindLabel(k).toLowerCase()} library (takes what no rule claims)`}
           />
         </div>
       </div>
@@ -363,6 +368,8 @@ function LibraryDialog({ existing, kind, profiles: allProfiles, onClose }: { exi
       <h4 className="dialog-section">Rules</h4>
       {isDefault ? (
         <p className="muted small">The default library takes every title no other library's rules claim, so it needs no rules.</p>
+      ) : k === "audiobook" || k === "book" ? (
+        <p className="muted small">Books go to the default library of their kind; rules for books come later.</p>
       ) : (
         <>
           <p className="muted small">
@@ -462,7 +469,7 @@ export function LibrariesTab() {
   const [editing, setEditing] = useState<Library | "new" | null>(null);
   const [sorting, setSorting] = useState<MediaType | null>(null);
   const profileName = (id: number | null) => profiles.data?.find((p) => p.id === id)?.name;
-  const kinds: LibraryKind[] = ["movie", "tv", "music"];
+  const kinds: LibraryKind[] = ["movie", "tv", "music", "audiobook", "book"];
 
   return (
     <QueryView query={libs}>

@@ -293,31 +293,11 @@ async fn search_album(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>)
 
 /// The cover picture in an album's folder (cover/folder/front .jpg/.png, else the first image),
 /// for albums found on disk that MusicBrainz has no cover for.
-async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<axum::response::Response> {
-    use axum::response::IntoResponse;
+async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<crate::images::WidthQ>) -> AppResult<axum::response::Response> {
     let file: Option<String> = sqlx::query_scalar("SELECT file_path FROM tracks WHERE album_id = ? AND file_path IS NOT NULL LIMIT 1").bind(id).fetch_optional(&s.db).await?.flatten();
     let dir = file.as_deref().and_then(|f| std::path::Path::new(f).parent()).ok_or(AppError::NotFound)?.to_path_buf();
-    let found = tokio::task::spawn_blocking(move || {
-        let mut images: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png")))
-            .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
-            .collect();
-        let rank = |p: &std::path::PathBuf| {
-            let n = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if n.contains("cover") || n.contains("folder") || n.contains("front") { 0 } else { 1 }
-        };
-        images.sort_by_key(|p| (rank(p), p.clone()));
-        images.into_iter().next().and_then(|p| std::fs::read(&p).ok().map(|b| (p, b)))
-    })
-    .await
-    .map_err(|e| AppError::Internal(e.into()))?;
-    let (path, bytes) = found.ok_or(AppError::NotFound)?;
-    let mime = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) { "image/png" } else { "image/jpeg" };
-    Ok(([(axum::http::header::CONTENT_TYPE, mime), (axum::http::header::CACHE_CONTROL, "max-age=86400")], bytes).into_response())
+    let w = s.settings().await.caches_images("music").then_some(q.w);
+    crate::images::folder_cover_response(dir, w).await
 }
 
 async fn album_releases(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<Vec<Release>>> {

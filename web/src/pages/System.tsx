@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { TestResult } from "../api/types";
 import { Badge, Button, PageHeader, Progress, QueryView, Spinner } from "../components/ui";
-import { formatDateTime, formatInterval, formatRelative } from "../lib/format";
+import { formatBytes, formatDateTime, formatInterval, formatRelative } from "../lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 function Health({ name, result, to }: { name: string; result: TestResult | null; to: string }) {
@@ -25,6 +25,38 @@ function RunButton({ name, label, running }: { name: string; label: string; runn
     <Button size="sm" loading={run.isPending} disabled={running} onClick={() => run.mutate()}>
       Run now
     </Button>
+  );
+}
+
+function ImageCache() {
+  const q = useQuery({ queryKey: ["system", "image-cache"], queryFn: api.system.imageCache, staleTime: 60_000 });
+  const clear = useApiMutation(api.system.clearImageCache, { invalidate: [["system", "image-cache"]], success: "Image cache cleared" });
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>Image cache</h3>
+        <div className="row-actions">
+          <RunButton name="image_cache" label="Cache library pictures" running={false} />
+          <Button size="sm" variant="ghost" loading={clear.isPending} onClick={() => clear.mutate()}>
+            Clear
+          </Button>
+        </div>
+      </div>
+      <p className="muted small">
+        Posters, covers and photos are fetched once from TMDB, the Cover Art Archive, Audible and the like, and kept on the server; grids get smaller copies.
+        Pictures for your library are fetched ahead of time, and ones nothing uses are removed after two months.
+      </p>
+      <div className="stat-row">
+        <div className="stat">
+          <div className="stat-value">{q.data ? q.data.files.toLocaleString() : "—"}</div>
+          <div className="muted small">files</div>
+        </div>
+        <div className="stat">
+          <div className="stat-value">{q.data ? formatBytes(q.data.bytes) : "—"}</div>
+          <div className="muted small">on disk</div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -116,6 +148,7 @@ export default function SystemPage() {
                   </div>
                 </div>
               </section>
+              <ImageCache />
             </>
           );
         }}

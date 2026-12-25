@@ -25,7 +25,7 @@ function AlbumCard({ a }: { a: TrendingAlbum }) {
   return (
     <Link to={`/discover/music/${a.artist_mbid}`} className="media-card" title={`${a.artist_name} – ${a.title}`}>
       <div className="media-card-poster">
-        <Poster url={a.cover_url} title={a.title} className="poster-square" />
+        <Poster url={a.cover_url} title={a.title} className="poster-square" kind="music" />
         <div className="media-card-badges">
           <span className="type-chip type-music">{a.album_type ?? "Album"}</span>
           <AlbumStatusIcon status={status} />

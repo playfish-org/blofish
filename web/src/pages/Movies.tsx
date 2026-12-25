@@ -2,18 +2,22 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Movie, MovieStatus, Library } from "../api/types";
+import type { Movie, Library } from "../api/types";
 import DuplicatesDialog, { useDuplicates } from "../components/DuplicatesDialog";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
 import { Icons } from "../components/icons";
 import { MediaStatusBadge, QualityTag } from "../components/status";
 import { Button, EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatDate } from "../lib/format";
+import { decade, languageName, ListControls, resolutionLabel, SortTh, titleSort, useListView, type ListConfig } from "../lib/listView";
 import { libraryPath } from "../lib/libraries";
 import { useViewMode } from "../lib/useViewMode";
 
-type Filter = MovieStatus | "all" | "unmonitored";
+/** HDR and Dolby Vision as the file or folder name says (Blofish doesn't read the video). */
+const HDR = /\b(hdr|hdr10|hdr10\+|uhd hdr)\b/i;
+const DOVI = /\b(dv|dovi|dolby[ .]?vision)\b/i;
+const videoName = (m: Movie) => m.file?.path ?? "";
 
 /** All movies, or one library's when `library` is given. */
 export default function Movies({ library }: { library?: Library } = {}) {
@@ -24,7 +28,6 @@ export default function Movies({ library }: { library?: Library } = {}) {
   const movies = { ...moviesAll, data: moviesAll.data?.filter(inLibrary) } as typeof moviesAll;
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles.list });
   const [mode, setMode] = useViewMode("movies");
-  const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
@@ -33,15 +36,47 @@ export default function Movies({ library }: { library?: Library } = {}) {
 
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
 
-  const apply = (list: Movie[]) => {
-    const needle = q.trim().toLowerCase();
-    return list
-      .filter((m) =>
-        filter === "all" ? true : filter === "unmonitored" ? !m.monitored : m.status === filter,
-      )
-      .filter((m) => !needle || m.title.toLowerCase().includes(needle) || String(m.year ?? "").includes(needle))
-      .sort((a, b) => a.title.localeCompare(b.title));
-  };
+  const config = useMemo<ListConfig<Movie>>(
+    () => ({
+      storageKey: `movies.${library?.slug ?? "all"}`,
+      id: (m) => m.id,
+      text: (m) => `${m.title} ${m.year ?? ""}`,
+      quick: [
+        { key: "missing", label: "Missing", test: (m) => m.status === "missing" },
+        { key: "downloading", label: "Downloading", test: (m) => m.status === "downloading" },
+        { key: "downloaded", label: "On disk", test: (m) => m.status === "downloaded" },
+        { key: "unmonitored", label: "Unmonitored", test: (m) => !m.monitored },
+        { key: "4k", label: "4K", test: (m) => (m.file?.quality.resolution ?? 0) >= 2160 },
+        { key: "hdr", label: "HDR", test: (m) => HDR.test(videoName(m)) },
+        { key: "dovi", label: "Dolby Vision", test: (m) => DOVI.test(videoName(m)) },
+        { key: "nofacts", label: "No TMDB details", test: (m) => m.genres.length === 0 && !m.certification },
+      ],
+      fields: [
+        { key: "genre", label: "Genre", values: (m) => m.genres },
+        { key: "year", label: "Year", values: (m) => m.year, order: "desc" },
+        { key: "decade", label: "Decade", values: (m) => decade(m.year), order: "desc" },
+        { key: "rating", label: "Content rating", values: (m) => m.certification },
+        { key: "language", label: "Language", values: (m) => m.language, order: "count", format: languageName },
+        { key: "resolution", label: "Resolution", values: (m) => resolutionLabel(m.file?.quality.resolution), order: "count" },
+        { key: "quality", label: "Quality", values: (m) => m.file?.quality.name, order: "count" },
+        { key: "profile", label: "Quality profile", values: (m) => profileName.get(m.quality_profile_id) },
+      ],
+      sorts: [
+        { key: "title", label: "Title", value: (m) => titleSort(m.title) },
+        { key: "year", label: "Year", value: (m) => m.year, desc: true },
+        { key: "added", label: "Date Added", value: (m) => m.added_at, desc: true },
+        { key: "imported", label: "Date Downloaded", value: (m) => m.file?.imported_at, desc: true },
+        { key: "rating", label: "Content Rating", value: (m) => m.certification },
+        { key: "resolution", label: "Resolution", value: (m) => (m.file ? m.file.quality.resolution * 100 + m.file.quality.rank : null), desc: true },
+        { key: "size", label: "Size", value: (m) => m.file?.size, desc: true },
+        { key: "status", label: "Status", value: (m) => m.status },
+        { key: "profile", label: "Quality Profile", value: (m) => profileName.get(m.quality_profile_id) },
+      ],
+      defaultSort: "title",
+    }),
+    [library?.slug, profileName],
+  );
+  const view = useListView(config, movies.data, q);
 
   const counts = (list: Movie[]) => ({
     missing: list.filter((m) => m.status === "missing").length,
@@ -80,17 +115,6 @@ export default function Movies({ library }: { library?: Library } = {}) {
       />
       <div className="toolbar">
         <SearchInput value={q} onChange={setQ} placeholder="Filter movies…" />
-        <Segmented<Filter>
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { key: "all", label: "All" },
-            { key: "missing", label: "Missing" },
-            { key: "downloading", label: "Downloading" },
-            { key: "downloaded", label: "Downloaded" },
-            { key: "unmonitored", label: "Unmonitored" },
-          ]}
-        />
         <Segmented
           value={mode}
           onChange={setMode}
@@ -100,6 +124,7 @@ export default function Movies({ library }: { library?: Library } = {}) {
           ]}
         />
       </div>
+      {!!movies.data?.length && <ListControls view={view} noun={["movie", "movies"]} />}
       <QueryView query={movies}>
         {(all) => {
           if (!all.length)
@@ -115,7 +140,7 @@ export default function Movies({ library }: { library?: Library } = {}) {
                 }
               />
             );
-          const list = apply(all);
+          const list = view.shown;
           if (!list.length) return <EmptyState title="Nothing matches" hint="Try another filter." />;
           if (mode === "grid")
             return (
@@ -123,7 +148,7 @@ export default function Movies({ library }: { library?: Library } = {}) {
                 {list.map((m) => (
                   <Link key={m.id} to={`/movies/${m.id}`} className={m.monitored ? "media-card" : "media-card unmonitored"}>
                     <div className="media-card-poster">
-                      <Poster url={m.poster_url} title={m.title} />
+                      <Poster url={m.poster_url} title={m.title} kind="movie" />
                       <div className={`status-strip status-${m.status}`} />
                     </div>
                     <div className="media-card-meta">
@@ -144,12 +169,14 @@ export default function Movies({ library }: { library?: Library } = {}) {
               <table className="table hover">
                 <thead>
                   <tr>
-                    <th>Title</th>
-                    <th className="num">Year</th>
-                    <th>Status</th>
-                    <th className="hide-sm">Quality</th>
-                    <th className="hide-sm">Profile</th>
-                    <th className="num hide-sm">Size</th>
+                    <SortTh view={view} sort="title">Title</SortTh>
+                    <SortTh view={view} sort="year" className="num">Year</SortTh>
+                    <SortTh view={view} sort="status">Status</SortTh>
+                    <SortTh view={view} sort="resolution" className="hide-sm">Quality</SortTh>
+                    <SortTh view={view} sort="profile" className="hide-sm">Profile</SortTh>
+                    <SortTh view={view} sort="rating" className="hide-sm">Rating</SortTh>
+                    <SortTh view={view} sort="added" className="hide-sm">Added</SortTh>
+                    <SortTh view={view} sort="size" className="num hide-sm">Size</SortTh>
                   </tr>
                 </thead>
                 <tbody>
@@ -169,6 +196,8 @@ export default function Movies({ library }: { library?: Library } = {}) {
                         <QualityTag quality={m.file?.quality} />
                       </td>
                       <td className="hide-sm">{profileName.get(m.quality_profile_id) ?? "—"}</td>
+                      <td className="hide-sm">{m.certification ?? "—"}</td>
+                      <td className="hide-sm nowrap">{formatDate(m.added_at)}</td>
                       <td className="num hide-sm">{m.file ? formatBytes(m.file.size) : "—"}</td>
                     </tr>
                   ))}

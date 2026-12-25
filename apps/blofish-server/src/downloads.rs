@@ -31,6 +31,10 @@ pub struct DownloadRow {
     pub artist_id: Option<i64>,
     #[sqlx(default)]
     pub album_ids: String,
+    #[sqlx(default)]
+    pub author_id: Option<i64>,
+    #[sqlx(default)]
+    pub book_id: Option<i64>,
 }
 
 impl DownloadRow {
@@ -118,6 +122,11 @@ async fn label(state: &AppState, dl: &DownloadRow) -> String {
     {
         return a.name;
     }
+    if let Some(id) = dl.author_id
+        && let Ok(a) = crate::books::author_row(&state.db, id).await
+    {
+        return a.name;
+    }
     dl.title.clone()
 }
 
@@ -177,6 +186,8 @@ pub fn retry_search(state: &AppState, dl: &DownloadRow) {
             search::search_series(&state, series_id, scope, Source::Auto).await.map(|(_, m)| m)
         } else if let Some(album_id) = dl.album_ids().first().copied() {
             search::search_album(&state, album_id, Source::Auto).await.map(|(_, m)| m)
+        } else if let Some(book_id) = dl.book_id {
+            search::search_book(&state, book_id, Source::Auto).await.map(|(_, m)| m)
         } else {
             return;
         };
@@ -200,6 +211,8 @@ pub struct QueueItem {
     pub episode_ids: Vec<i64>,
     pub artist_id: Option<i64>,
     pub album_ids: Vec<i64>,
+    pub author_id: Option<i64>,
+    pub book_id: Option<i64>,
     pub media_title: String,
     pub quality: crate::quality::Quality,
     pub size: i64,
@@ -220,6 +233,12 @@ pub async fn media_title(state: &AppState, dl: &DownloadRow) -> String {
         && let Ok(a) = crate::music::album_row(&state.db, *id).await
     {
         return format!("{base} - {}", a.display());
+    }
+    if dl.author_id.is_some()
+        && let Some(id) = dl.book_id
+        && let Ok(b) = crate::books::book_row(&state.db, id).await
+    {
+        return format!("{base} - {}", b.title);
     }
     let eps = dl.episode_ids();
     if dl.series_id.is_some() && !eps.is_empty() {
@@ -250,6 +269,8 @@ pub fn queue_item(dl: DownloadRow, t: Option<&TorrentInfo>, media_title: String)
         episode_ids: dl.episode_ids(),
         album_ids: dl.album_ids(),
         artist_id: dl.artist_id,
+        author_id: dl.author_id,
+        book_id: dl.book_id,
         id: dl.id,
         info_hash: dl.info_hash,
         title: dl.title,

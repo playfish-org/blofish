@@ -11,7 +11,8 @@ import { useApiMutation } from "../lib/mutation";
 
 type Tab = "queue" | "history" | "blocklist";
 
-function mediaLink(i: { movie_id: number | null; series_id: number | null; artist_id?: number | null; album_id?: number | null; album_ids?: number[] }): string | null {
+function mediaLink(i: { movie_id: number | null; series_id: number | null; artist_id?: number | null; album_id?: number | null; album_ids?: number[]; book_id?: number | null }): string | null {
+  if (i.book_id !== undefined && i.book_id !== null) return `/books/${i.book_id}`;
   if (i.movie_id !== null) return `/movies/${i.movie_id}`;
   if (i.series_id !== null) return `/tv/${i.series_id}`;
   const album = i.album_id ?? i.album_ids?.[0];

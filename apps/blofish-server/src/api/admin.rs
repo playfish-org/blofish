@@ -163,6 +163,9 @@ async fn put_settings(State(s): State<AppState>, _a: Admin, Json(mut new): Json<
     if !new.download_folder.is_empty() && !new.download_folder.starts_with('/') {
         return Err(bad("the download folder must be a full path, e.g. /shares/media/torrents"));
     }
+    new.image_cache_kinds.retain(|k| crate::libraries::KINDS.contains(&k.as_str()));
+    new.image_cache_kinds.sort();
+    new.image_cache_kinds.dedup();
     if let Some(e) = crate::naming::validate(&new).into_iter().next() {
         return Err(bad(&e));
     }
@@ -183,6 +186,8 @@ async fn test_settings(State(s): State<AppState>, _a: Admin, Path(what): Path<St
         "torrent" => test_torrent(&s).await,
         "plex" if set.plex_url.is_empty() => Err("Plex URL is not set".to_string()),
         "plex" => crate::plex::test(&s.http, &set.plex_url, &set.plex_token).await.map_err(|e| format!("{e:#}")),
+        "audiobookshelf" if set.audiobookshelf_url.is_empty() => Err("Audiobookshelf URL is not set".to_string()),
+        "audiobookshelf" => crate::audiobookshelf::test(&s.http, &set.audiobookshelf_url, &set.audiobookshelf_token).await.map_err(|e| format!("{e:#}")),
         "tmdb" => s.tmdb().await.test().await.map(|_| "TMDB key works".to_string()).map_err(|e| format!("{e:#}")),
         "flaresolverr" => cardigann::flaresolverr::test(&set.flaresolverr_url).await.map_err(|e| format!("{e:#}")),
         _ => return Err(AppError::NotFound),
@@ -294,7 +299,7 @@ fn missing_root(path: &str) -> Option<String> {
 async fn delete_root(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
     let used: i64 = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM movies WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM series WHERE root_folder_id = ?1)
-              + (SELECT COUNT(*) FROM artists WHERE root_folder_id = ?1)",
+              + (SELECT COUNT(*) FROM artists WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM authors WHERE root_folder_id = ?1)",
     )
         .bind(id)
         .fetch_one(&s.db)
@@ -348,7 +353,7 @@ async fn update_profile(State(s): State<AppState>, _a: Admin, Path(id): Path<i64
 async fn delete_profile(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
     let used: i64 = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM movies WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM series WHERE quality_profile_id = ?1)
-              + (SELECT COUNT(*) FROM artists WHERE quality_profile_id = ?1)",
+              + (SELECT COUNT(*) FROM artists WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM authors WHERE quality_profile_id = ?1)",
     )
         .bind(id)
         .fetch_one(&s.db)
@@ -501,10 +506,15 @@ struct GrabBody {
     series_id: Option<i64>,
     episode_ids: Option<Vec<i64>>,
     album_id: Option<i64>,
+    book_id: Option<i64>,
 }
 
 async fn grab(State(s): State<AppState>, _a: Admin, Json(b): Json<GrabBody>) -> AppResult<Json<downloads::QueueItem>> {
     let target = match (b.movie_id, b.series_id) {
+        _ if b.book_id.is_some() => {
+            let book = crate::books::book_row(&s.db, b.book_id.unwrap_or_default()).await?;
+            GrabTarget::Book { author_id: book.author_id, book_id: book.id }
+        }
         _ if b.album_id.is_some() => {
             let album = crate::music::album_row(&s.db, b.album_id.unwrap_or_default()).await?;
             GrabTarget::Album { artist_id: album.artist_id, album_id: album.id }

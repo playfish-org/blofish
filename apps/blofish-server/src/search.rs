@@ -36,6 +36,7 @@ pub enum GrabTarget {
     Movie(i64),
     Episodes { series_id: i64, episode_ids: Vec<i64> },
     Album { artist_id: i64, album_id: i64 },
+    Book { author_id: i64, book_id: i64 },
 }
 
 pub async fn blocklist(state: &AppState) -> AppResult<Blocklist> {
@@ -447,11 +448,76 @@ pub async fn search_artist(state: &AppState, artist_id: i64, source: Source) -> 
     Ok((grabbed, msg))
 }
 
+// ------------------------------------------------------------------ books
+
+/// Search for a book or audiobook and judge every release.
+pub async fn book_releases(state: &AppState, book_id: i64, source: Source) -> AppResult<(crate::books::AuthorRow, crate::books::BookRow, Vec<Release>)> {
+    let book = crate::books::book_row(&state.db, book_id).await?;
+    let author = crate::books::author_row(&state.db, book.author_id).await?;
+    let profile = library::profile(&state.db, author.quality_profile_id).await?;
+    let audiobook = author.kind == "audiobook";
+    let main = book.title.split(':').next().unwrap_or(&book.title).trim().to_string();
+    let q = Query {
+        kind: if audiobook { QueryKind::Audiobook } else { QueryKind::Book },
+        q: Some(format!("{} {}", query_title(&author.name), query_title(&main))),
+        artist: Some(author.name.clone()),
+        album: Some(main),
+        ..Default::default()
+    };
+    log_search(state, source).await;
+    let mut rels = query_all(state, &q).await?;
+    let bl = blocklist(state).await?;
+    let min_seeders = state.settings().await.min_seeders as i64;
+    let c = Common { profile: &profile, blocklist: &bl, min_seeders };
+    for r in &mut rels {
+        r.quality = crate::book_release::detect_quality(&r.title, audiobook).into();
+        let rej = decision::evaluate_book(r, &author, &book, &c);
+        r.approved = Some(rej.is_empty());
+        r.rejections = Some(rej);
+    }
+    decision::rank(&mut rels);
+    sqlx::query("UPDATE books SET last_search_at = ? WHERE id = ?").bind(db::now()).bind(book.id).execute(&state.db).await?;
+    Ok((author, book, rels))
+}
+
+/// Automatic book search: grab the best approved release, if any.
+pub async fn search_book(state: &AppState, book_id: i64, source: Source) -> AppResult<(Option<Release>, String)> {
+    if crate::books::downloading_book_ids(&state.db).await?.contains(&book_id) {
+        return Ok((None, "already downloading".into()));
+    }
+    let book = crate::books::book_row(&state.db, book_id).await?;
+    let author = crate::books::author_row(&state.db, book.author_id).await?;
+    let tracked = state.searches.start(NewSearch {
+        title: author.name.clone(),
+        scope: Some(book.title.clone()),
+        media_type: if author.kind == "audiobook" { "audiobook" } else { "book" },
+        movie_id: None,
+        series_id: None,
+        artist_id: None,
+        source: source.as_str(),
+    });
+    let r = async {
+        let (author, book, rels) = book_releases(state, book_id, source).await?;
+        let total = rels.len();
+        match rels.into_iter().find(|r| r.approved == Some(true)) {
+            Some(best) => {
+                grab(state, &best, GrabTarget::Book { author_id: author.id, book_id: book.id }).await?;
+                Ok((Some(best.clone()), format!("grabbed {}", best.title)))
+            }
+            None => Ok((None, format!("no acceptable release among {total} results"))),
+        }
+    }
+    .await;
+    finish(tracked, &r, |(grabbed, _)| grabbed.is_some());
+    r
+}
+
 // ------------------------------------------------------------------ grab
 
 pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResult<i64> {
     let _guard = state.import_lock.lock().await;
     let mut music_target: (Option<i64>, Vec<i64>) = (None, vec![]);
+    let mut book_target: (Option<i64>, Option<i64>) = (None, None);
     let (media_type, category, movie_id, series_id, episode_ids, label) = match &target {
         GrabTarget::Movie(id) => {
             if library::active_download_movie_ids(&state.db).await?.contains(id) {
@@ -480,6 +546,19 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
             music_target = (Some(artist.id), vec![a.id]);
             ("music", "music", None, None, vec![], format!("{} - {}", artist.name, a.display()))
         }
+        GrabTarget::Book { author_id, book_id } => {
+            if crate::books::downloading_book_ids(&state.db).await?.contains(book_id) {
+                return Err(AppError::Conflict("book is already downloading".into()));
+            }
+            let b = crate::books::book_row(&state.db, *book_id).await?;
+            let a = crate::books::author_row(&state.db, *author_id).await?;
+            if b.author_id != a.id {
+                return Err(bad("that book isn't by that author"));
+            }
+            book_target = (Some(a.id), Some(b.id));
+            let (mt, cat) = if a.kind == "audiobook" { ("audiobook", "audiobooks") } else { ("book", "books") };
+            (mt, cat, None, None, vec![], format!("{} - {}", a.name, b.title))
+        }
         GrabTarget::None => ("movie", "manual", None, None, vec![], r.title.clone()),
     };
     let indexer = crate::indexers::list(&state.db).await?.into_iter().find(|i| i.id == r.indexer_id);
@@ -504,8 +583,8 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
     let status = if matches!(target, GrabTarget::None) { "removed" } else { "downloading" };
     let now = db::now();
     let id = sqlx::query(
-        "INSERT INTO downloads (info_hash, title, guid, indexer, media_type, movie_id, series_id, episode_ids, quality, size, status, added_at, updated_at, artist_id, album_ids)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO downloads (info_hash, title, guid, indexer, media_type, movie_id, series_id, episode_ids, quality, size, status, added_at, updated_at, artist_id, album_ids, author_id, book_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(&info.info_hash)
     .bind(&r.title)
@@ -522,6 +601,8 @@ pub async fn grab(state: &AppState, r: &Release, target: GrabTarget) -> AppResul
     .bind(&now)
     .bind(music_target.0)
     .bind(serde_json::to_string(&music_target.1).unwrap())
+    .bind(book_target.0)
+    .bind(book_target.1)
     .execute(&state.db)
     .await?
     .last_insert_rowid();

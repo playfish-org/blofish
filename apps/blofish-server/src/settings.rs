@@ -14,6 +14,9 @@ pub struct Settings {
     pub plex_sign_in: bool,
     /// How Blofish names itself to plex.tv; made once per install.
     pub plex_client_id: String,
+    /// Audiobookshelf (books and audiobooks): rescanned after imports. Empty URL = off.
+    pub audiobookshelf_url: String,
+    pub audiobookshelf_token: String,
     pub import_mode: ImportMode,
     pub rss_interval_minutes: u32,
     pub hunter_enabled: bool,
@@ -65,6 +68,22 @@ pub struct Settings {
     pub track_file_format: String,
     /// Albums of more than one disc.
     pub multi_disc_track_file_format: String,
+    /// Name imported books with the formats below; off keeps the release's names.
+    pub rename_books: bool,
+    pub author_folder_format: String,
+    pub book_folder_format: String,
+    /// An ebook's file, or an audiobook that is a single file.
+    pub book_file_format: String,
+
+    /// Library kinds whose pictures go through Blofish's image cache (see images.rs); the others
+    /// are loaded straight from TMDB, MusicBrainz, Audible and the like.
+    pub image_cache_kinds: Vec<String>,
+}
+
+impl Settings {
+    pub fn caches_images(&self, kind: &str) -> bool {
+        self.image_cache_kinds.iter().any(|k| k == kind)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +127,8 @@ impl Default for Settings {
             plex_token: String::new(),
             plex_sign_in: false,
             plex_client_id: String::new(),
+            audiobookshelf_url: String::new(),
+            audiobookshelf_token: String::new(),
             import_mode: ImportMode::Copy,
             rss_interval_minutes: 15,
             hunter_enabled: true,
@@ -141,6 +162,11 @@ impl Default for Settings {
             album_folder_format: "{Album Title} ({Release Year})".into(),
             track_file_format: "{track:00} - {Track Title}".into(),
             multi_disc_track_file_format: "{medium}-{track:00} - {Track Title}".into(),
+            rename_books: true,
+            author_folder_format: "{Author Name}".into(),
+            book_folder_format: "{Book Title} ({Release Year})".into(),
+            book_file_format: "{Book Title} - {Author Name}".into(),
+            image_cache_kinds: crate::libraries::KINDS.iter().map(|k| k.to_string()).collect(),
         }
     }
 }

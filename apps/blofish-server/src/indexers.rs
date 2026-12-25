@@ -166,6 +166,10 @@ pub enum QueryKind {
     Movie,
     Tv,
     Music,
+    /// Ebooks and audiobooks: a text search in every category, since most trackers file
+    /// them under general or no categories (the results are told apart by format and size).
+    Book,
+    Audiobook,
 }
 
 impl QueryKind {
@@ -175,7 +179,7 @@ impl QueryKind {
             QueryKind::Movie => Some(2000),
             QueryKind::Tv => Some(5000),
             QueryKind::Music => Some(3000),
-            QueryKind::Search => None,
+            QueryKind::Book | QueryKind::Audiobook | QueryKind::Search => None,
         }
     }
 }
@@ -328,7 +332,7 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
         QueryKind::Movie => caps.movie.clone(),
         QueryKind::Tv => caps.tv.clone(),
         QueryKind::Music => caps.music.clone(),
-        QueryKind::Search => None,
+        QueryKind::Book | QueryKind::Audiobook | QueryKind::Search => None,
     };
     let t = match (q.kind, &supported) {
         (QueryKind::Movie, Some(_)) => "movie",
@@ -380,6 +384,8 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
         (true, family) => family.into_iter().collect(),
         // Only send categories of the right family for typed searches.
         (false, Some(f)) => ix.categories.iter().copied().filter(|c| (f..f + 1000).contains(c) || *c >= 100000).collect(),
+        // Books: every category, whatever the indexer is set to.
+        (false, None) if matches!(q.kind, QueryKind::Book | QueryKind::Audiobook) => vec![],
         (false, None) => ix.categories.clone(),
     };
     if !cats.is_empty() {

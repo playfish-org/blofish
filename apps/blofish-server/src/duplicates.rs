@@ -272,7 +272,7 @@ pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
     let dest = folder.join(&name);
     let old = m.file_path.as_deref().map(PathBuf::from);
     if exists(&dest).await && old.as_deref() != Some(dest.as_path()) {
-        bail!("{} already exists", dest.display());
+        bail!("{} already exists and isn't the file the library has for {}; run a library scan, then look at this duplicate again", dest.display(), m.display());
     }
 
     // 1. The new video in, beside the old one when they'd have the same name.

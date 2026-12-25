@@ -180,7 +180,7 @@ export default function AddMedia({ kind, library }: { kind: MediaType; library?:
               <div className="add-list">
                 {list.map((i) => (
                   <div className="add-row" key={i.tmdb_id}>
-                    <Poster url={i.poster_url} title={i.title} className="add-poster" />
+                    <Poster url={i.poster_url} title={i.title} className="add-poster" width={100} kind={i.media_type} />
                     <div className="add-info">
                       <div className="add-title">{titleYear(i.title, i.year)}</div>
                       <p className="muted clamp-3">{i.overview || "No overview."}</p>

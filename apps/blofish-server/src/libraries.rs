@@ -10,22 +10,32 @@ use crate::tmdb_details::Facts;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-/// The kinds Blofish can manage. Books come later.
-pub const KINDS: &[&str] = &["movie", "tv", "music"];
+/// The kinds Blofish can manage.
+pub const KINDS: &[&str] = &["movie", "tv", "music", "audiobook", "book"];
 
 /// Icons a library can use (names in the web app's icon set).
-pub const ICONS: &[&str] = &["movies", "tv", "music", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
+pub const ICONS: &[&str] = &["movies", "tv", "music", "headphones", "book", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
 
 /// The kind of quality profile a library of this kind uses.
-fn profile_kind(kind: &str) -> &'static str {
-    if kind == "music" { "audio" } else { "video" }
+pub fn profile_kind(kind: &str) -> &'static str {
+    match kind {
+        "music" => "audio",
+        "book" => "ebook",
+        "audiobook" => "audiobook",
+        _ => "video",
+    }
 }
 
 async fn check_profile(db: &SqlitePool, kind: &str, id: Option<i64>) -> AppResult<()> {
     let Some(id) = id else { return Ok(()) };
     let p = crate::library::profile(db, id).await.map_err(|_| bad("unknown quality profile"))?;
     if p.kind != profile_kind(kind) {
-        return Err(bad(format!("{} is a {} profile: this library needs a {} one", p.name, if p.kind == "audio" { "music" } else { "video" }, if kind == "music" { "music" } else { "video" })));
+        let noun = |k: &str| match k {
+            "audio" => "music",
+            k => k,
+        }
+        .to_string();
+        return Err(bad(format!("{} is a {} profile: this library needs a {} one", p.name, noun(&p.kind), noun(profile_kind(kind)))));
     }
     Ok(())
 }
@@ -284,7 +294,13 @@ pub async fn create(db: &SqlitePool, n: NewLibrary) -> AppResult<Library> {
     if !KINDS.contains(&n.kind.as_str()) {
         return Err(bad(format!("kind must be one of {}", KINDS.join(", "))));
     }
-    let icon = n.icon.unwrap_or_else(|| match n.kind.as_str() { "tv" => "tv".into(), "music" => "music".into(), _ => "movies".into() });
+    let icon = n.icon.unwrap_or_else(|| match n.kind.as_str() {
+        "tv" => "tv".into(),
+        "music" => "music".into(),
+        "audiobook" => "headphones".into(),
+        "book" => "book".into(),
+        _ => "movies".into(),
+    });
     check_icon(&icon)?;
     check_profile(db, &n.kind, n.quality_profile_id).await?;
     let slug = unique_slug(db, &name, None).await?;

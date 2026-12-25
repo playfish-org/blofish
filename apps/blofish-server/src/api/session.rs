@@ -38,7 +38,7 @@ async fn status(State(state): State<AppState>, jar: CookieJar) -> AppResult<Json
         None => None,
     };
     let s = state.settings().await;
-    Ok(Json(json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s) })))
+    Ok(Json(json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s), "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() })))
 }
 
 async fn setup(State(state): State<AppState>, jar: CookieJar, Json(c): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {

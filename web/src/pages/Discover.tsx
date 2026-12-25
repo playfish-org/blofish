@@ -54,7 +54,7 @@ export function DiscoverCard({ item }: { item: DiscoverItem }) {
     <>
       <Link to={`/discover/${item.media_type}/${item.tmdb_id}`} className="media-card">
         <div className="media-card-poster">
-          <Poster url={item.poster_url} title={item.title} />
+          <Poster url={item.poster_url} title={item.title} kind={item.media_type} />
           <div className="media-card-badges">
             <span className={`type-chip type-${item.media_type}`}>{item.media_type === "movie" ? "Movie" : "Series"}</span>
             <CardStatusIcon item={item} />

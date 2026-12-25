@@ -7,6 +7,7 @@ import { AUTH_KEY, AuthProvider, useAuth } from "./lib/auth";
 import { useToast } from "./lib/toast";
 import { errorMessage } from "./lib/format";
 import { ErrorState, Loading } from "./components/ui";
+import { setUncachedKinds } from "./lib/images";
 import Layout from "./components/Layout";
 import AuthPage from "./pages/AuthPage";
 import Discover from "./pages/Discover";
@@ -21,6 +22,8 @@ import SeriesDetailPage from "./pages/SeriesDetail";
 import ArtistDetailPage from "./pages/ArtistDetail";
 import AlbumDetailPage from "./pages/AlbumDetail";
 import DiscoverArtistPage from "./pages/DiscoverMusic";
+import AuthorDetailPage from "./pages/AuthorDetail";
+import BookDetailPage from "./pages/BookDetail";
 import Wanted from "./pages/Wanted";
 import Activity from "./pages/Activity";
 import Torrents from "./pages/Torrents";
@@ -57,6 +60,8 @@ export default function App() {
     );
 
   const { setup_required, user } = status.data;
+  // Before any page renders a picture.
+  setUncachedKinds(status.data.uncached_image_kinds);
   if (setup_required || !user) return <AuthPage setup={setup_required} plexSignIn={!!status.data.plex_sign_in} />;
 
   const logout = () => {
@@ -88,6 +93,8 @@ export default function App() {
           <Route path="tv/:id" element={admin(<SeriesDetailPage />)} />
           <Route path="music/artist/:id" element={admin(<ArtistDetailPage />)} />
           <Route path="music/album/:id" element={admin(<AlbumDetailPage />)} />
+          <Route path="books/author/:id" element={admin(<AuthorDetailPage />)} />
+          <Route path="books/:id" element={admin(<BookDetailPage />)} />
           <Route path="library/:slug" element={admin(<LibraryPage />)} />
           <Route path="library/:slug/add" element={admin(<LibraryPage add />)} />
           <Route path="wanted" element={admin(<Wanted />)} />

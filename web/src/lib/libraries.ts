@@ -15,11 +15,14 @@ export const visibleLibraries = (libs: Library[]) =>
     // Movies first, then TV, then music; each kind's default library leads its group.
     .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || Number(b.is_default) - Number(a.is_default) || a.position - b.position || a.name.localeCompare(b.name));
 
-const KIND_ORDER: LibraryKind[] = ["movie", "tv", "music"];
+const KIND_ORDER: LibraryKind[] = ["movie", "tv", "music", "audiobook", "book"];
 
 /** The library a title's root folder belongs to. */
 export const libraryOf = (libs: Library[] | undefined, rootFolderId: number) => libs?.find((l) => l.root_folders.some((r) => r.id === rootFolderId));
 
 export const libraryPath = (l: Library) => `/library/${l.slug}`;
 
-export const kindLabel = (k: LibraryKind) => (k === "movie" ? "Movies" : k === "music" ? "Music" : "Series");
+export const kindLabel = (k: LibraryKind) => ({ movie: "Movies", tv: "Series", music: "Music", audiobook: "Audiobooks", book: "Books" })[k];
+
+/** The kind of quality profile a library kind uses. */
+export const profileKind = (k: LibraryKind) => ({ movie: "video", tv: "video", music: "audio", audiobook: "audiobook", book: "ebook" })[k];

@@ -44,7 +44,11 @@ async fn meta(State(s): State<AppState>, _a: Admin) -> Json<Meta> {
     let tmdb = s.tmdb().await;
     let mut genres = BTreeMap::new();
     for kind in libraries::KINDS {
-        let list = if *kind == "music" { MUSIC_GENRES.iter().map(|g| g.to_string()).collect() } else { tmdb.genres(kind).await.unwrap_or_default() };
+        let list = match *kind {
+            "music" => MUSIC_GENRES.iter().map(|g| g.to_string()).collect(),
+            "movie" | "tv" => tmdb.genres(kind).await.unwrap_or_default(),
+            _ => vec![],
+        };
         genres.insert(*kind, list);
     }
     Json(Meta { kinds: libraries::KINDS, icons: libraries::ICONS, genres })

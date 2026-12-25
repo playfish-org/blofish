@@ -10,8 +10,9 @@ import { Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInpu
 import { formatBytes } from "../lib/format";
 import { libraryPath } from "../lib/libraries";
 import { useViewMode } from "../lib/useViewMode";
+import { formatDate } from "../lib/format";
+import { ListControls, SortTh, useListView, type ListConfig } from "../lib/listView";
 
-type Filter = "all" | "missing" | "complete" | "unmonitored";
 
 export function artistCompletion(a: Artist): { tone: Tone; label: string; frac: number } {
   const frac = a.album_count ? a.album_file_count / a.album_count : 0;
@@ -38,31 +39,44 @@ export default function Artists({ library }: { library: Library }) {
   const inLibrary = (a: Artist) => library.root_folders.some((r) => r.id === a.root_folder_id);
   const artists = { ...all, data: all.data?.filter(inLibrary) } as typeof all;
   const [mode, setMode] = useViewMode("artists");
-  const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState(false);
   const profileName = useMemo(() => new Map(profiles.data?.map((p) => [p.id, p.name])), [profiles.data]);
   const addPath = `${libraryPath(library)}/add`;
 
-  const apply = (list: Artist[]) => {
-    const needle = q.trim().toLowerCase();
-    return list
-      .filter((a) => {
-        const complete = a.album_count > 0 && a.album_file_count >= a.album_count;
-        switch (filter) {
-          case "missing":
-            return a.monitored && !complete && a.album_count > 0;
-          case "complete":
-            return complete;
-          case "unmonitored":
-            return !a.monitored;
-          default:
-            return true;
-        }
-      })
-      .filter((a) => !needle || a.name.toLowerCase().includes(needle))
-      .sort((a, b) => sortName(a).localeCompare(sortName(b)));
-  };
+  const config = useMemo<ListConfig<Artist>>(() => {
+    const complete = (a: Artist) => a.album_count > 0 && a.album_file_count >= a.album_count;
+    return {
+      storageKey: `artists.${library.slug}`,
+      id: (a) => a.id,
+      text: (a) => `${a.name} ${a.sort_name}`,
+      quick: [
+        { key: "missing", label: "Missing albums", test: (a) => a.monitored && !complete(a) && a.album_count > 0 },
+        { key: "complete", label: "Complete", test: complete },
+        { key: "monitored", label: "Monitored", test: (a) => a.monitored },
+        { key: "unmonitored", label: "Unmonitored", test: (a) => !a.monitored },
+        { key: "unlinked", label: "Not on MusicBrainz", test: (a) => a.mbid.startsWith("local:") },
+        { key: "nophoto", label: "No photo", test: (a) => !a.image_url },
+      ],
+      fields: [
+        { key: "genre", label: "Genre", values: (a) => a.genres, order: "count" },
+        { key: "country", label: "Country", values: (a) => a.country, order: "count" },
+        { key: "type", label: "Type", values: (a) => a.artist_type },
+        { key: "profile", label: "Quality profile", values: (a) => profileName.get(a.quality_profile_id) },
+      ],
+      sorts: [
+        { key: "name", label: "Name", value: (a) => sortName(a) },
+        { key: "added", label: "Date Added", value: (a) => a.added_at, desc: true },
+        { key: "albums", label: "Albums on Disk", value: (a) => a.album_file_count, desc: true },
+        { key: "progress", label: "Progress", value: (a) => (a.album_count ? a.album_file_count / a.album_count : null), desc: true },
+        { key: "tracks", label: "Tracks", value: (a) => a.track_file_count, desc: true },
+        { key: "size", label: "Size", value: (a) => a.size_on_disk, desc: true },
+        { key: "profile", label: "Quality Profile", value: (a) => profileName.get(a.quality_profile_id) },
+      ],
+      defaultSort: "name",
+    };
+  }, [library.slug, profileName]);
+  const view = useListView(config, artists.data, q);
 
   return (
     <div className="page">
@@ -109,16 +123,6 @@ export default function Artists({ library }: { library: Library }) {
       )}
       <div className="toolbar">
         <SearchInput value={q} onChange={setQ} placeholder="Filter artists…" />
-        <Segmented<Filter>
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { key: "all", label: "All" },
-            { key: "missing", label: "Missing" },
-            { key: "complete", label: "Complete" },
-            { key: "unmonitored", label: "Unmonitored" },
-          ]}
-        />
         <Segmented
           value={mode}
           onChange={setMode}
@@ -128,6 +132,7 @@ export default function Artists({ library }: { library: Library }) {
           ]}
         />
       </div>
+      {!!artists.data?.length && <ListControls view={view} noun={["artist", "artists"]} />}
       <QueryView query={artists}>
         {(list) => {
           if (!list.length)
@@ -143,7 +148,7 @@ export default function Artists({ library }: { library: Library }) {
                 }
               />
             );
-          const shown = apply(list);
+          const shown = view.shown;
           if (!shown.length) return <EmptyState title="Nothing matches" hint="Try another filter." />;
           if (mode === "grid")
             return (
@@ -153,7 +158,7 @@ export default function Artists({ library }: { library: Library }) {
                   return (
                     <Link key={a.id} to={`/music/artist/${a.id}`} className={a.monitored ? "media-card" : "media-card unmonitored"}>
                       <div className="media-card-poster">
-                        <Poster url={a.image_url} title={a.name} className="poster-square" />
+                        <Poster url={a.image_url} title={a.name} className="poster-square" kind="music" />
                       </div>
                       <Progress value={c.frac} tone={c.tone} />
                       <div className="media-card-meta">
@@ -177,11 +182,12 @@ export default function Artists({ library }: { library: Library }) {
               <table className="table hover">
                 <thead>
                   <tr>
-                    <th>Artist</th>
-                    <th>Albums</th>
-                    <th className="hide-sm">Tracks</th>
-                    <th className="hide-sm">Size</th>
-                    <th className="hide-sm">Profile</th>
+                    <SortTh view={view} sort="name">Artist</SortTh>
+                    <SortTh view={view} sort="progress">Albums</SortTh>
+                    <SortTh view={view} sort="tracks" className="hide-sm">Tracks</SortTh>
+                    <SortTh view={view} sort="size" className="hide-sm">Size</SortTh>
+                    <SortTh view={view} sort="profile" className="hide-sm">Profile</SortTh>
+                    <SortTh view={view} sort="added" className="hide-sm">Added</SortTh>
                   </tr>
                 </thead>
                 <tbody>
@@ -204,6 +210,7 @@ export default function Artists({ library }: { library: Library }) {
                         <td className="hide-sm">{a.track_file_count}</td>
                         <td className="hide-sm nowrap">{formatBytes(a.size_on_disk)}</td>
                         <td className="hide-sm">{profileName.get(a.quality_profile_id) ?? "—"}</td>
+                        <td className="hide-sm nowrap">{formatDate(a.added_at)}</td>
                       </tr>
                     );
                   })}

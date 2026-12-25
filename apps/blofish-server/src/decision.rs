@@ -182,6 +182,38 @@ pub fn evaluate_album(r: &Release, artist: &ArtistRow, album: &AlbumRow, files: 
     out
 }
 
+/// A release for one book. `r.quality` must be the book quality (`book_release::detect_quality`).
+pub fn evaluate_book(r: &Release, author: &crate::books::AuthorRow, book: &crate::books::BookRow, c: &Common) -> Vec<String> {
+    let mut out = Vec::new();
+    let narrators: Vec<String> = serde_json::from_str(&book.narrators).unwrap_or_default();
+    if let Some(why) = crate::book_release::mismatch(&r.title, &author.name, &book.title, &narrators) {
+        out.push(why);
+    }
+    let audiobook = author.kind == "audiobook";
+    if let Some(why) = crate::book_release::wrong_kind(&r.title, r.size, audiobook) {
+        out.push(why);
+    }
+    if let Some(why) = crate::book_release::wrong_language(&r.title, book.language.as_deref()) {
+        out.push(why);
+    }
+    // An audiobook below 24 kbps for its length is something else (a sample, an interview).
+    if audiobook
+        && let Some(min) = book.runtime_min.filter(|m| *m > 30)
+        && r.size > 0
+        && r.size < min * 60 * 3000
+    {
+        out.push(format!("too small for a {}-hour audiobook", (min + 30) / 60));
+    }
+    // An ebook can be a few hundred kilobytes; an audiobook is many megabytes.
+    let (min, what) = if audiobook { (5 * 1024 * 1024, "an audiobook") } else { (50 * 1024, "a book") };
+    common_checks_sized(r, c, min, what, &mut out);
+    let p = parser::parse(&r.title);
+    if let Some(rej) = upgrade_rejection(book.file_quality.as_deref().filter(|_| book.file_path.is_some()), r, &p, c.profile) {
+        out.push(rej);
+    }
+    out
+}
+
 /// Best first: season packs (when allowed), quality, proper, seeders, indexer priority.
 pub fn rank(releases: &mut [Release]) {
     releases.sort_by(|a, b| {
@@ -241,7 +273,7 @@ mod tests {
             id: 1, tmdb_id: 603, imdb_id: None, title: "The Matrix".into(), year: Some(1999), overview: String::new(),
             poster_url: None, backdrop_url: None, monitored: true, quality_profile_id: 1, root_folder_id: 1,
             path: "/m".into(), file_path: file.map(|_| "/m/x.mkv".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, added_at: String::new(), source: "user".into(),
+            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, added_at: String::new(), source: "user".into(), facts: None,
         }
     }
 
@@ -257,7 +289,7 @@ mod tests {
         SeriesRow {
             id: 1, tmdb_id: 1, tvdb_id: None, imdb_id: None, title: "Severance".into(), year: Some(2022), overview: String::new(),
             poster_url: None, backdrop_url: None, status: "continuing".into(), monitored: true, quality_profile_id: 1,
-            root_folder_id: 1, path: "/tv".into(), refreshed_at: None, added_at: String::new(), source: "user".into(),
+            root_folder_id: 1, path: "/tv".into(), refreshed_at: None, added_at: String::new(), source: "user".into(), facts: None,
         }
     }
 
