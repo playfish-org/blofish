@@ -1,3 +1,9 @@
+// apps/blofish-server/src/book_import.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Imports finished book and audiobook downloads into author and book folders.
+
 //! Import a finished book or audiobook download into "<author folder>/<book folder>/":
 //! an ebook's best file (named by the book file format), or an audiobook's audio files with its
 //! cover and cue sheets (one file named by the book file format; several keep their names, which

@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/store.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// JSON files in the state directory for torrent metadata and daemon settings.
+
 //! Small JSON files in the state dir: per-torrent metadata and daemon settings.
 
 use std::{

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/plex_auth.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Sign in with Plex using plex.tv's PIN flow.
+
 //! Sign in with Plex (plex.tv's PIN flow, as Overseerr/Seerr do it):
 //! 1. Blofish asks plex.tv for a PIN and sends the browser to app.plex.tv/auth with its code.
 //! 2. The person signs in to Plex there; plex.tv attaches an auth token to the PIN.

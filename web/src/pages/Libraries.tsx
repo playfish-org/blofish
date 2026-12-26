@@ -1,3 +1,9 @@
+// web/src/pages/Libraries.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Libraries settings page: create and edit libraries and their root folders.
+
 import { useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

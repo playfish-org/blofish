@@ -1,3 +1,9 @@
+// web/src/components/ReleaseTable.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Table of search results with a grab button for each release.
+
 import { useMemo, useState } from "react";
 import type { Release } from "../api/types";
 import { formatBytes, formatRelative } from "../lib/format";

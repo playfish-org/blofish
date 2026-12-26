@@ -1,3 +1,9 @@
+// apps/blofish-server/src/book_release.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Parses book and audiobook release names to match a book and read its format.
+
 //! Book and audiobook release names: "Adrian Tchaikovsky - Children of Time (2015) [EPUB]",
 //! "Children of Time by Adrian Tchaikovsky [Audiobook] [M4B]", "Tchaikovsky, Adrian - Children of
 //! Time (Narrated by Mel Hudson)". Reads the format, and whether a name is for this book of this

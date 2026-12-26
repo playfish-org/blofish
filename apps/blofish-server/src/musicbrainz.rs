@@ -1,3 +1,9 @@
+// apps/blofish-server/src/musicbrainz.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Music metadata client: MusicBrainz, Cover Art Archive and Wikipedia via Wikidata.
+
 //! Music metadata: MusicBrainz (artists, albums and their track lists), the Cover Art Archive
 //! (album covers) and Wikipedia via Wikidata (artist photos and biographies).
 //!

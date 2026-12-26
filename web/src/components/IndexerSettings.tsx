@@ -1,3 +1,9 @@
+// web/src/components/IndexerSettings.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Form controls for the per-site settings of a built-in indexer definition.
+
 import type { ReactNode } from "react";
 import type { CatalogEntry, DefinitionSetting, SettingValue } from "../api/types";
 import { Checkbox, Field } from "./ui";

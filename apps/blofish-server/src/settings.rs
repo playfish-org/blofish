@@ -1,3 +1,9 @@
+// apps/blofish-server/src/settings.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Application settings structure, defaults and naming options.
+
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 

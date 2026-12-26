@@ -1,3 +1,9 @@
+// web/src/pages/AuthPage.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The login and first-run setup page, including Sign in with Plex.
+
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";

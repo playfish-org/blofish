@@ -1,3 +1,9 @@
+// apps/blofish-server/src/music_release.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Parses music release names to read audio quality and match an album.
+
 //! Music release names: "Radiohead - OK Computer (1997) [FLAC 24-96]",
 //! "Radiohead-OK_Computer-CD-FLAC-1997-GRP", "Radiohead - Kid A [MP3 320]". Reads the audio
 //! quality and whether a name is for one album of an artist (not another album, not a

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/state.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Shared application state passed to the HTTP handlers.
+
 use crate::settings::Settings;
 use crate::tasks::Tasks;
 use crate::tmdb::Tmdb;

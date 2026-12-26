@@ -1,3 +1,9 @@
+// apps/blofish-server/src/history.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Writes history entries for grabs, imports and other library events.
+
 use crate::db;
 use sqlx::SqlitePool;
 

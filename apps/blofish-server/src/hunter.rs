@@ -1,3 +1,9 @@
+// apps/blofish-server/src/hunter.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Slowly searches for missing items and quality upgrades within an hourly budget.
+
 //! The hunter (Newtarr-style): slowly search for missing items and quality upgrades,
 //! a few at a time, within an hourly budget so indexers are not hammered.
 

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/audiobookshelf.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Audiobookshelf client: connection test and library rescans after imports.
+
 //! Audiobookshelf: the server for books and audiobooks (as Plex is for video and music). Blofish
 //! tests the connection and asks it to rescan the library holding a folder after an import.
 

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api_keys.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Read-only API keys that let other apps such as Playfish read the library.
+
 //! API keys, for other apps (Playfish) to read the library. A key acts as the admin who made it,
 //! but only for reading the library: GET requests to the paths in `allowed`. Only a SHA-256 of
 //! each key is stored; the key itself is shown once, when it's made.

@@ -1,3 +1,9 @@
+// web/src/components/Layout.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The app frame: sidebar navigation, top bar and the page outlet.
+
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { useQuery } from "@tanstack/react-query";

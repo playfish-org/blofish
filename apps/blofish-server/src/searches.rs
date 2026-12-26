@@ -1,3 +1,9 @@
+// apps/blofish-server/src/searches.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// In-memory record of running and recent searches for the Activity queue.
+
 //! Searches in progress and the last few that finished, for Activity → Queue. Kept in memory only:
 //! a restart forgets them, which is fine for something that shows what Blofish is doing right now.
 

@@ -1,3 +1,9 @@
+// web/src/lib/libraries.ts
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Helpers for listing libraries in sidebar order and picking each kind's default.
+
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Library, LibraryKind } from "../api/types";

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/storage.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for the NFS/SMB network shares mounted by blofish-mount.
+
 //! Settings → Storage: NFS/SMB shares mounted by blofish-mount.
 
 use crate::auth::Admin;

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/seeding.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Removes imported torrents and their files once seeding limits are reached.
+
 //! Stop seeding: once an imported download reaches a seeding limit (ratio, time seeded or amount
 //! uploaded, from Settings), remove its torrent and delete the downloaded files. The library copy
 //! stays. Only torrents Blofish grabbed and imported are touched: anything else (added by hand, still

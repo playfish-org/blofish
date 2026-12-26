@@ -1,3 +1,9 @@
+// web/src/pages/Activity.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Activity page: downloads in progress, the queue and recent history.
+
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/system.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for system status, image cache, image proxy and background tasks.
+
 use super::TestResult;
 use crate::auth::{Admin, CurrentUser};
 use crate::error::{AppError, AppResult};

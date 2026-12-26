@@ -1,3 +1,9 @@
+// web/src/lib/auth.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Sign-in state for the web app: provider and hook for the current user.
+
 import { createContext, useContext, type ReactNode } from "react";
 import type { User } from "../api/types";
 

@@ -1,3 +1,9 @@
+// web/src/lib/useViewMode.ts
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Hook that remembers a page's grid or table view choice in local storage.
+
 import { useState } from "react";
 
 export type ViewMode = "grid" | "table";

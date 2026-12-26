@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/sync.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes that keep other apps in step: change sync and live server-sent events.
+
 //! API keys, and keeping other apps in step with the library: GET /sync (catch up) and
 //! GET /events (live, as server-sent events).
 

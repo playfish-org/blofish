@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/engine.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Torrent engine: librqbit session, metadata, magnet resolution and seeding limits.
+
 //! The torrent engine: librqbit's session plus our metadata, magnet resolution and seeding limits.
 
 use std::{

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/categories.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Torznab standard categories and site-to-Torznab category mapping.
+
 //! Torznab (Newznab) standard categories and a definition's site ↔ Torznab mapping.
 
 use super::definition::Definition;

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/music_scan.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Scans root folders for music, cataloging files and linking them to MusicBrainz.
+
 //! Music in the root folders, in two steps.
 //!
 //! 1. **Catalog** (part of the library scan, see scan.rs; local only, so it's quick): every audio

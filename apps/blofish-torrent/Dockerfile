@@ -1,4 +1,10 @@
 # syntax=docker/dockerfile:1
+# apps/blofish-torrent/Dockerfile
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Docker image for the Blofish torrent daemon.
+
 # Build from the workspace root:  docker build -f apps/blofish-torrent/Dockerfile -t blofish-torrent .
 
 FROM rust:1-trixie AS build

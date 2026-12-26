@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/discover.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for browsing TMDB with library and request status.
+
 //! Discover (TMDB browsing with library/request status). Available to every user.
 
 use crate::auth::CurrentUser;

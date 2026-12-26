@@ -1,3 +1,9 @@
+// web/src/components/RequestDialog.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Dialog for requesting a movie, series or music title, with seasons, profile and folder.
+
 import { useState } from "react";
 import { api } from "../api/client";
 import type { DiscoverDetail } from "../api/types";

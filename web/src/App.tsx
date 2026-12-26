@@ -1,3 +1,9 @@
+// web/src/App.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Blofish web app's root: routes, login gate and page layout.
+
 import { useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

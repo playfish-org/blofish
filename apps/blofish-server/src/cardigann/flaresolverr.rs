@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/flaresolverr.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// FlareSolverr client for getting past Cloudflare and DDoS-Guard bot checks.
+
 //! FlareSolverr (https://github.com/FlareSolverr/FlareSolverr): a small service that opens a page
 //! in a real browser to get past Cloudflare / DDoS-Guard bot checks.
 //!

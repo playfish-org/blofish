@@ -1,3 +1,9 @@
+// web/src/lib/toast.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Toast notifications: provider and hook for short pop-up messages.
+
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
 type Kind = "success" | "error" | "info";

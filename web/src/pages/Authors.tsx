@@ -1,3 +1,9 @@
+// web/src/pages/Authors.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// An audiobook or ebook library's authors page: grid or table with filters.
+
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";

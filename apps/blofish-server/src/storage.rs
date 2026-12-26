@@ -1,3 +1,9 @@
+// apps/blofish-server/src/storage.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Network share list handed to blofish-mount for mounting.
+
 //! Network shares (Settings → Storage), mounted by the blofish-mount container.
 //!
 //! Blofish keeps the list (in the `shares` table) and hands the whole of it to blofish-mount whenever

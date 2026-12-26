@@ -1,3 +1,9 @@
+// apps/blofish-server/src/audible.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Audiobook metadata from Audible's catalog and Audnexus.
+
 //! Audiobook metadata: Audible's public catalog (the source Audiobookshelf uses too; no key
 //! needed) for books, series and narrators, and Audnexus for author bios and photos. Neither
 //! is rate limited the way MusicBrainz is, but requests are still spaced a little.

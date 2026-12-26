@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/extract.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Extracts rows and fields from HTML, XML and JSON search responses.
+
 //! Rows and fields out of HTML, XML and JSON responses.
 
 use super::definition::{Field, Rows, Selector};

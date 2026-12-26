@@ -1,3 +1,9 @@
+// web/src/pages/MusicTrending.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Discover for music without a search: popular and new albums from ListenBrainz.
+
 import { useState, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

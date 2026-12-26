@@ -1,3 +1,9 @@
+// apps/blofish-server/src/plex.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Plex client: connection test and library refresh after imports.
+
 //! Plex: connection test and library refresh after imports.
 
 use anyhow::{anyhow, Context};

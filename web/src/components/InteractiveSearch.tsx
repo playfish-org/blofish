@@ -1,3 +1,9 @@
+// web/src/components/InteractiveSearch.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Modal that searches indexers interactively and lets the admin grab a chosen release.
+
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { GrabRequest, Release } from "../api/types";

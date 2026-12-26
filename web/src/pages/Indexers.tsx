@@ -1,3 +1,9 @@
+// web/src/pages/Indexers.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Indexers settings page: add, edit and test indexers from the site catalog.
+
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

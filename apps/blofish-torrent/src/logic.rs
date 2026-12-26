@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/logic.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Pure decision logic for the torrent daemon, free of librqbit types for testing.
+
 //! Pure decision logic, kept free of librqbit types so it can be unit tested.
 
 use std::path::{Component, Path};

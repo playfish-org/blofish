@@ -1,3 +1,9 @@
+// web/src/lib/mutation.ts
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// A mutation hook with toast messages and query-cache invalidation built in.
+
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useToast } from "./toast";
 import { errorMessage } from "./format";

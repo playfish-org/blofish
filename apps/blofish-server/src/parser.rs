@@ -1,3 +1,9 @@
+// apps/blofish-server/src/parser.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Release title parser: title, year, season, episodes, quality and repacks.
+
 //! Release-title parsing: title, year, season/episodes, quality, and proper/repack.
 
 use crate::quality::{self, Quality};

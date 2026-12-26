@@ -1,3 +1,9 @@
+// web/src/pages/MovieDetail.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The movie page: details, files, history and release search for one movie.
+
 import { useState } from "react";
 import RenameDialog from "../components/RenameDialog";
 import { LibraryPicker } from "./Libraries";

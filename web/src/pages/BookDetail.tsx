@@ -1,3 +1,9 @@
+// web/src/pages/BookDetail.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The book page: details, files and releases for one audiobook or ebook.
+
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

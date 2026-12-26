@@ -1,3 +1,9 @@
+// apps/blofish-server/src/search.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Searches indexers for library items and grabs the chosen releases.
+
 //! Searching indexers for library items and grabbing releases.
 
 use crate::db;

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/admin.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Admin API: users, settings, root folders, profiles, indexers and manual search.
+
 //! Admin endpoints: users, settings, root folders, qualities, profiles, indexers, manual search.
 
 use super::session::create_user;

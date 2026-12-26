@@ -1,3 +1,9 @@
+// apps/blofish-server/src/import.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Imports finished movie and episode downloads into the library.
+
 //! Import finished downloads into the library.
 
 use crate::db;

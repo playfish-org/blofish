@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/fetch.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Downloads torrent files from URLs, following redirects including magnet links.
+
 //! Downloading `TorrentSource::Url`: follows redirects by hand so a redirect to `magnet:` works.
 
 use std::time::Duration;

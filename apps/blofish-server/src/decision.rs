@@ -1,3 +1,9 @@
+// apps/blofish-server/src/decision.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Decides whether a release suits a movie or episodes, and ranks releases.
+
 //! Decide whether a release is acceptable for a movie or a set of episodes, and rank releases.
 
 use crate::indexers::Release;

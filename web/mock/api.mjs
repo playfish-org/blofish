@@ -1,3 +1,9 @@
+// web/mock/api.mjs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// In-memory mock of the Blofish server API, for developing the UI without the server.
+
 // In-memory mock of the blofish-server API (docs/API.md) for UI development.
 // Used by `npm run dev:mock` (vite --mode mock), which mounts `handle` as middleware.
 // Login: blofish / eyes (admin) or hera / peacock (user). Start with MOCK_SETUP=1 for the first-run flow.

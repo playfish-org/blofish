@@ -1,3 +1,9 @@
+// apps/blofish-server/src/sorting.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Moves titles between libraries and suggests which library suits them.
+
 //! Moving titles between libraries. A library is a set of root folders, so moving a title means
 //! moving its folder into the other library's root folder (the folder keeps its name).
 //! `suggestions` lists titles in a kind's default library whose TMDB facts route them to another

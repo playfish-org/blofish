@@ -1,3 +1,9 @@
+// web/src/pages/SeriesList.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The TV page: the library grid or table with filters, sorting and bulk actions.
+
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";

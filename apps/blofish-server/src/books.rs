@@ -1,3 +1,9 @@
+// apps/blofish-server/src/books.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Book and audiobook library data: authors, books and metadata linking.
+
 //! Books and audiobooks: authors and their books, one kind per library ("audiobook" or "book").
 //!
 //! The library is built from the files first (book_scan.rs); this links it afterwards: an

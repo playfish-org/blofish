@@ -1,3 +1,9 @@
+// apps/blofish-server/src/tmdb.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// TMDB v3 client for movie and TV metadata.
+
 //! TMDB v3 client (movies and TV metadata).
 
 use anyhow::{anyhow, bail, Context};

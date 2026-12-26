@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/activity.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for the queue, history, blocklist and torrent control.
+
 //! Queue, history, blocklist and direct torrent control.
 
 use super::{Page, PageQuery};

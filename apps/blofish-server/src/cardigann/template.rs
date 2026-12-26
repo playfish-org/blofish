@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/template.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Go text/template subset interpreter used by Cardigann definitions.
+
 //! The subset of Go's text/template that Cardigann definitions use:
 //! `{{ .Var }}`, `{{ if X }}…{{ else if Y }}…{{ else }}…{{ end }}`, `{{ range .List }}{{ . }}{{ end }}`,
 //! and the functions `and`, `or`, `not`, `eq`, `ne`, `join`, `re_replace`, `len`.

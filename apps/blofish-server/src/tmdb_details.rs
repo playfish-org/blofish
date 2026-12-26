@@ -1,3 +1,9 @@
+// apps/blofish-server/src/tmdb_details.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// TMDB detail lookup for Discover pages: credits, keywords, ratings and providers.
+
 //! Everything the Discover detail page shows about one movie or series, in a single TMDB request
 //! (`append_to_response`): credits, keywords, recommendations, similar titles, age ratings,
 //! release dates and where to watch.

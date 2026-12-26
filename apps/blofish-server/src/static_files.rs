@@ -1,3 +1,9 @@
+// apps/blofish-server/src/static_files.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Serves the embedded React build with index.html fallback.
+
 //! Serves the embedded React build (web/dist), with index.html for client-side routes.
 
 use axum::http::{header, StatusCode, Uri};

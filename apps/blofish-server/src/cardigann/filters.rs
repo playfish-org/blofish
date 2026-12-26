@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/filters.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Cardigann value filters and date, size and number parsing.
+
 //! Cardigann value filters (`filters:` lists), plus the date, size and number parsing
 //! that turns scraped text into release fields.
 

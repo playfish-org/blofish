@@ -1,3 +1,9 @@
+// apps/blofish-server/src/library.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Library data: quality profiles, root folders, movies, series and episodes.
+
 //! Library data: quality profiles, root folders, movies, series and episodes.
 
 use crate::db;

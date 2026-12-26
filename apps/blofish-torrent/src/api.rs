@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/api.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// HTTP routes of the torrent daemon's REST API.
+
 //! HTTP routes; see `torrent_api` for the contract.
 
 use std::sync::Arc;

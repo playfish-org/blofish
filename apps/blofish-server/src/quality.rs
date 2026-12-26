@@ -1,3 +1,9 @@
+// apps/blofish-server/src/quality.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Video and audio quality ladders and their ranking.
+
 //! The quality ladders. Rank decides "better": a higher rank is preferred. Video and audio
 //! qualities share one list (audio ranks start at 100) but are only ever compared within a kind:
 //! a quality profile holds qualities of one kind.

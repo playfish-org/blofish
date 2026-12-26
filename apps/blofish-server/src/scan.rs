@@ -1,3 +1,9 @@
+// apps/blofish-server/src/scan.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Library scan that keeps the database in step with the media folders on disk.
+
 //! Library scan: keeps the database in step with the media folders on disk, so Blofish knows
 //! what you already have and never downloads it again.
 //!

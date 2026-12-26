@@ -1,3 +1,9 @@
+// web/src/pages/AlbumDetail.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The album page: cover, tracks, files and releases for one album.
+
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

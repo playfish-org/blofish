@@ -1,3 +1,9 @@
+// web/src/pages/ArtistDetail.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The artist page: albums grouped by type, with monitoring and actions.
+
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

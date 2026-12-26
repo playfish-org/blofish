@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/main.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Entry point of the headless BitTorrent daemon and its REST API.
+
 //! blofish-torrent: headless BitTorrent daemon (librqbit) with a small REST API.
 //! The API contract lives in the `torrent-api` crate.
 

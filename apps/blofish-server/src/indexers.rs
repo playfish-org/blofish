@@ -1,3 +1,9 @@
+// apps/blofish-server/src/indexers.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Torznab indexer client: capabilities, search, RSS and failure back-off.
+
 //! Torznab indexers: capability discovery, search, RSS, and back-off on failure.
 
 use crate::db;

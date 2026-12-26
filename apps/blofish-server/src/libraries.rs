@@ -1,3 +1,9 @@
+// apps/blofish-server/src/libraries.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Libraries as named sets of root folders, with rules that route new titles.
+
 //! Libraries: named collections of root folders of one kind, like Plex libraries. A title belongs
 //! to the library its root folder is in. New titles are routed by each library's rules (TMDB
 //! genres, original language, keywords, age rating); titles no rule claims go to the kind's

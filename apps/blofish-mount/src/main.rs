@@ -1,3 +1,9 @@
+// apps/blofish-mount/src/main.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Small HTTP service that keeps NFS and SMB shares mounted for Blofish.
+
 //! blofish-mount: mounts NFS and SMB shares for Blofish.
 //!
 //! Blofish itself runs without privileges; this small service is the only part allowed to mount.

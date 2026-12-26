@@ -1,4 +1,10 @@
 # syntax=docker/dockerfile:1
+# apps/blofish-server/Dockerfile
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Multi-stage Docker image for the Blofish server (web build, Rust build, slim runtime).
+
 # Build from the workspace root:  docker build -f apps/blofish-server/Dockerfile -t blofish-server .
 
 FROM node:24-slim AS web

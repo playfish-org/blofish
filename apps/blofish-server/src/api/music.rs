@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/music.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for music: MusicBrainz lookup, artists, albums and album searches.
+
 //! Music: looking up artists on MusicBrainz, artists, albums and their searches.
 
 use crate::auth::{Admin, CurrentUser};

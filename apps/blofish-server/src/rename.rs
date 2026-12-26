@@ -1,3 +1,9 @@
+// apps/blofish-server/src/rename.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Previews and applies renames so library files match the naming formats.
+
 //! Bring files already in the library in line with the naming formats (see naming.rs):
 //! preview what would change, then do exactly that.
 //!

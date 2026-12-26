@@ -1,3 +1,9 @@
+// apps/blofish-mount/src/share.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Network share type with mounting, health checking and unmounting.
+
 //! A network share, and mounting, checking and unmounting one.
 
 use serde::{Deserialize, Serialize};

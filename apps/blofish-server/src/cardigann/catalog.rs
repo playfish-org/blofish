@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/catalog.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Cardigann definition catalog: download, cache and list indexer definitions.
+
 //! The definition catalog: Prowlarr's Cardigann definitions, downloaded from its definition
 //! server and cached under `<config>/definitions`. Your own definitions in
 //! `<config>/definitions/custom/*.yml` are listed too and take precedence.

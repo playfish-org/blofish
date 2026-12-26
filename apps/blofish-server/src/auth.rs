@@ -1,3 +1,9 @@
+// apps/blofish-server/src/auth.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Sessions, password hashing and the user and admin request extractors.
+
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;

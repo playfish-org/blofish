@@ -1,3 +1,9 @@
+// web/src/components/status.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Availability states of a title (available, requested, in library) and their poster icons.
+
 import type { AlbumStatus, DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "../api/types";
 import { Icons } from "./icons";
 import { Badge, type Tone } from "./ui";

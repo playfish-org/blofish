@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/session.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for sign-in, sign-out, first-run setup and Plex login.
+
 use crate::auth::{self, CurrentUser, User, COOKIE};
 use crate::db;
 use crate::plex_auth::{self, Access};

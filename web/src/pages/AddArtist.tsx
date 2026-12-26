@@ -1,3 +1,9 @@
+// web/src/pages/AddArtist.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Add Artist page: search MusicBrainz and add an artist to a music library.
+
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

@@ -1,3 +1,9 @@
+# docker-compose.nfs.yml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Compose override that mounts /data directly from an NFS server.
+
 # Mount /data straight from an NFS server, instead of a folder on the Docker host.
 #
 # Use it when the media share lives on another machine (a NAS such as Unraid) and you'd otherwise

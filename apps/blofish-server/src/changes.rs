@@ -1,3 +1,9 @@
+// apps/blofish-server/src/changes.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Library change log reader that lets other apps sync with the library.
+
 //! The library change log (migrations/0020_library_changes.sql): triggers record the latest
 //! change of every title, episode, track, library and root folder, numbered in order. Other
 //! apps (Playfish) read it through GET /api/sync and GET /api/events to stay in step.

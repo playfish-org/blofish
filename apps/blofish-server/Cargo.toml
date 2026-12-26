@@ -1,3 +1,9 @@
+# apps/blofish-server/Cargo.toml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Cargo manifest for the Blofish server crate and its dependencies.
+
 [package]
 name = "blofish-server"
 version.workspace = true

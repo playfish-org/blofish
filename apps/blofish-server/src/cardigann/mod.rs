@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/mod.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Built-in indexers that search sites directly using Cardigann definitions.
+
 //! Built-in indexers: searches sites directly using Cardigann definitions (the YAML format
 //! Prowlarr and Jackett use), instead of going through a Torznab proxy.
 

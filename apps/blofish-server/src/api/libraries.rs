@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/libraries.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for libraries and moving titles between them.
+
 //! Libraries (see libraries.rs) and moving titles between them (see sorting.rs).
 
 use crate::auth::{Admin, CurrentUser};

@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/mod.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// HTTP API router that combines the route modules.
+
 //! HTTP API (see docs/API.md).
 
 mod activity;

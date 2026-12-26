@@ -1,3 +1,9 @@
+// apps/blofish-server/src/rss.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// RSS sync that pulls recent indexer releases and grabs wanted ones.
+
 //! RSS sync: pull each indexer's recent releases and grab anything a wanted item accepts.
 
 use crate::decision::{self, Common, TvTarget};

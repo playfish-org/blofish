@@ -1,3 +1,9 @@
+// apps/blofish-server/src/main.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Server entry point: configuration, startup, background tasks and HTTP serving.
+
 mod api;
 mod api_keys;
 mod audible;

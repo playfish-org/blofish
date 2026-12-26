@@ -1,3 +1,9 @@
+// apps/blofish-torrent/src/error.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Error type that the torrent daemon answers as API error JSON.
+
 use axum::{
     Json,
     http::StatusCode,

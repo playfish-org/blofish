@@ -1,3 +1,9 @@
+// apps/blofish-server/src/downloads.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Tracks grabbed torrents, imports finished downloads and handles failures.
+
 //! Track grabbed downloads in the torrent daemon, import them when finished, and handle failures.
 
 use crate::db;

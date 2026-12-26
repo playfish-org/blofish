@@ -1,3 +1,9 @@
+// apps/blofish-server/src/book_scan.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Scans root folders for books and audiobooks and catalogs their files.
+
 //! Books and audiobooks in the root folders, local first (as music_scan.rs does for music):
 //!
 //! 1. **Catalog** (part of the library scan): every book file is listed in `book_files`. An

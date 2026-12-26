@@ -1,3 +1,9 @@
+// web/src/pages/SeriesDetail.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The series page: seasons, episodes, files and release search for one series.
+
 import { useState } from "react";
 import RenameDialog from "../components/RenameDialog";
 import { LibraryPicker } from "./Libraries";

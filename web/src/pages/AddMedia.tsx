@@ -1,3 +1,9 @@
+// web/src/pages/AddMedia.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Add page for movies and series: search TMDB and add a title to a library.
+
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

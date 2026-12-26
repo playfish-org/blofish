@@ -1,3 +1,9 @@
+// apps/blofish-server/src/requests.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Media requests: users ask, admins approve, approval adds and searches.
+
 //! Media requests (Seerr-style): users ask, admins approve, approval adds to the library and searches.
 
 use crate::auth::User;

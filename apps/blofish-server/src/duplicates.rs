@@ -1,3 +1,9 @@
+// apps/blofish-server/src/duplicates.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Finds and removes extra copies of movies and series found in other folders.
+
 //! Copies of movies and series that are already in the library: what the library scan found in
 //! a root folder but could not add, because the library has that title in another folder (see
 //! `scan::AnotherCopy`). Listing them shows both copies side by side; deleting removes the

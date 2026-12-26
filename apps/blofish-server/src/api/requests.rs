@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/requests.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for listing, creating, approving and declining media requests.
+
 use crate::auth::{Admin, CurrentUser};
 use crate::error::{bad, AppError, AppResult};
 use crate::requests::{self, Request, RequestRow};

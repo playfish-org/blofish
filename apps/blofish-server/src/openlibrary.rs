@@ -1,3 +1,9 @@
+// apps/blofish-server/src/openlibrary.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// OpenLibrary client for ebook works, authors and covers.
+
 //! Ebook metadata: OpenLibrary (works, authors, covers). No key needed.
 
 use anyhow::{bail, Context};

@@ -1,3 +1,9 @@
+// web/src/pages/Settings.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Settings page: torrent client, media servers, libraries, naming, profiles, users.
+
 import { useDeferredValue, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

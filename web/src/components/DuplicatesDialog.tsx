@@ -1,3 +1,9 @@
+// web/src/components/DuplicatesDialog.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Dialog listing duplicate copies of titles found in a library, for review.
+
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";

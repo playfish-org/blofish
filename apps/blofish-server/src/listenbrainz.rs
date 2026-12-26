@@ -1,3 +1,9 @@
+// apps/blofish-server/src/listenbrainz.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// ListenBrainz client for popular and new music shown in Discover.
+
 //! What's popular and new in music, for Discover: ListenBrainz (MetaBrainz's listening stats,
 //! the music counterpart of TMDB's trending lists). No key needed; everything carries
 //! MusicBrainz ids, so albums found here can be requested as they are. Answers are kept a while:

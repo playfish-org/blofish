@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/library.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for movies, series, episodes and wanted lists.
+
 //! Movies, series, episodes and wanted lists.
 
 use super::{Page, PageQuery};

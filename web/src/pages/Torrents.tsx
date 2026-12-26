@@ -1,3 +1,9 @@
+// web/src/pages/Torrents.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Torrents page: everything in the torrent client, with add and delete.
+
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";

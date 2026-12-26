@@ -1,3 +1,9 @@
+// apps/blofish-server/src/cardigann/definition.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Parser for the Cardigann YAML indexer definition format.
+
 //! The Cardigann YAML definition format (Prowlarr schema v11), as far as Blofish uses it.
 //!
 //! Parsing is deliberately lenient: unknown keys are ignored and scalars are accepted as

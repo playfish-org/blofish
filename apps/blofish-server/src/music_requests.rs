@@ -1,3 +1,9 @@
+// apps/blofish-server/src/music_requests.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Music requests: asking for artists or albums, approval and availability.
+
 //! Music requests: a user asks for an artist (its studio albums) or some of its albums; approval
 //! adds the artist to the music library its genres route it to (or monitors it, if it's there
 //! already), monitors those albums and searches for them. The request is "available" once they

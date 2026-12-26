@@ -1,3 +1,9 @@
+// apps/blofish-server/src/naming.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// File and folder naming from user formats with Radarr and Sonarr style tokens.
+
 //! File and folder names from user formats such as "{Movie Title} ({Release Year}) {Quality Full}",
 //! the way Radarr and Sonarr name them, so a library they built keeps one naming scheme.
 //!

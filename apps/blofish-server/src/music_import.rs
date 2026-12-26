@@ -1,3 +1,9 @@
+// apps/blofish-server/src/music_import.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Imports finished album downloads, matching files to tracks and renaming them.
+
 //! Import a finished album download: match its audio files to the album's tracks (by the files'
 //! tags, else their names), name them by the music formats and move them into
 //! "<artist folder>/<album folder>/", with the release's cover image.

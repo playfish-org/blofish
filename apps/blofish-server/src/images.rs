@@ -1,3 +1,9 @@
+// apps/blofish-server/src/images.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Picture cache for the library, including pre-fetching and folder covers.
+
 //! Blofish's picture cache: the shared cache (crates/blofish-images) in `<config>/cache/images`,
 //! plus what needs Blofish's database: which pictures the library shows (fetched ahead of time
 //! by the "Cache library pictures" task) and folder covers for album and book pages.

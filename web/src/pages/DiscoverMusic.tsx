@@ -1,3 +1,9 @@
+// web/src/pages/DiscoverMusic.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Discover for music: MusicBrainz artists matching a search.
+
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";

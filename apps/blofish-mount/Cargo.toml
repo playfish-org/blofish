@@ -1,3 +1,9 @@
+# apps/blofish-mount/Cargo.toml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Cargo manifest for the blofish-mount service that mounts NFS and SMB shares.
+
 [package]
 name = "blofish-mount"
 version.workspace = true

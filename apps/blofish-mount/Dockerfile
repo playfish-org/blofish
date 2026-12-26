@@ -1,4 +1,10 @@
 # syntax=docker/dockerfile:1
+# apps/blofish-mount/Dockerfile
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# Docker image for blofish-mount, the privileged NFS/SMB share mounter.
+
 # Build from the workspace root:  docker build -f apps/blofish-mount/Dockerfile -t blofish-mount .
 
 FROM rust:1-trixie AS build

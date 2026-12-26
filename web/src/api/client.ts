@@ -1,3 +1,9 @@
+// web/src/api/client.ts
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The API client: typed calls to the Blofish server's endpoints.
+
 import type * as T from "./types";
 
 export class ApiError extends Error {

@@ -1,3 +1,9 @@
+// crates/torrent-api/src/lib.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Shared API contract and types between blofish-server and the torrent daemon.
+
 //! Shared contract between `blofish-server` and the `blofish-torrent` daemon.
 //!
 //! All endpoints live under `/api/v1` and require `Authorization: Bearer <api key>`.

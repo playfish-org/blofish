@@ -1,3 +1,9 @@
+// apps/blofish-server/src/api/books.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// API routes for authors, books and audiobooks, covers and scan progress.
+
 //! Books and audiobooks: authors, books, covers and how far the scan and linking are.
 
 use crate::auth::{Admin, CurrentUser};

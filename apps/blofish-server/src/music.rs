@@ -1,3 +1,9 @@
+// apps/blofish-server/src/music.rs
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// Music library data: artists, albums and tracks.
+
 //! Music library data: artists, their albums (MusicBrainz release groups) and the albums' tracks.
 //!
 //! An artist is added from MusicBrainz with its official albums and EPs. Which albums are wanted

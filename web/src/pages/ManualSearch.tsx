@@ -1,3 +1,9 @@
+// web/src/pages/ManualSearch.tsx
+// Blofish: https://playfish.org
+// Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+//
+// The Manual search page: search every enabled indexer and grab a release.
+
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
