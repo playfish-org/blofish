@@ -36,18 +36,14 @@ impl Kind {
 /// Adapt a definition selector for dom_query: quote bare `:contains(text)` arguments and, for
 /// XML, rename `link` elements (HTML treats `<link>` as empty, so XML is parsed with it renamed).
 pub fn css(sel: &str, kind: Kind) -> String {
-    static CONTAINS: once_cell::sync::Lazy<regex::Regex> =
-        once_cell::sync::Lazy::new(|| regex::Regex::new(r#":contains\(\s*([^"'\s)][^)]*?)\s*\)"#).unwrap());
-    let mut s = CONTAINS
-        .replace_all(sel, |c: &regex::Captures| format!(":contains(\"{}\")", c[1].replace('"', "\\\"")))
-        .into_owned();
+    static CONTAINS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r#":contains\(\s*([^"'\s)][^)]*?)\s*\)"#).unwrap());
+    let mut s = CONTAINS.replace_all(sel, |c: &regex::Captures| format!(":contains(\"{}\")", c[1].replace('"', "\\\""))).into_owned();
     if kind == Kind::Xml {
         // namespace prefixes are dropped from XML element names (`torznab\\:attr` → `attr`)
         static NS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"[A-Za-z][\w-]*\\:").unwrap());
         s = NS.replace_all(&s, "").into_owned();
-        static SPECIAL: once_cell::sync::Lazy<fancy_regex::Regex> = once_cell::sync::Lazy::new(|| {
-            fancy_regex::Regex::new(&format!(r"(^|[\s>+~,(])({})(?=$|[\s>+~,.:\[#)])", HTML_SPECIAL.join("|"))).unwrap()
-        });
+        static SPECIAL: once_cell::sync::Lazy<fancy_regex::Regex> =
+            once_cell::sync::Lazy::new(|| fancy_regex::Regex::new(&format!(r"(^|[\s>+~,(])({})(?=$|[\s>+~,.:\[#)])", HTML_SPECIAL.join("|"))).unwrap());
         s = SPECIAL.replace_all(&s, "${1}cg-${2}").into_owned();
     }
     s
@@ -60,10 +56,57 @@ pub fn matcher(sel: &str) -> anyhow::Result<Matcher> {
 /// Element names the HTML parser treats specially (void, auto-closing, table structure, raw
 /// text…). In XML documents they are renamed `cg-<name>`, and selectors are rewritten to match.
 const HTML_SPECIAL: &[&str] = &[
-    "link", "image", "img", "meta", "base", "br", "hr", "input", "source", "area", "col", "embed", "param", "track",
-    "wbr", "table", "tr", "td", "th", "tbody", "thead", "tfoot", "caption", "colgroup", "p", "li", "dd", "dt",
-    "option", "optgroup", "select", "form", "head", "body", "html", "script", "style", "textarea", "title", "frame",
-    "frameset", "noscript", "template", "button", "a", "svg", "math", "iframe", "object", "plaintext", "xmp",
+    "link",
+    "image",
+    "img",
+    "meta",
+    "base",
+    "br",
+    "hr",
+    "input",
+    "source",
+    "area",
+    "col",
+    "embed",
+    "param",
+    "track",
+    "wbr",
+    "table",
+    "tr",
+    "td",
+    "th",
+    "tbody",
+    "thead",
+    "tfoot",
+    "caption",
+    "colgroup",
+    "p",
+    "li",
+    "dd",
+    "dt",
+    "option",
+    "optgroup",
+    "select",
+    "form",
+    "head",
+    "body",
+    "html",
+    "script",
+    "style",
+    "textarea",
+    "title",
+    "frame",
+    "frameset",
+    "noscript",
+    "template",
+    "button",
+    "a",
+    "svg",
+    "math",
+    "iframe",
+    "object",
+    "plaintext",
+    "xmp",
 ];
 
 /// Parse an HTML page, or an XML document re-serialised so the HTML parser can't misread it.
@@ -320,7 +363,13 @@ pub fn json_text(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
-        Value::Bool(b) => if *b { "True".into() } else { "False".into() },
+        Value::Bool(b) => {
+            if *b {
+                "True".into()
+            } else {
+                "False".into()
+            }
+        }
         Value::Number(n) => n.to_string(),
         Value::Array(a) => a.iter().map(json_text).collect::<Vec<_>>().join(","),
         Value::Object(_) => v.to_string(),

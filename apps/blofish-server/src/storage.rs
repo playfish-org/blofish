@@ -84,10 +84,7 @@ pub async fn all(db: &SqlitePool) -> sqlx::Result<Vec<Share>> {
 }
 
 pub async fn get(db: &SqlitePool, name: &str) -> sqlx::Result<Option<Share>> {
-    sqlx::query_as("SELECT name, kind, server, path, options, username, password, domain FROM shares WHERE name = ?")
-        .bind(name)
-        .fetch_optional(db)
-        .await
+    sqlx::query_as("SELECT name, kind, server, path, options, username, password, domain FROM shares WHERE name = ?").bind(name).fetch_optional(db).await
 }
 
 // ------------------------------------------------------------------ blofish-mount client

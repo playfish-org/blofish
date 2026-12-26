@@ -11,8 +11,8 @@
 //! but not acted on yet (legacy links, date headers, `download.before`).
 #![allow(dead_code)]
 
-use serde::de::{self, Deserializer};
 use serde::Deserialize;
+use serde::de::{self, Deserializer};
 use serde_yaml::Value;
 
 #[derive(Debug, Clone, Deserialize)]

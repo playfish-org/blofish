@@ -5,7 +5,7 @@
 // API routes for listing, creating, approving and declining media requests.
 
 use crate::auth::{Admin, CurrentUser};
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::requests::{self, Request, RequestRow};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -30,14 +30,12 @@ struct ListQ {
 }
 
 async fn list(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<ListQ>) -> AppResult<Json<Vec<Request>>> {
-    let rows: Vec<RequestRow> = sqlx::query_as(
-        "SELECT * FROM requests WHERE (?1 IS NULL OR status = ?1) AND user_id = COALESCE(?2, user_id) ORDER BY id DESC",
-    )
-    .bind(q.status.filter(|s| !s.is_empty()))
-    // Users only ever see their own.
-    .bind(if u.is_admin() { q.user_id } else { Some(u.id) })
-    .fetch_all(&s.db)
-    .await?;
+    let rows: Vec<RequestRow> = sqlx::query_as("SELECT * FROM requests WHERE (?1 IS NULL OR status = ?1) AND user_id = COALESCE(?2, user_id) ORDER BY id DESC")
+        .bind(q.status.filter(|s| !s.is_empty()))
+        // Users only ever see their own.
+        .bind(if u.is_admin() { q.user_id } else { Some(u.id) })
+        .fetch_all(&s.db)
+        .await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         out.push(requests::to_api(&s, r).await?);

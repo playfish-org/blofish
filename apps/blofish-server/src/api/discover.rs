@@ -70,10 +70,11 @@ async fn season_status(s: &AppState, tmdb_id: i64) -> AppResult<HashMap<i64, (bo
             out.entry(season).or_default().0 = n > 0 && files >= n;
         }
     }
-    let open: Vec<Option<String>> = sqlx::query_scalar("SELECT seasons FROM requests WHERE media_type = 'tv' AND tmdb_id = ? AND status IN ('pending','approved')")
-        .bind(tmdb_id)
-        .fetch_all(&s.db)
-        .await?;
+    let open: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT seasons FROM requests WHERE media_type = 'tv' AND tmdb_id = ? AND status IN ('pending','approved')")
+            .bind(tmdb_id)
+            .fetch_all(&s.db)
+            .await?;
     for seasons in open {
         match seasons.as_deref().and_then(|j| serde_json::from_str::<Vec<i64>>(j).ok()) {
             Some(list) => list.into_iter().for_each(|n| out.entry(n).or_default().1 = true),

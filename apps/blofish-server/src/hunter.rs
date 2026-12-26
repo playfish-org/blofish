@@ -9,7 +9,7 @@
 
 use crate::db;
 use crate::library::{self, EpisodeRow, MovieRow, QualityProfile};
-use crate::search::{self, episode_wanted, Source, TvScope};
+use crate::search::{self, Source, TvScope, episode_wanted};
 use crate::state::AppState;
 use rand::seq::SliceRandom;
 use std::collections::{HashMap, HashSet};
@@ -59,11 +59,8 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
         .bind(&cutoff)
         .fetch_all(&state.db)
         .await?;
-        let series_profiles: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>("SELECT id, quality_profile_id FROM series")
-            .fetch_all(&state.db)
-            .await?
-            .into_iter()
-            .collect();
+        let series_profiles: HashMap<i64, i64> =
+            sqlx::query_as::<_, (i64, i64)>("SELECT id, quality_profile_id FROM series").fetch_all(&state.db).await?.into_iter().collect();
         rows.into_iter().filter(|e| e.aired()).filter_map(|e| series_profiles.get(&e.series_id).map(|p| (e.clone(), *p))).collect()
     };
 
@@ -107,11 +104,8 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
         missing.shuffle(&mut rng);
         upgrades.shuffle(&mut rng);
     }
-    let picks: Vec<Item> = missing
-        .into_iter()
-        .take(s.hunter_missing_per_run as usize)
-        .chain(upgrades.into_iter().take(s.hunter_upgrades_per_run as usize))
-        .collect();
+    let picks: Vec<Item> =
+        missing.into_iter().take(s.hunter_missing_per_run as usize).chain(upgrades.into_iter().take(s.hunter_upgrades_per_run as usize)).collect();
     if picks.is_empty() {
         return Ok("nothing to hunt".into());
     }
@@ -151,21 +145,13 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
                     continue;
                 }
                 // Many missing in a fully aired season → one season search (packs) instead of single episodes.
-                let season_eps: Vec<EpisodeRow> =
-                    library::episodes(&state.db, e.series_id).await?.into_iter().filter(|x| x.season == e.season).collect();
+                let season_eps: Vec<EpisodeRow> = library::episodes(&state.db, e.series_id).await?.into_iter().filter(|x| x.season == e.season).collect();
                 let missing_in_season = season_eps.iter().filter(|x| x.monitored && x.aired() && x.file_path.is_none()).count();
                 let whole = season_eps.iter().all(|x| x.aired()) && missing_in_season >= 3 && e.file_path.is_none();
-                let scope = if whole {
-                    TvScope { season: Some(e.season), episode_id: None }
-                } else {
-                    TvScope { season: None, episode_id: Some(e.id) }
-                };
+                let scope = if whole { TvScope { season: Some(e.season), episode_id: None } } else { TvScope { season: None, episode_id: Some(e.id) } };
                 budget -= 1;
-                let name = sqlx::query_scalar::<_, String>("SELECT title FROM series WHERE id = ?")
-                    .bind(e.series_id)
-                    .fetch_one(&state.db)
-                    .await
-                    .unwrap_or_default();
+                let name =
+                    sqlx::query_scalar::<_, String>("SELECT title FROM series WHERE id = ?").bind(e.series_id).fetch_one(&state.db).await.unwrap_or_default();
                 let label = if whole { format!("{name} Season {}", e.season) } else { format!("{name} {}", e.code()) };
                 match search::search_series(state, e.series_id, scope, Source::Hunter).await {
                     Ok((_, msg)) => log.push(format!("{label}: {msg}")),

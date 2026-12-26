@@ -257,11 +257,7 @@ pub struct RawDetails {
 
 impl Tmdb {
     pub async fn movie_details(&self, id: i64) -> anyhow::Result<RawDetails> {
-        self.get_json(
-            &format!("/movie/{id}"),
-            &[("append_to_response", "credits,keywords,recommendations,similar,release_dates,watch/providers")],
-        )
-        .await
+        self.get_json(&format!("/movie/{id}"), &[("append_to_response", "credits,keywords,recommendations,similar,release_dates,watch/providers")]).await
     }
 
     pub async fn tv_details(&self, id: i64) -> anyhow::Result<RawDetails> {

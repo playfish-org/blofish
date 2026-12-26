@@ -21,15 +21,58 @@ static PDF: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bpdf\b").unwrap());
 static M4B: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(m4b|m4a|aac)\b").unwrap());
 static FLAC: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bflac\b").unwrap());
 static MP3: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bmp3\b|\b\d{2,3}\s?k(bps)?\b").unwrap());
-static COLLECTION: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(collection|omnibus|box\s?set|complete\s+(series|works|collection)|books?\s+\d+\s*-\s*\d+|\d+\s+books|series\s+\d+-\d+)\b").unwrap());
+static COLLECTION: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)\b(collection|omnibus|box\s?set|complete\s+(series|works|collection)|books?\s+\d+\s*-\s*\d+|\d+\s+books|series\s+\d+-\d+)\b").unwrap()
+});
 static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(19|20)\d{2}$").unwrap());
 
 /// Words that may follow a title without making it another book.
 const FOLLOWERS: &[&str] = &[
-    "unabridged", "abridged", "audiobook", "audio", "book", "ebook", "retail", "epub", "mobi", "azw3", "azw", "pdf", "m4b", "m4a", "mp3", "aac", "flac", "kbps",
-    "narrated", "read", "by", "edition", "illustrated", "annotated", "anniversary", "special", "deluxe", "revised", "expanded", "novel", "series", "vol", "volume",
-    "part", "english", "en", "eng", "kindle", "true", "dramatized", "dramatised", "full", "cast", "bbc", "radio",
+    "unabridged",
+    "abridged",
+    "audiobook",
+    "audio",
+    "book",
+    "ebook",
+    "retail",
+    "epub",
+    "mobi",
+    "azw3",
+    "azw",
+    "pdf",
+    "m4b",
+    "m4a",
+    "mp3",
+    "aac",
+    "flac",
+    "kbps",
+    "narrated",
+    "read",
+    "by",
+    "edition",
+    "illustrated",
+    "annotated",
+    "anniversary",
+    "special",
+    "deluxe",
+    "revised",
+    "expanded",
+    "novel",
+    "series",
+    "vol",
+    "volume",
+    "part",
+    "english",
+    "en",
+    "eng",
+    "kindle",
+    "true",
+    "dramatized",
+    "dramatised",
+    "full",
+    "cast",
+    "bbc",
+    "radio",
 ];
 
 /// The format a release names, for ebooks or audiobooks.
@@ -80,7 +123,8 @@ fn find(have: &[String], want: &[String]) -> Option<(usize, usize)> {
 }
 
 static EBOOK_WORDS: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(epub|azw3?|mobi|pdf|ebook|e-book|kindle|kf8)\b").unwrap());
-static AUDIO_WORDS: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(audiobook|audio\s?book|unabridged|abridged|narrated|m4b|m4a|mp3|aac|flac|\d{2,3}\s?kbps)\b").unwrap());
+static AUDIO_WORDS: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(audiobook|audio\s?book|unabridged|abridged|narrated|m4b|m4a|mp3|aac|flac|\d{2,3}\s?kbps)\b").unwrap());
 
 /// Why a release isn't the right kind (an ebook when an audiobook is wanted, or the other way
 /// round): by the format it names, then by size.

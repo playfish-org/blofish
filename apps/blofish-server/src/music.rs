@@ -13,7 +13,7 @@
 //! when an album is opened or imported, and by the nightly refresh.
 
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::library::{self, MediaFile};
 use crate::musicbrainz::{self, MusicBrainz};
@@ -201,7 +201,6 @@ pub fn album_status(a: &AlbumRow, f: &AlbumFiles, downloading: bool) -> AlbumSta
     }
 }
 
-
 pub fn artist_api(r: ArtistRow, albums: &[AlbumRow], files: &HashMap<i64, AlbumFiles>) -> Artist {
     let mine: Vec<&AlbumRow> = albums.iter().filter(|a| a.artist_id == r.id).collect();
     let counted: Vec<&&AlbumRow> = mine.iter().filter(|a| a.monitored || files.get(&a.id).is_some_and(|f| f.files > 0)).collect();
@@ -238,7 +237,6 @@ pub async fn artist(db: &SqlitePool, id: i64) -> AppResult<Artist> {
     Ok(artist_api(r, &albums, &files))
 }
 
-
 pub fn album_api(a: AlbumRow, f: &AlbumFiles, downloading: bool) -> Album {
     Album {
         status: album_status(&a, f, downloading),
@@ -260,7 +258,6 @@ pub fn album_api(a: AlbumRow, f: &AlbumFiles, downloading: bool) -> Album {
     }
 }
 
-
 pub async fn artist_detail(db: &SqlitePool, id: i64) -> AppResult<ArtistDetail> {
     let r = artist_row(db, id).await?;
     let rows = albums(db, id).await?;
@@ -278,8 +275,6 @@ pub async fn artist_detail(db: &SqlitePool, id: i64) -> AppResult<ArtistDetail> 
         .collect();
     Ok(ArtistDetail { artist, albums })
 }
-
-
 
 pub async fn album_detail(db: &SqlitePool, id: i64) -> AppResult<AlbumDetail> {
     let a = album_row(db, id).await?;
@@ -572,7 +567,8 @@ pub async fn refresh_track_lists(state: &AppState, artist_id: i64, album_ids: &[
     }
     if rows.len() >= 3 {
         let wanted: Vec<String> = rows.iter().map(|a| a.mbid.clone()).collect();
-        let bulk = mb(state).tracks_by_artist(&artist.mbid, &wanted, max_requests.min(rows.len() - 1)).await.map_err(|e| AppError::Upstream(format!("{e:#}")))?;
+        let bulk =
+            mb(state).tracks_by_artist(&artist.mbid, &wanted, max_requests.min(rows.len() - 1)).await.map_err(|e| AppError::Upstream(format!("{e:#}")))?;
         if let Some(found) = bulk {
             for a in &rows {
                 store_tracks(state, a.id, found.get(&a.mbid)).await?;
@@ -608,7 +604,8 @@ async fn store_tracks(state: &AppState, album_id: i64, found: Option<&(String, V
             .await?;
         }
         let keep: Vec<(i64, i64)> = list.iter().map(|t| (t.disc, t.number)).collect();
-        let current: Vec<(i64, i64, i64, bool)> = sqlx::query_as("SELECT id, disc, number, file_path IS NOT NULL FROM tracks WHERE album_id = ?").bind(album_id).fetch_all(&mut *tx).await?;
+        let current: Vec<(i64, i64, i64, bool)> =
+            sqlx::query_as("SELECT id, disc, number, file_path IS NOT NULL FROM tracks WHERE album_id = ?").bind(album_id).fetch_all(&mut *tx).await?;
         for (id, disc, number, has_file) in current {
             if !has_file && !keep.contains(&(disc, number)) {
                 sqlx::query("DELETE FROM tracks WHERE id = ?").bind(id).execute(&mut *tx).await?;
@@ -704,7 +701,11 @@ pub fn album_wanted(f: &AlbumFiles, profile: &library::QualityProfile) -> bool {
 pub async fn wanted_albums(db: &SqlitePool, upgrades: bool) -> AppResult<Vec<(AlbumRow, ArtistRow, AlbumFiles)>> {
     let artists: Vec<ArtistRow> = sqlx::query_as("SELECT * FROM artists WHERE monitored = 1").fetch_all(db).await?;
     let profiles: HashMap<i64, library::QualityProfile> = library::profiles(db).await?.into_iter().map(|p| (p.id, p)).collect();
-    let rows: Vec<AlbumRow> = sqlx::query_as("SELECT a.* FROM albums a JOIN artists ar ON ar.id = a.artist_id WHERE ar.monitored = 1 AND a.monitored = 1 ORDER BY a.release_date DESC").fetch_all(db).await?;
+    let rows: Vec<AlbumRow> = sqlx::query_as(
+        "SELECT a.* FROM albums a JOIN artists ar ON ar.id = a.artist_id WHERE ar.monitored = 1 AND a.monitored = 1 ORDER BY a.release_date DESC",
+    )
+    .fetch_all(db)
+    .await?;
     let files = album_files(db, None).await?;
     let mut out = Vec::new();
     for a in rows.into_iter().filter(|a| a.released()) {
@@ -743,9 +744,20 @@ mod tests {
 
     fn album(date: Option<&str>, kind: &str, secondary: &str) -> AlbumRow {
         AlbumRow {
-            id: 1, artist_id: 1, mbid: "x".into(), title: "OK Computer".into(), disambiguation: String::new(), album_type: kind.into(),
-            secondary_types: secondary.into(), release_date: date.map(Into::into), cover_url: None, monitored: true, release_mbid: None,
-            tracks_refreshed_at: None, last_search_at: None, added_at: String::new(),
+            id: 1,
+            artist_id: 1,
+            mbid: "x".into(),
+            title: "OK Computer".into(),
+            disambiguation: String::new(),
+            album_type: kind.into(),
+            secondary_types: secondary.into(),
+            release_date: date.map(Into::into),
+            cover_url: None,
+            monitored: true,
+            release_mbid: None,
+            tracks_refreshed_at: None,
+            last_search_at: None,
+            added_at: String::new(),
         }
     }
 

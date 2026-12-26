@@ -4,11 +4,11 @@
 //
 // API routes for sign-in, sign-out, first-run setup and Plex login.
 
-use crate::auth::{self, CurrentUser, User, COOKIE};
+use crate::auth::{self, COOKIE, CurrentUser, User};
 use crate::db;
+use crate::error::{AppError, AppResult, bad};
 use crate::plex_auth::{self, Access};
 use crate::settings::Settings;
-use crate::error::{bad, AppError, AppResult};
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -16,7 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, CookieJar};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -44,7 +44,9 @@ async fn status(State(state): State<AppState>, jar: CookieJar) -> AppResult<Json
         None => None,
     };
     let s = state.settings().await;
-    Ok(Json(json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s), "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() })))
+    Ok(Json(
+        json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s), "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() }),
+    ))
 }
 
 async fn setup(State(state): State<AppState>, jar: CookieJar, Json(c): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {
@@ -81,10 +83,8 @@ pub async fn create_user(state: &AppState, username: &str, password: &str, role:
 }
 
 async fn login(State(state): State<AppState>, jar: CookieJar, Json(c): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {
-    let row: Option<(i64, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?")
-        .bind(c.username.trim())
-        .fetch_optional(&state.db)
-        .await?;
+    let row: Option<(i64, String)> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?").bind(c.username.trim()).fetch_optional(&state.db).await?;
     let ok = match &row {
         Some((_, hash)) => auth::verify_password(&c.password, hash),
         None => {
@@ -185,9 +185,8 @@ async fn plex_user(state: &AppState, account: &plex_auth::PlexAccount, owner: bo
         return Ok(id);
     }
     if owner
-        && let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE role = 'admin' AND plex_id IS NULL ORDER BY id LIMIT 1")
-            .fetch_optional(&state.db)
-            .await?
+        && let Some(id) =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE role = 'admin' AND plex_id IS NULL ORDER BY id LIMIT 1").fetch_optional(&state.db).await?
     {
         sqlx::query("UPDATE users SET plex_id = ?, plex_username = ? WHERE id = ?").bind(account.id).bind(&name).bind(id).execute(&state.db).await?;
         tracing::info!(plex_user = %name, user_id = id, "Plex account of the server owner linked to the admin");

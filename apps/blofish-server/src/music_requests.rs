@@ -14,7 +14,7 @@
 
 use crate::auth::User;
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::music::{self, AlbumMonitor, AlbumRow};
 use crate::musicbrainz;
@@ -127,7 +127,8 @@ pub async fn artist_info(state: &AppState, mbid: &str) -> AppResult<ArtistInfo> 
         None => (vec![], HashMap::new()),
     };
     info.artist_id = artist.as_ref().map(|a| a.id);
-    let open: Vec<RequestRow> = sqlx::query_as("SELECT * FROM requests WHERE mbid = ? AND status IN ('pending','approved')").bind(mbid).fetch_all(&state.db).await?;
+    let open: Vec<RequestRow> =
+        sqlx::query_as("SELECT * FROM requests WHERE mbid = ? AND status IN ('pending','approved')").bind(mbid).fetch_all(&state.db).await?;
     for album in &mut info.albums {
         let row = rows.iter().find(|r| r.mbid == album.mbid);
         let f = row.and_then(|r| files.get(&r.id)).cloned().unwrap_or_default();
@@ -159,7 +160,8 @@ pub async fn mark_albums(state: &AppState, list: &mut [crate::listenbrainz::Tren
     .fetch_all(&state.db)
     .await?;
     let files = music::album_files(&state.db, None).await?;
-    let open: Vec<RequestRow> = sqlx::query_as("SELECT * FROM requests WHERE mbid IS NOT NULL AND status IN ('pending','approved')").fetch_all(&state.db).await?;
+    let open: Vec<RequestRow> =
+        sqlx::query_as("SELECT * FROM requests WHERE mbid IS NOT NULL AND status IN ('pending','approved')").fetch_all(&state.db).await?;
     for item in list.iter_mut() {
         let row = albums.iter().find(|a| a.0 == item.release_group_mbid);
         let f = row.and_then(|a| files.get(&a.1)).cloned().unwrap_or_default();
@@ -192,7 +194,11 @@ pub async fn create(state: &AppState, user: &User, mbid: &str, albums: Option<Ve
         Some(ids) => {
             let mut list = Vec::new();
             for id in ids {
-                let a = info.albums.iter().find(|a| &a.mbid == id).ok_or_else(|| bad("MusicBrainz doesn't list that as one of the artist's official albums or EPs (singles can't be requested)"))?;
+                let a = info
+                    .albums
+                    .iter()
+                    .find(|a| &a.mbid == id)
+                    .ok_or_else(|| bad("MusicBrainz doesn't list that as one of the artist's official albums or EPs (singles can't be requested)"))?;
                 list.push(RequestedAlbum { mbid: a.mbid.clone(), title: a.title.clone() });
             }
             Some(list)
@@ -235,7 +241,13 @@ pub async fn create(state: &AppState, user: &User, mbid: &str, albums: Option<Ve
     };
     history::add(
         &state.db,
-        history::Entry { event: "requested", media_type: Some("music"), title: info.name.clone(), message: format!("{what}, requested by {}", user.username), ..Default::default() },
+        history::Entry {
+            event: "requested",
+            media_type: Some("music"),
+            title: info.name.clone(),
+            message: format!("{what}, requested by {}", user.username),
+            ..Default::default()
+        },
     )
     .await;
     let auto: bool = sqlx::query_scalar("SELECT auto_approve FROM users WHERE id = ?").bind(user.id).fetch_optional(&state.db).await?.unwrap_or(false);
@@ -252,7 +264,10 @@ pub async fn approve(state: &AppState, r: &RequestRow, profile: Option<i64>, roo
     let existing: Option<music::ArtistRow> = sqlx::query_as("SELECT * FROM artists WHERE mbid = ?").bind(&mbid).fetch_optional(&state.db).await?;
     let artist_id = match existing {
         Some(a) => {
-            sqlx::query("UPDATE artists SET monitored = 1, source = CASE WHEN source = 'scan' THEN 'request' ELSE source END WHERE id = ?").bind(a.id).execute(&state.db).await?;
+            sqlx::query("UPDATE artists SET monitored = 1, source = CASE WHEN source = 'scan' THEN 'request' ELSE source END WHERE id = ?")
+                .bind(a.id)
+                .execute(&state.db)
+                .await?;
             a.id
         }
         None => {
@@ -265,7 +280,12 @@ pub async fn approve(state: &AppState, r: &RequestRow, profile: Option<i64>, roo
             };
             let profile = match profile.or(lib_profile) {
                 Some(p) => p,
-                None => crate::library::profiles(&state.db).await?.into_iter().find(|p| p.kind == "audio").map(|p| p.id).ok_or_else(|| bad("create a music quality profile first"))?,
+                None => crate::library::profiles(&state.db)
+                    .await?
+                    .into_iter()
+                    .find(|p| p.kind == "audio")
+                    .map(|p| p.id)
+                    .ok_or_else(|| bad("create a music quality profile first"))?,
             };
             let opts = music::AddArtist {
                 mbid: mbid.clone(),
@@ -363,4 +383,3 @@ pub async fn artist_changed(state: &AppState, artist_id: i64) {
         refresh_availability(state, &a.mbid).await;
     }
 }
-

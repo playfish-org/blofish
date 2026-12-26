@@ -113,7 +113,6 @@ pub const ALL: &[Quality] = &[
     b!("audiobook-flac", "FLAC", "audiobook", 253),
 ];
 
-
 pub const UNKNOWN: Quality = ALL[0];
 
 pub fn by_id(id: &str) -> Quality {
@@ -191,7 +190,12 @@ mod tests {
 
     #[test]
     fn kinds() {
-        assert!(by_id("flac").kind == "audio" && by_id("bluray-1080p").kind == "video" && by_id("epub").kind == "ebook" && by_id("audiobook-m4b").kind == "audiobook");
+        assert!(
+            by_id("flac").kind == "audio"
+                && by_id("bluray-1080p").kind == "video"
+                && by_id("epub").kind == "ebook"
+                && by_id("audiobook-m4b").kind == "audiobook"
+        );
         assert!(ALL.iter().filter(|q| q.kind == "audio").all(|q| q.rank >= 100));
     }
 }

@@ -40,21 +40,10 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> anyhow::Result<Fetche
         if !matches!(current.scheme(), "http" | "https") {
             bail!("unsupported URL scheme {:?}", current.scheme());
         }
-        let mut resp = client
-            .get(current.clone())
-            .send()
-            .await
-            .map_err(|e| e.without_url())
-            .with_context(|| format!("fetching {}", redact(&current)))?;
+        let mut resp = client.get(current.clone()).send().await.map_err(|e| e.without_url()).with_context(|| format!("fetching {}", redact(&current)))?;
         let status = resp.status();
         if status.is_redirection() {
-            let loc = resp
-                .headers()
-                .get(LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .context("redirect without a Location header")?
-                .trim()
-                .to_string();
+            let loc = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()).context("redirect without a Location header")?.trim().to_string();
             if loc.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("magnet:")) {
                 return Ok(Fetched::Magnet(loc));
             }

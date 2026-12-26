@@ -144,7 +144,9 @@ fn album_groups(dir: &Path, artist_level: bool, depth: usize, out: &mut Vec<Grou
 
 fn is_disc_folder(name: &str) -> bool {
     let n = name.trim().to_lowercase();
-    ["cd", "disc", "disk", "dvd"].iter().any(|p| n.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches([' ', '-', '_', '.']).chars().next().is_some_and(|c| c.is_ascii_digit())))
+    ["cd", "disc", "disk", "dvd"]
+        .iter()
+        .any(|p| n.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches([' ', '-', '_', '.']).chars().next().is_some_and(|c| c.is_ascii_digit())))
 }
 
 /// The value most of the files agree on.
@@ -195,13 +197,14 @@ fn place(top: &Path) -> Vec<Placed> {
 /// catalog shows progress and survives a restart) and matching starts on them right away.
 /// Returns how many files were (re)read.
 pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], r: &mut Report) -> anyhow::Result<usize> {
-    let known: HashMap<String, (i64, i64, Option<i64>)> = sqlx::query_as::<_, (String, i64, i64, Option<i64>)>("SELECT path, size, mtime, track_id FROM music_files WHERE root_folder_id = ?")
-        .bind(root.id)
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|(p, s, m, t)| (p, (s, m, t)))
-        .collect();
+    let known: HashMap<String, (i64, i64, Option<i64>)> =
+        sqlx::query_as::<_, (String, i64, i64, Option<i64>)>("SELECT path, size, mtime, track_id FROM music_files WHERE root_folder_id = ?")
+            .bind(root.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .map(|(p, s, m, t)| (p, (s, m, t)))
+            .collect();
     let track_files: HashMap<String, (i64, i64)> = sqlx::query_as::<_, (String, i64, i64)>(
         "SELECT t.file_path, t.id, al.artist_id FROM tracks t JOIN albums al ON al.id = t.album_id WHERE t.file_path IS NOT NULL",
     )
@@ -216,13 +219,14 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         return Ok(0);
     }
 
-    let known_dirs: HashMap<String, (String, Option<i64>)> = sqlx::query_as::<_, (String, String, Option<i64>)>("SELECT path, album_dir, track_id FROM music_files WHERE root_folder_id = ?")
-        .bind(root.id)
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|(p, d, t)| (p, (d, t)))
-        .collect();
+    let known_dirs: HashMap<String, (String, Option<i64>)> =
+        sqlx::query_as::<_, (String, String, Option<i64>)>("SELECT path, album_dir, track_id FROM music_files WHERE root_folder_id = ?")
+            .bind(root.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .map(|(p, d, t)| (p, (d, t)))
+            .collect();
     let tops: Vec<PathBuf> = entries.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
     let (known, track_files, known_dirs) = (&known, &track_files, &known_dirs);
     let results: Vec<anyhow::Result<(Vec<String>, usize)>> = stream::iter(tops)
@@ -274,7 +278,10 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         }
         sqlx::query("DELETE FROM music_files WHERE path = ?").bind(&path).execute(&state.db).await?;
         if let Some((track, artist)) = track_files.get(&path) {
-            sqlx::query("UPDATE tracks SET file_path = NULL, file_size = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?").bind(track).execute(&state.db).await?;
+            sqlx::query("UPDATE tracks SET file_path = NULL, file_size = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?")
+                .bind(track)
+                .execute(&state.db)
+                .await?;
             *gone_by_artist.entry(*artist).or_default() += 1;
             r.missing += 1;
         }
@@ -283,7 +290,13 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         if let Ok(a) = music::artist_row(&state.db, *artist_id).await {
             history::add_music(
                 &state.db,
-                history::Entry { event: "missing", media_type: Some("music"), title: a.name.clone(), message: format!("{n} track file(s) gone from disk"), ..Default::default() },
+                history::Entry {
+                    event: "missing",
+                    media_type: Some("music"),
+                    title: a.name.clone(),
+                    message: format!("{n} track file(s) gone from disk"),
+                    ..Default::default()
+                },
                 Some(a.id),
                 None,
             )
@@ -294,16 +307,26 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     // Artists the scan added whose folder and files are all gone.
     let added: Vec<ArtistRow> = sqlx::query_as("SELECT * FROM artists WHERE source = 'scan' AND root_folder_id = ?").bind(root.id).fetch_all(&state.db).await?;
     for a in added {
-        let has_files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks t JOIN albums al ON al.id = t.album_id WHERE al.artist_id = ? AND t.file_path IS NOT NULL")
+        let has_files: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM tracks t JOIN albums al ON al.id = t.album_id WHERE al.artist_id = ? AND t.file_path IS NOT NULL")
+                .bind(a.id)
+                .fetch_one(&state.db)
+                .await?;
+        let downloading: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM downloads WHERE artist_id = ? AND status IN ('queued','downloading','importing')")
             .bind(a.id)
             .fetch_one(&state.db)
             .await?;
-        let downloading: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM downloads WHERE artist_id = ? AND status IN ('queued','downloading','importing')").bind(a.id).fetch_one(&state.db).await?;
         if has_files == 0 && downloading == 0 && scan::gone(&a.path).await && scan::root_ok(root).await {
             sqlx::query("DELETE FROM artists WHERE id = ?").bind(a.id).execute(&state.db).await?;
             history::add(
                 &state.db,
-                history::Entry { event: "deleted", media_type: Some("music"), title: a.name.clone(), message: format!("{} was deleted from disk and nobody asked for it", a.path), ..Default::default() },
+                history::Entry {
+                    event: "deleted",
+                    media_type: Some("music"),
+                    title: a.name.clone(),
+                    message: format!("{} was deleted from disk and nobody asked for it", a.path),
+                    ..Default::default()
+                },
             )
             .await;
             r.removed += 1;
@@ -328,7 +351,10 @@ async fn replace_moved(state: &AppState, known_dirs: &HashMap<String, (String, O
     let mut tx = state.db.begin().await?;
     for (((p, ..), top, album_dir, artist_folder), track) in moved {
         if let Some(t) = track {
-            sqlx::query("UPDATE tracks SET file_path = NULL, file_size = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?").bind(t).execute(&mut *tx).await?;
+            sqlx::query("UPDATE tracks SET file_path = NULL, file_size = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?")
+                .bind(t)
+                .execute(&mut *tx)
+                .await?;
         }
         sqlx::query("UPDATE music_files SET top = ?, album_dir = ?, artist_folder = ?, status = 'new', track_id = NULL, reason = NULL WHERE path = ?")
             .bind(top)
@@ -344,14 +370,22 @@ async fn replace_moved(state: &AppState, known_dirs: &HashMap<String, (String, O
 
 /// Albums found on disk whose files have all gone (or moved to other albums).
 pub async fn drop_empty_local_albums(state: &AppState) -> anyhow::Result<u64> {
-    Ok(sqlx::query("DELETE FROM albums WHERE mbid LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = albums.id AND t.file_path IS NOT NULL)")
-        .execute(&state.db)
-        .await?
-        .rows_affected())
+    Ok(sqlx::query(
+        "DELETE FROM albums WHERE mbid LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = albums.id AND t.file_path IS NOT NULL)",
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected())
 }
 
 /// Save files just read into the catalog (matched already when Blofish imported them).
-async fn save(state: &AppState, root: &RootFolder, known: &HashMap<String, (i64, i64, Option<i64>)>, track_files: &HashMap<String, (i64, i64)>, read: &[(Placed, FileInfo)]) -> anyhow::Result<()> {
+async fn save(
+    state: &AppState,
+    root: &RootFolder,
+    known: &HashMap<String, (i64, i64, Option<i64>)>,
+    track_files: &HashMap<String, (i64, i64)>,
+    read: &[(Placed, FileInfo)],
+) -> anyhow::Result<()> {
     let now = db::now();
     for chunk in read.chunks(500) {
         let mut tx = state.db.begin().await?;
@@ -465,7 +499,8 @@ impl FileRow {
     }
 }
 
-static YEAR_PREFIX: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^\s*[\(\[]?((?:19|20)\d{2})[\)\]]?\s*(?:-\s*)?").unwrap());
+static YEAR_PREFIX: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| regex::Regex::new(r"^\s*[\(\[]?((?:19|20)\d{2})[\)\]]?\s*(?:-\s*)?").unwrap());
 static YEAR_SUFFIX: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$").unwrap());
 static TRAILING_TAGS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(\s*\[[^\]]*\])+\s*$").unwrap());
 
@@ -574,7 +609,12 @@ async fn place_group(state: &AppState, g: &[FileRow], add_new: bool) -> anyhow::
     };
     let now = db::now();
     for (path, track) in &attached {
-        sqlx::query("UPDATE music_files SET status = 'matched', track_id = ?, reason = NULL, checked_at = ? WHERE path = ?").bind(track).bind(&now).bind(path).execute(&state.db).await?;
+        sqlx::query("UPDATE music_files SET status = 'matched', track_id = ?, reason = NULL, checked_at = ? WHERE path = ?")
+            .bind(track)
+            .bind(&now)
+            .bind(path)
+            .execute(&state.db)
+            .await?;
     }
     mark_unmatched(state, "album_dir", &first.album_dir, &format!("not one of {}'s tracks, or that track has a file already", album.title)).await?;
     Ok((created, attached.len()))
@@ -621,7 +661,13 @@ async fn local_artist(state: &AppState, g: &[FileRow], add_new: bool) -> anyhow:
     let lib = crate::libraries::of_root(&state.db, root.id).await.map_err(|e| anyhow!("{e}"))?;
     let profile = match lib.and_then(|l| l.quality_profile_id) {
         Some(p) => p,
-        None => library::profiles(&state.db).await.map_err(|e| anyhow!("{e}"))?.into_iter().find(|p| p.kind == "audio").map(|p| p.id).ok_or_else(|| anyhow!("create a music quality profile first"))?,
+        None => library::profiles(&state.db)
+            .await
+            .map_err(|e| anyhow!("{e}"))?
+            .into_iter()
+            .find(|p| p.kind == "audio")
+            .map(|p| p.id)
+            .ok_or_else(|| anyhow!("create a music quality profile first"))?,
     };
     let path = if first.artist_folder {
         first.top.clone()
@@ -716,7 +762,11 @@ async fn local_album(state: &AppState, artist: &ArtistRow, g: &[FileRow]) -> any
         // The folder's own cover picture (served by /api/albums/{id}/cover).
         sqlx::query("UPDATE albums SET cover_url = ? WHERE id = ?").bind(format!("/api/albums/{}/cover", album.id)).bind(album.id).execute(&state.db).await?;
         if artist.image_url.is_none() {
-            sqlx::query("UPDATE artists SET image_url = ? WHERE id = ? AND image_url IS NULL").bind(format!("/api/albums/{}/cover", album.id)).bind(artist.id).execute(&state.db).await?;
+            sqlx::query("UPDATE artists SET image_url = ? WHERE id = ? AND image_url IS NULL")
+                .bind(format!("/api/albums/{}/cover", album.id))
+                .bind(artist.id)
+                .execute(&state.db)
+                .await?;
         }
     }
     Ok((music::album_row(&state.db, album.id).await.map_err(|e| anyhow!("{e}"))?, id > 0))
@@ -777,16 +827,15 @@ fn retry_soon(state: &AppState) {
 async fn link_artists(state: &AppState) -> (String, bool) {
     // Not found last time: try again after a week (MusicBrainz grows).
     let retry = db::ago(chrono::Duration::days(7));
-    let todo: Vec<ArtistRow> = match sqlx::query_as(
-        "SELECT * FROM artists WHERE refreshed_at IS NULL OR (mbid LIKE 'local:%' AND refreshed_at < ?) ORDER BY name COLLATE NOCASE",
-    )
-    .bind(&retry)
-    .fetch_all(&state.db)
-    .await
-    {
-        Ok(t) => t,
-        Err(e) => return (format!("linking: {e}"), false),
-    };
+    let todo: Vec<ArtistRow> =
+        match sqlx::query_as("SELECT * FROM artists WHERE refreshed_at IS NULL OR (mbid LIKE 'local:%' AND refreshed_at < ?) ORDER BY name COLLATE NOCASE")
+            .bind(&retry)
+            .fetch_all(&state.db)
+            .await
+        {
+            Ok(t) => t,
+            Err(e) => return (format!("linking: {e}"), false),
+        };
     if todo.is_empty() {
         return ("all artists linked".into(), true);
     }
@@ -878,9 +927,14 @@ async fn adopt_mbid(state: &AppState, a: &ArtistRow, mbid: &str) -> anyhow::Resu
     for (id, album_mbid) in sqlx::query_as::<_, (i64, String)>("SELECT id, mbid FROM albums WHERE artist_id = ?").bind(a.id).fetch_all(&mut *tx).await? {
         // The same album on both: keep this one (it has the files) unless theirs has files too.
         if let Some((tid, _)) = theirs.iter().find(|(_, m)| *m == album_mbid) {
-            let has_files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks WHERE album_id = ? AND file_path IS NOT NULL").bind(tid).fetch_one(&mut *tx).await?;
+            let has_files: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM tracks WHERE album_id = ? AND file_path IS NOT NULL").bind(tid).fetch_one(&mut *tx).await?;
             if has_files > 0 {
-                sqlx::query("UPDATE albums SET mbid = ? WHERE id = ?").bind(local_id(&[&a.name, &format!("{album_mbid}-{id}")])).bind(id).execute(&mut *tx).await?;
+                sqlx::query("UPDATE albums SET mbid = ? WHERE id = ?")
+                    .bind(local_id(&[&a.name, &format!("{album_mbid}-{id}")]))
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
             } else {
                 sqlx::query("DELETE FROM albums WHERE id = ?").bind(tid).execute(&mut *tx).await?;
             }
@@ -896,7 +950,8 @@ async fn adopt_mbid(state: &AppState, a: &ArtistRow, mbid: &str) -> anyhow::Resu
 /// Tracks for files an album's track list has no place for: the file's own disc and number
 /// when they're free, else after the last track of its disc.
 async fn extra_tracks(state: &AppState, album_id: i64, infos: &[FileInfo]) -> anyhow::Result<()> {
-    let mut taken: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>("SELECT disc, number FROM tracks WHERE album_id = ?").bind(album_id).fetch_all(&state.db).await?.into_iter().collect();
+    let mut taken: HashSet<(i64, i64)> =
+        sqlx::query_as::<_, (i64, i64)>("SELECT disc, number FROM tracks WHERE album_id = ?").bind(album_id).fetch_all(&state.db).await?.into_iter().collect();
     let mut tx = state.db.begin().await?;
     for f in infos {
         let disc = f.disc.unwrap_or(1);
@@ -1063,17 +1118,25 @@ pub async fn progress(state: &AppState) -> anyhow::Result<Progress> {
     .fetch_one(&state.db)
     .await?;
     let matching = state.tasks.list().iter().any(|t| t.name == "music_match" && t.running);
-    Ok(Progress { files, albums, matched_albums: matched, waiting_albums: waiting, unmatched_albums: unmatched, artists_to_link, track_lists_to_fetch, matching })
+    Ok(Progress {
+        files,
+        albums,
+        matched_albums: matched,
+        waiting_albums: waiting,
+        unmatched_albums: unmatched,
+        artists_to_link,
+        track_lists_to_fetch,
+        matching,
+    })
 }
 
 /// Album folders that couldn't go in the library (or files left over in one), for Settings →
 /// Media management.
 pub async fn unmatched(state: &AppState) -> anyhow::Result<Vec<Unmatched>> {
-    let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT album_dir, MAX(reason), COUNT(*) FROM music_files WHERE status = 'unmatched' GROUP BY album_dir ORDER BY album_dir",
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let rows: Vec<(String, Option<String>, i64)> =
+        sqlx::query_as("SELECT album_dir, MAX(reason), COUNT(*) FROM music_files WHERE status = 'unmatched' GROUP BY album_dir ORDER BY album_dir")
+            .fetch_all(&state.db)
+            .await?;
     Ok(rows
         .into_iter()
         .map(|(dir, why, n)| Unmatched {

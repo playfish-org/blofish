@@ -9,14 +9,14 @@
 //! genres, original language, keywords, age rating); titles no rule claims go to the kind's
 //! default library ("Movies", "TV"). Libraries without a root folder take nothing.
 
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::library::RootFolder;
 use crate::state::AppState;
 use crate::tmdb_details::Facts;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-pub use blofish_model::{Library, Rule, KINDS};
+pub use blofish_model::{KINDS, Library, Rule};
 
 /// Icons a library can use (names in the web app's icon set).
 pub const ICONS: &[&str] = &["movies", "tv", "music", "headphones", "book", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];
@@ -35,11 +35,13 @@ async fn check_profile(db: &SqlitePool, kind: &str, id: Option<i64>) -> AppResul
     let Some(id) = id else { return Ok(()) };
     let p = crate::library::profile(db, id).await.map_err(|_| bad("unknown quality profile"))?;
     if p.kind != profile_kind(kind) {
-        let noun = |k: &str| match k {
-            "audio" => "music",
-            k => k,
-        }
-        .to_string();
+        let noun = |k: &str| {
+            match k {
+                "audio" => "music",
+                k => k,
+            }
+            .to_string()
+        };
         return Err(bad(format!("{} is a {} profile: this library needs a {} one", p.name, noun(&p.kind), noun(profile_kind(kind)))));
     }
     Ok(())
@@ -59,8 +61,6 @@ struct Row {
     rules: String,
     built_in: bool,
 }
-
-
 
 /// Whether a title's TMDB facts let it into a library.
 pub trait Matches {
@@ -147,7 +147,16 @@ pub async fn destination(state: &AppState, kind: &str, tmdb_id: i64, library_id:
             route(&libs, kind, facts.as_ref())
         }
     };
-    let lib = lib.ok_or_else(|| bad(format!("add a {} root folder first (Settings → Libraries)", match kind { "tv" => "series", "music" => "music", _ => "movie" })))?;
+    let lib = lib.ok_or_else(|| {
+        bad(format!(
+            "add a {} root folder first (Settings → Libraries)",
+            match kind {
+                "tv" => "series",
+                "music" => "music",
+                _ => "movie",
+            }
+        ))
+    })?;
     let root = lib.root_folders.first().ok_or_else(|| bad(format!("{} has no root folder yet (Settings → Libraries)", lib.name)))?;
     Ok((root.id, lib.quality_profile_id))
 }
@@ -166,12 +175,10 @@ pub async fn fill_facts(state: &AppState) -> anyhow::Result<String> {
     let mut done = 0;
     let mut failed = 0;
     for (kind, table) in [("movie", "movies"), ("tv", "series")] {
-        let todo: Vec<(i64, i64)> = sqlx::query_as(&format!("SELECT id, tmdb_id FROM {table} WHERE facts IS NULL ORDER BY id LIMIT 5000")).fetch_all(&state.db).await?;
-        let results: Vec<(i64, anyhow::Result<Facts>)> = stream::iter(todo)
-            .map(|(id, tmdb_id)| async move { (id, facts_for(state, kind, tmdb_id).await) })
-            .buffer_unordered(8)
-            .collect()
-            .await;
+        let todo: Vec<(i64, i64)> =
+            sqlx::query_as(&format!("SELECT id, tmdb_id FROM {table} WHERE facts IS NULL ORDER BY id LIMIT 5000")).fetch_all(&state.db).await?;
+        let results: Vec<(i64, anyhow::Result<Facts>)> =
+            stream::iter(todo).map(|(id, tmdb_id)| async move { (id, facts_for(state, kind, tmdb_id).await) }).buffer_unordered(8).collect().await;
         for (id, r) in results {
             match r {
                 Ok(f) => {
@@ -185,7 +192,9 @@ pub async fn fill_facts(state: &AppState) -> anyhow::Result<String> {
             }
         }
     }
-    let left: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM movies WHERE facts IS NULL) + (SELECT COUNT(*) FROM series WHERE facts IS NULL)").fetch_one(&state.db).await?;
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM movies WHERE facts IS NULL) + (SELECT COUNT(*) FROM series WHERE facts IS NULL)")
+        .fetch_one(&state.db)
+        .await?;
     Ok(match (done, failed, left) {
         (0, 0, 0) => "all titles looked up".into(),
         _ => format!("{done} looked up, {failed} failed, {left} to go"),
@@ -251,7 +260,12 @@ fn clean_rules(rules: Vec<Rule>) -> Vec<Rule> {
     let tidy = |v: Vec<String>| v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
     rules
         .into_iter()
-        .map(|r| Rule { genres: tidy(r.genres), languages: tidy(r.languages).into_iter().map(|l| l.to_lowercase()).collect(), keywords: tidy(r.keywords), certifications: tidy(r.certifications) })
+        .map(|r| Rule {
+            genres: tidy(r.genres),
+            languages: tidy(r.languages).into_iter().map(|l| l.to_lowercase()).collect(),
+            keywords: tidy(r.keywords),
+            certifications: tidy(r.certifications),
+        })
         .filter(|r| !r.is_empty())
         .collect()
 }
@@ -260,7 +274,9 @@ async fn unique_slug(db: &SqlitePool, name: &str, except: Option<i64>) -> AppRes
     let base = slugify(name);
     let mut slug = base.clone();
     let mut n = 2;
-    while sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM libraries WHERE slug = ? AND id != ?").bind(&slug).bind(except.unwrap_or(-1)).fetch_one(db).await? > 0 {
+    while sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM libraries WHERE slug = ? AND id != ?").bind(&slug).bind(except.unwrap_or(-1)).fetch_one(db).await?
+        > 0
+    {
         slug = format!("{base}-{n}");
         n += 1;
     }
@@ -369,12 +385,21 @@ mod tests {
             quality_profile_id: None,
             rules,
             built_in: false,
-            root_folders: if roots { vec![RootFolder { id, path: format!("/r{id}"), media_type: kind.into(), library_id: Some(id), free_space: None }] } else { vec![] },
+            root_folders: if roots {
+                vec![RootFolder { id, path: format!("/r{id}"), media_type: kind.into(), library_id: Some(id), free_space: None }]
+            } else {
+                vec![]
+            },
         }
     }
 
     fn facts(genres: &[&str], lang: &str, keywords: &[&str], cert: Option<&str>) -> Facts {
-        Facts { genres: genres.iter().map(|s| s.to_string()).collect(), language: Some(lang.into()), keywords: keywords.iter().map(|s| s.to_string()).collect(), certification: cert.map(String::from) }
+        Facts {
+            genres: genres.iter().map(|s| s.to_string()).collect(),
+            language: Some(lang.into()),
+            keywords: keywords.iter().map(|s| s.to_string()).collect(),
+            certification: cert.map(String::from),
+        }
     }
 
     #[test]
@@ -391,7 +416,12 @@ mod tests {
     fn routing() {
         let anime = Rule { genres: vec!["Animation".into()], languages: vec!["ja".into()], ..Default::default() };
         let docs = Rule { genres: vec!["Documentary".into()], ..Default::default() };
-        let libs = vec![lib(1, "movie", false, vec![anime.clone()], true), lib(2, "movie", false, vec![docs], false), lib(3, "movie", true, vec![], true), lib(4, "tv", true, vec![], true)];
+        let libs = vec![
+            lib(1, "movie", false, vec![anime.clone()], true),
+            lib(2, "movie", false, vec![docs], false),
+            lib(3, "movie", true, vec![], true),
+            lib(4, "tv", true, vec![], true),
+        ];
         let mononoke = facts(&["Animation"], "ja", &[], None);
         assert_eq!(route(&libs, "movie", Some(&mononoke)).map(|l| l.id), Some(1));
         // Documentaries has no root folder yet: the default takes it.

@@ -6,7 +6,7 @@
 
 //! Serves the embedded React build (web/dist), with index.html for client-side routes.
 
-use axum::http::{header, StatusCode, Uri};
+use axum::http::{StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use rust_embed::RustEmbed;
 

@@ -20,14 +20,14 @@
 
 use crate::db;
 use crate::history;
-use crate::import::{is_video, SAMPLE_MAX};
+use crate::import::{SAMPLE_MAX, is_video};
 use crate::library::{self, AddOptions, AddSeriesOptions, EpisodeRow, MonitorMode, MovieRow, RootFolder, SeriesRow};
 use crate::parser;
 use crate::quality::{self, Quality};
 use crate::requests;
 use crate::state::AppState;
 use crate::tmdb::{self, SearchItem};
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
@@ -223,7 +223,8 @@ pub(crate) fn skip_name(name: &str) -> bool {
 }
 
 /// Plex's folders for a title's extras ("Featurettes/Bourne Orientation.mkv"): never the title itself.
-const EXTRAS_DIRS: &[&str] = &["behind the scenes", "deleted scenes", "featurettes", "interviews", "scenes", "shorts", "trailers", "other", "extras", "bonus", "bonus features"];
+const EXTRAS_DIRS: &[&str] =
+    &["behind the scenes", "deleted scenes", "featurettes", "interviews", "scenes", "shorts", "trailers", "other", "extras", "bonus", "bonus features"];
 /// Plex's name endings for extras next to the video ("Alien-featurette.mkv").
 const EXTRAS_SUFFIXES: &[&str] = &["-behindthescenes", "-deleted", "-featurette", "-interview", "-scene", "-short", "-trailer", "-other"];
 
@@ -416,9 +417,7 @@ fn pick(results: &[SearchItem], g: &Guess, year_slack: i64) -> Option<i64> {
         None => true,
         Some(y) => tmdb::year_of(&r.release_date).is_some_and(|ry| (ry - y).abs() <= year_slack),
     };
-    let same_title = |r: &SearchItem| {
-        [&r.title, &r.original_title].iter().any(|t| t.as_deref().is_some_and(|t| parser::clean_title(t) == want))
-    };
+    let same_title = |r: &SearchItem| [&r.title, &r.original_title].iter().any(|t| t.as_deref().is_some_and(|t| parser::clean_title(t) == want));
     // Of the results with this exact title, the one closest to the year (remakes share titles).
     let distance = |r: &SearchItem| match (g.year, tmdb::year_of(&r.release_date)) {
         (Some(y), Some(ry)) => (ry - y).abs(),
@@ -497,7 +496,16 @@ async fn default_profile(state: &AppState) -> anyhow::Result<i64> {
 /// Entries added by hand or by a request, or that someone has since changed or searched for
 /// (see `library::adopt`), are kept and simply show as missing.
 #[allow(clippy::too_many_arguments)]
-async fn forget_if_gone(state: &AppState, root: &RootFolder, media_type: &str, id: i64, tmdb_id: i64, title: &str, path: &str, files: &[&str]) -> anyhow::Result<bool> {
+async fn forget_if_gone(
+    state: &AppState,
+    root: &RootFolder,
+    media_type: &str,
+    id: i64,
+    tmdb_id: i64,
+    title: &str,
+    path: &str,
+    files: &[&str],
+) -> anyhow::Result<bool> {
     if !gone(path).await {
         return Ok(false);
     }
@@ -506,11 +514,12 @@ async fn forget_if_gone(state: &AppState, root: &RootFolder, media_type: &str, i
             return Ok(false);
         }
     }
-    let requested: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE media_type = ? AND tmdb_id = ? AND status IN ('pending','approved','available')")
-        .bind(media_type)
-        .bind(tmdb_id)
-        .fetch_one(&state.db)
-        .await?;
+    let requested: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE media_type = ? AND tmdb_id = ? AND status IN ('pending','approved','available')")
+            .bind(media_type)
+            .bind(tmdb_id)
+            .fetch_one(&state.db)
+            .await?;
     let column = if media_type == "movie" { "movie_id" } else { "series_id" };
     let downloading: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM downloads WHERE {column} = ? AND status IN ('queued','downloading','importing')"))
         .bind(id)
@@ -595,7 +604,15 @@ async fn check_movie(state: &AppState, root: &RootFolder, m: &MovieRow, r: &mut 
             .await?;
         history::add(
             &state.db,
-            history::Entry { event: "missing", media_type: Some("movie"), movie_id: Some(m.id), series_id: None, episode_id: None, title: m.display(), message: format!("{fp} is gone from disk") },
+            history::Entry {
+                event: "missing",
+                media_type: Some("movie"),
+                movie_id: Some(m.id),
+                series_id: None,
+                episode_id: None,
+                title: m.display(),
+                message: format!("{fp} is gone from disk"),
+            },
         )
         .await;
         r.missing += 1;
@@ -611,16 +628,22 @@ async fn check_movie(state: &AppState, root: &RootFolder, m: &MovieRow, r: &mut 
     {
         history::add(
             &state.db,
-            history::Entry { event: "missing", media_type: Some("movie"), movie_id: Some(m.id), series_id: None, episode_id: None, title: m.display(), message: format!("{fp} is an extra, not the movie") },
+            history::Entry {
+                event: "missing",
+                media_type: Some("movie"),
+                movie_id: Some(m.id),
+                series_id: None,
+                episode_id: None,
+                title: m.display(),
+                message: format!("{fp} is an extra, not the movie"),
+            },
         )
         .await;
         attach_movie(state, m, &best).await?;
         r.found += 1;
         return Ok(());
     }
-    if !has_file
-        && let Some(best) = videos_in(Path::new(&m.path), MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size)
-    {
+    if !has_file && let Some(best) = videos_in(Path::new(&m.path), MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size) {
         attach_movie(state, m, &best).await?;
         r.found += 1;
     }
@@ -680,7 +703,9 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) 
         (stem, Video { path: e.path.clone(), size })
     };
     let tmdb_id = match_movie(state, &name, &best.path).await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
-    if let Some((id, path)) = sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
+    if let Some((id, path)) =
+        sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await?
+    {
         return Err(AnotherCopy { what: "movie", id, path }.into());
     }
     let opts = AddOptions {
@@ -704,12 +729,11 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     let all: Vec<SeriesRow> = sqlx::query_as("SELECT * FROM series").fetch_all(&state.db).await?;
     let mine: Vec<&SeriesRow> = all.iter().filter(|s| s.root_folder_id == root.id || under(&s.path, &root.path)).collect();
     if entries.is_empty() && !mine.is_empty() {
-        let files: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM episodes e JOIN series s ON s.id = e.series_id WHERE s.root_folder_id = ? AND e.file_path IS NOT NULL",
-        )
-        .bind(root.id)
-        .fetch_one(&state.db)
-        .await?;
+        let files: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM episodes e JOIN series s ON s.id = e.series_id WHERE s.root_folder_id = ? AND e.file_path IS NOT NULL")
+                .bind(root.id)
+                .fetch_one(&state.db)
+                .await?;
         if files > 0 {
             r.problems.push(format!("{} is empty: is the share mounted?", root.path));
             return Ok(());
@@ -717,8 +741,10 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     }
     for s in &mine {
         if s.source == "scan" {
-            let files: Vec<String> =
-                sqlx::query_scalar("SELECT DISTINCT file_path FROM episodes WHERE series_id = ? AND file_path IS NOT NULL").bind(s.id).fetch_all(&state.db).await?;
+            let files: Vec<String> = sqlx::query_scalar("SELECT DISTINCT file_path FROM episodes WHERE series_id = ? AND file_path IS NOT NULL")
+                .bind(s.id)
+                .fetch_all(&state.db)
+                .await?;
             let files: Vec<&str> = files.iter().map(String::as_str).collect();
             if forget_if_gone(state, root, "tv", s.id, s.tmdb_id, &s.title, &s.path, &files).await? {
                 r.removed += 1;
@@ -761,7 +787,9 @@ async fn add_series_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry,
     }
     let guess = identify(&e.name);
     let tmdb_id = find_on_tmdb(state, &guess, "tv").await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
-    if let Some((id, path)) = sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? {
+    if let Some((id, path)) =
+        sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await?
+    {
         return Err(AnotherCopy { what: "series", id, path }.into());
     }
     let opts = AddSeriesOptions {
@@ -909,7 +937,10 @@ mod tests {
         let g = identify("The.Matrix.1999.1080p.BluRay.x264-GRP");
         assert_eq!((g.title.as_str(), g.year), ("The Matrix", Some(1999)));
         assert_eq!(identify("Breaking Bad"), Guess { title: "Breaking Bad".into(), year: None, tmdb_id: None });
-        let t = |n: &str| { let g = identify(n); (g.title, g.year) };
+        let t = |n: &str| {
+            let g = identify(n);
+            (g.title, g.year)
+        };
         assert_eq!(t("Alien EXTENDED (1979) 2160p H265 10 bit ita eng AC3 5.1 sub ita eng Licdom"), ("Alien".into(), Some(1979)));
         assert_eq!(t("Inception - Directors Cut (2010)"), ("Inception".into(), Some(2010)));
         assert_eq!(t("Interstellar IMAX (2014) 2160p"), ("Interstellar".into(), Some(2014)));

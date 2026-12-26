@@ -13,7 +13,7 @@ use once_cell::sync::OnceCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use blofish_images::{allowed, key, response, snap, Miss, Stats};
+pub use blofish_images::{Miss, Stats, allowed, key, response, snap};
 
 static CACHE: OnceCell<ImageCache> = OnceCell::new();
 /// Cached pictures the library no longer uses go after this long unseen.

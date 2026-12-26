@@ -25,14 +25,23 @@ static PART_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*(?:\(\d+\)|,?\s+p
 
 pub const MOVIE_TOKENS: &[&str] = &["Movie Title", "Movie CleanTitle", "Movie TitleThe", "Release Year", "Quality Full", "Quality Title", "ImdbId", "TmdbId"];
 pub const SERIES_TOKENS: &[&str] = &["Series Title", "Series CleanTitle", "Series TitleThe", "Series Year", "ImdbId", "TvdbId", "TmdbId"];
-pub const EPISODE_TOKENS: &[&str] = &["season", "episode", "absolute", "Episode Title", "Episode CleanTitle", "Air-Date", "Air Date", "Quality Full", "Quality Title"];
+pub const EPISODE_TOKENS: &[&str] =
+    &["season", "episode", "absolute", "Episode Title", "Episode CleanTitle", "Air-Date", "Air Date", "Quality Full", "Quality Title"];
 pub const ARTIST_TOKENS: &[&str] = &["Artist Name", "Artist CleanName", "Artist NameThe", "Artist MbId"];
 pub const ALBUM_TOKENS: &[&str] = &[
-    "Album Title", "Album CleanTitle", "Album TitleThe", "Album Type", "Release Year", "Album MbId",
-    "MediaInfo AudioCodec", "MediaInfo AudioBitsPerSample", "MediaInfo AudioSampleRate",
+    "Album Title",
+    "Album CleanTitle",
+    "Album TitleThe",
+    "Album Type",
+    "Release Year",
+    "Album MbId",
+    "MediaInfo AudioCodec",
+    "MediaInfo AudioBitsPerSample",
+    "MediaInfo AudioSampleRate",
 ];
 pub const AUTHOR_TOKENS: &[&str] = &["Author Name", "Author CleanName", "Author NameThe", "Author SortName"];
-pub const BOOK_TOKENS: &[&str] = &["Book Title", "Book CleanTitle", "Book TitleThe", "Book Subtitle", "Series Title", "Series Position", "Release Year", "Narrator", "Quality Full"];
+pub const BOOK_TOKENS: &[&str] =
+    &["Book Title", "Book CleanTitle", "Book TitleThe", "Book Subtitle", "Series Title", "Series Position", "Release Year", "Narrator", "Quality Full"];
 pub const TRACK_TOKENS: &[&str] = &["track", "medium", "Track Title", "Track CleanTitle", "Quality Full", "Quality Title"];
 
 pub struct Movie<'a> {
@@ -358,7 +367,16 @@ fn separator(token: &str) -> Option<char> {
 }
 
 fn known(key: &str) -> bool {
-    MOVIE_TOKENS.iter().chain(SERIES_TOKENS).chain(EPISODE_TOKENS).chain(ARTIST_TOKENS).chain(ALBUM_TOKENS).chain(TRACK_TOKENS).chain(AUTHOR_TOKENS).chain(BOOK_TOKENS).any(|t| normalise(t) == key)
+    MOVIE_TOKENS
+        .iter()
+        .chain(SERIES_TOKENS)
+        .chain(EPISODE_TOKENS)
+        .chain(ARTIST_TOKENS)
+        .chain(ALBUM_TOKENS)
+        .chain(TRACK_TOKENS)
+        .chain(AUTHOR_TOKENS)
+        .chain(BOOK_TOKENS)
+        .any(|t| normalise(t) == key)
 }
 
 fn pad(n: i64, format: Option<&str>) -> String {
@@ -505,7 +523,14 @@ pub fn examples(s: &Settings) -> Examples {
     };
     let track = Track { disc: 2, number: 3, title: "Track Title (Live)" };
     let author = Author { name: "Isaac Asimov" };
-    let book = Book { title: "The Book: Title", subtitle: "A Novel", series: Some("The Series"), position: Some("2"), year: Some(1951), narrator: Some("Scott Brick") };
+    let book = Book {
+        title: "The Book: Title",
+        subtitle: "A Novel",
+        series: Some("The Series"),
+        position: Some("2"),
+        year: Some(1951),
+        narrator: Some("Scott Brick"),
+    };
     Examples {
         author_folder: author_folder(s, &author),
         book_folder: book_folder(s, &author, &book),
@@ -550,7 +575,11 @@ mod tests {
         assert_eq!(e.author_folder, "Isaac Asimov");
         assert_eq!(e.book_folder, "The Book - Title (1951)");
         assert_eq!(e.book_file, "The Book - Title - Isaac Asimov.epub");
-        let s = Settings { book_folder_format: "{Series Title} {Series Position:00} - {Book Title}".into(), author_folder_format: "{Author SortName}".into(), ..settings() };
+        let s = Settings {
+            book_folder_format: "{Series Title} {Series Position:00} - {Book Title}".into(),
+            author_folder_format: "{Author SortName}".into(),
+            ..settings()
+        };
         let ex = examples(&s);
         assert_eq!((ex.author_folder.as_str(), ex.book_folder.as_str()), ("Asimov, Isaac", "The Series 02 - The Book - Title"));
         let s = Settings {
@@ -597,7 +626,11 @@ mod tests {
     #[test]
     fn multi_episode_styles() {
         let x = Series { title: "Show", year: None, imdb_id: None, tvdb_id: None, tmdb_id: 1 };
-        let eps = [Episode { episode: 1, absolute: None, title: "A", air_date: None }, Episode { episode: 2, absolute: None, title: "B", air_date: None }, Episode { episode: 3, absolute: None, title: "C", air_date: None }];
+        let eps = [
+            Episode { episode: 1, absolute: None, title: "A", air_date: None },
+            Episode { episode: 2, absolute: None, title: "B", air_date: None },
+            Episode { episode: 3, absolute: None, title: "C", air_date: None },
+        ];
         let name = |style| episode_file(&Settings { multi_episode_style: style, ..settings() }, &x, 1, &eps, "HDTV-720p", false);
         assert_eq!(name(MultiEpisodeStyle::Extend), "Show - S01E01-02-03 - A + B + C HDTV-720p");
         assert_eq!(name(MultiEpisodeStyle::Duplicate), "Show - S01E01.S01E02.S01E03 - A + B + C HDTV-720p");
@@ -611,7 +644,8 @@ mod tests {
 
     #[test]
     fn validation() {
-        let s = Settings { movie_file_format: "{Release Year} {Movie Titel}".into(), episode_file_format: "{Series Title} - {Episode Title}".into(), ..settings() };
+        let s =
+            Settings { movie_file_format: "{Release Year} {Movie Titel}".into(), episode_file_format: "{Series Title} - {Episode Title}".into(), ..settings() };
         let e = validate(&s);
         assert!(e.iter().any(|x| x.contains("unknown token {Movie Titel}")), "{e:?}");
         assert!(e.iter().any(|x| x.starts_with("Movie file format needs")), "{e:?}");

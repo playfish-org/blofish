@@ -9,12 +9,12 @@ mod api_keys;
 mod audible;
 mod audiobookshelf;
 mod auth;
-mod book_scan;
-mod changes;
 mod book_import;
 mod book_release;
+mod book_scan;
 mod books;
 mod cardigann;
+mod changes;
 mod db;
 mod decision;
 mod downloads;
@@ -22,12 +22,12 @@ mod duplicates;
 mod error;
 mod history;
 mod hunter;
-mod import;
 mod images;
+mod import;
 mod indexers;
 mod libraries;
-mod listenbrainz;
 mod library;
+mod listenbrainz;
 mod music;
 mod music_import;
 mod music_release;
@@ -42,13 +42,13 @@ mod plex_auth;
 mod quality;
 mod rename;
 mod requests;
-mod scan;
-mod seeding;
-mod sorting;
 mod rss;
+mod scan;
 mod search;
 mod searches;
+mod seeding;
 mod settings;
+mod sorting;
 mod state;
 mod static_files;
 mod storage;
@@ -84,11 +84,7 @@ async fn main() -> anyhow::Result<()> {
     tasks::start(state.clone());
     storage::sync_at_startup(state.clone());
 
-    let app = Router::new()
-        .nest("/api", api::router())
-        .fallback(static_files::serve)
-        .layer(tower_http::trace::TraceLayer::new_for_http())
-        .with_state(state);
+    let app = Router::new().nest("/api", api::router()).fallback(static_files::serve).layer(tower_http::trace::TraceLayer::new_for_http()).with_state(state);
 
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
     tracing::info!("blofish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());

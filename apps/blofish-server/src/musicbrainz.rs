@@ -10,7 +10,7 @@
 //! MusicBrainz allows one request a second per client and answers 503 when it's busy, so every
 //! request goes through one gate and is retried with a growing pause.
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -329,7 +329,10 @@ impl MusicBrainz {
     pub async fn tracks(&self, release_group_mbid: &str) -> anyhow::Result<Option<(String, Vec<TrackInfo>)>> {
         check_mbid(release_group_mbid)?;
         let r: ReleaseBrowse = self
-            .get("/release", &[("release-group", release_group_mbid.into()), ("status", "official".into()), ("inc", "media+recordings".into()), ("limit", "100".into())])
+            .get(
+                "/release",
+                &[("release-group", release_group_mbid.into()), ("status", "official".into()), ("inc", "media+recordings".into()), ("limit", "100".into())],
+            )
             .await?;
         Ok(pick_release(&r.releases).map(|rel| (rel.id.clone(), track_list(rel))))
     }
@@ -337,7 +340,12 @@ impl MusicBrainz {
     /// Track lists for several of an artist's albums at once, from its official releases (with
     /// their tracks, a page at a time). Only when that takes fewer requests than asking album by
     /// album: None means "ask per album". `max_pages` caps the requests (the scan's budget).
-    pub async fn tracks_by_artist(&self, artist_mbid: &str, wanted: &[String], max_pages: usize) -> anyhow::Result<Option<HashMap<String, (String, Vec<TrackInfo>)>>> {
+    pub async fn tracks_by_artist(
+        &self,
+        artist_mbid: &str,
+        wanted: &[String],
+        max_pages: usize,
+    ) -> anyhow::Result<Option<HashMap<String, (String, Vec<TrackInfo>)>>> {
         check_mbid(artist_mbid)?;
         let page = |offset: usize| async move {
             let query = [
@@ -619,7 +627,10 @@ mod tests {
 
     #[test]
     fn helpers() {
-        assert_eq!(thumb_width("https://upload.wikimedia.org/x/thumb/a/a1/B.jpg/330px-B.jpg?utm_source=en.wikipedia.org", 500), "https://upload.wikimedia.org/x/thumb/a/a1/B.jpg/500px-B.jpg");
+        assert_eq!(
+            thumb_width("https://upload.wikimedia.org/x/thumb/a/a1/B.jpg/330px-B.jpg?utm_source=en.wikipedia.org", 500),
+            "https://upload.wikimedia.org/x/thumb/a/a1/B.jpg/500px-B.jpg"
+        );
         assert_eq!(lucene_escape("AC/DC: Live!"), "AC\\/DC\\: Live\\!");
         assert!(check_mbid("a74b1b7f-71a5-4011-9441-d0b5e4122711").is_ok());
         assert!(check_mbid("../x").is_err());

@@ -9,7 +9,7 @@
 //! `<config>/definitions/custom/*.yml` are listed too and take precedence.
 
 use super::definition::Definition;
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -159,8 +159,7 @@ async fn custom_definitions(c: &Catalog) -> Vec<(String, Definition)> {
 }
 
 fn setting_json(s: &super::definition::Setting) -> serde_json::Value {
-    let options: serde_json::Map<String, serde_json::Value> =
-        s.options.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect();
+    let options: serde_json::Map<String, serde_json::Value> = s.options.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect();
     serde_json::json!({
         "name": s.name,
         "type": s.kind,
@@ -212,12 +211,7 @@ fn cache_path(c: &Catalog, id: &str) -> anyhow::Result<PathBuf> {
 async fn download_definition(http: &reqwest::Client, c: &Catalog, id: &str, list: &[IndexEntry]) -> anyhow::Result<Arc<Definition>> {
     let path = cache_path(c, id)?;
     let file = list.iter().find(|e| e.id == id).and_then(|e| e.file.clone()).unwrap_or_else(|| id.to_string());
-    let resp = http
-        .get(format!("{SERVER}/{file}"))
-        .timeout(Duration::from_secs(60))
-        .send()
-        .await
-        .context("definition server unreachable")?;
+    let resp = http.get(format!("{SERVER}/{file}")).timeout(Duration::from_secs(60)).send().await.context("definition server unreachable")?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         anyhow::bail!("{id} is no longer in the definition catalog (the site may have been removed)");
     }

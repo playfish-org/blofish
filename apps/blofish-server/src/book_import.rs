@@ -90,7 +90,11 @@ pub async fn import_book(state: &AppState, dl: &DownloadRow, t: &TorrentInfo, mo
         let mut picked: Vec<(PathBuf, u64, String)> = audio
             .into_iter()
             .map(|(p, s)| {
-                let name = if single && set.rename_books { file_name(&set, &author, &book, q.name, &ext(&p)) } else { p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
+                let name = if single && set.rename_books {
+                    file_name(&set, &author, &book, q.name, &ext(&p))
+                } else {
+                    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                };
                 (p, s, name)
             })
             .collect();
@@ -112,18 +116,19 @@ pub async fn import_book(state: &AppState, dl: &DownloadRow, t: &TorrentInfo, mo
             .or_else(|| ebooks.iter().max_by_key(|(_, s)| *s))
             .ok_or_else(|| anyhow!("no ebook files in download (archives are not supported)"))?;
         let q = quality::by_id(crate::book_scan::file_quality(&best.0));
-        let name = if set.rename_books { file_name(&set, &author, &book, q.name, &ext(&best.0)) } else { best.0.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
+        let name = if set.rename_books {
+            file_name(&set, &author, &book, q.name, &ext(&best.0))
+        } else {
+            best.0.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        };
         (vec![(best.0.clone(), best.1, name)], q)
     };
 
     for (src, _, name) in &picked {
         import::transfer(src, &dest_dir.join(name), mode).await?;
     }
-    let book_files: Vec<(PathBuf, u64)> = picked
-        .iter()
-        .filter(|(p, ..)| if audiobook { AUDIO_EXT.contains(&ext(p).as_str()) } else { true })
-        .map(|(_, s, n)| (dest_dir.join(n), *s))
-        .collect();
+    let book_files: Vec<(PathBuf, u64)> =
+        picked.iter().filter(|(p, ..)| if audiobook { AUDIO_EXT.contains(&ext(p).as_str()) } else { true }).map(|(_, s, n)| (dest_dir.join(n), *s)).collect();
     // What the book is on disk: the audiobook's folder, or the ebook's file.
     let unit = if audiobook { dest_dir.to_string_lossy().into_owned() } else { book_files[0].0.to_string_lossy().into_owned() };
 
@@ -135,7 +140,12 @@ pub async fn import_book(state: &AppState, dl: &DownloadRow, t: &TorrentInfo, mo
     }
     let now = db::now();
     for (p, size) in &book_files {
-        let mtime = std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let mtime = std::fs::metadata(p)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         sqlx::query(
             "INSERT INTO book_files (path, root_folder_id, book_dir, size, mtime, quality, book_id, status, added_at) VALUES (?,?,?,?,?,?,?,'matched',?)
              ON CONFLICT(path) DO UPDATE SET book_dir = excluded.book_dir, size = excluded.size, mtime = excluded.mtime, quality = excluded.quality,
@@ -195,8 +205,18 @@ mod tests {
     async fn fixture(state: &AppState, dir: &Path, kind: &str, files: &[(&str, &[u8])]) -> (i64, DownloadRow, TorrentInfo) {
         let lib = dir.join(format!("lib-{kind}"));
         std::fs::create_dir_all(&lib).unwrap();
-        let root = sqlx::query("INSERT INTO root_folders (path, media_type) VALUES (?, ?)").bind(lib.to_string_lossy().as_ref()).bind(kind).execute(&state.db).await.unwrap().last_insert_rowid();
-        let profile: i64 = sqlx::query_scalar("SELECT id FROM quality_profiles WHERE name = ?").bind(if kind == "audiobook" { "Audiobooks" } else { "Ebooks" }).fetch_one(&state.db).await.unwrap();
+        let root = sqlx::query("INSERT INTO root_folders (path, media_type) VALUES (?, ?)")
+            .bind(lib.to_string_lossy().as_ref())
+            .bind(kind)
+            .execute(&state.db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        let profile: i64 = sqlx::query_scalar("SELECT id FROM quality_profiles WHERE name = ?")
+            .bind(if kind == "audiobook" { "Audiobooks" } else { "Ebooks" })
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
         let author = sqlx::query("INSERT INTO authors (kind, key, name, quality_profile_id, root_folder_id, path, source, added_at) VALUES (?, 'k', 'Andy Weir', ?, ?, '', 'user', '')")
             .bind(kind)
             .bind(profile)
@@ -225,9 +245,25 @@ mod tests {
         }))
         .unwrap();
         let dl = DownloadRow {
-            id: 1, info_hash: "x".into(), title: "Andy Weir - Project Hail Mary".into(), guid: None, indexer: None, media_type: kind.into(), movie_id: None, series_id: None,
-            episode_ids: "[]".into(), quality: if kind == "audiobook" { "audiobook-mp3".into() } else { "ebook-unknown".into() }, size: 0, status: "completed".into(), error: None,
-            added_at: String::new(), updated_at: String::new(), artist_id: None, album_ids: "[]".into(), author_id: Some(author), book_id: Some(book),
+            id: 1,
+            info_hash: "x".into(),
+            title: "Andy Weir - Project Hail Mary".into(),
+            guid: None,
+            indexer: None,
+            media_type: kind.into(),
+            movie_id: None,
+            series_id: None,
+            episode_ids: "[]".into(),
+            quality: if kind == "audiobook" { "audiobook-mp3".into() } else { "ebook-unknown".into() },
+            size: 0,
+            status: "completed".into(),
+            error: None,
+            added_at: String::new(),
+            updated_at: String::new(),
+            artist_id: None,
+            album_ids: "[]".into(),
+            author_id: Some(author),
+            book_id: Some(book),
         };
         (book, dl, t)
     }
@@ -256,9 +292,22 @@ mod tests {
         let state = setup(&dir).await;
 
         // An audiobook in two parts, with its cover; the .nfo stays behind.
-        let (book, dl, t) = fixture(&state, &dir, "audiobook", &[("rel/01 Part 1.mp3", b"one"), ("rel/02 Part 2.mp3", b"two"), ("rel/cover.jpg", b"jpg"), ("rel/info.nfo", b"nfo")]).await;
+        let (book, dl, t) = fixture(
+            &state,
+            &dir,
+            "audiobook",
+            &[("rel/01 Part 1.mp3", b"one"), ("rel/02 Part 2.mp3", b"two"), ("rel/cover.jpg", b"jpg"), ("rel/info.nfo", b"nfo")],
+        )
+        .await;
         import_book(&state, &dl, &t, ImportMode::Copy).await.unwrap();
-        assert_eq!(listing(&dir.join("lib-audiobook")), ["Andy Weir/Project Hail Mary (2021)/01 Part 1.mp3", "Andy Weir/Project Hail Mary (2021)/02 Part 2.mp3", "Andy Weir/Project Hail Mary (2021)/cover.jpg"]);
+        assert_eq!(
+            listing(&dir.join("lib-audiobook")),
+            [
+                "Andy Weir/Project Hail Mary (2021)/01 Part 1.mp3",
+                "Andy Weir/Project Hail Mary (2021)/02 Part 2.mp3",
+                "Andy Weir/Project Hail Mary (2021)/cover.jpg"
+            ]
+        );
         let b = books::book_row(&state.db, book).await.unwrap();
         assert_eq!((b.file_count, b.file_quality.as_deref()), (Some(2), Some("audiobook-mp3")));
         assert!(b.file_path.unwrap().ends_with("Andy Weir/Project Hail Mary (2021)"));
@@ -269,7 +318,8 @@ mod tests {
         assert_eq!(listing(&dir.join("lib-book")), ["Andy Weir/Project Hail Mary (2021)/Project Hail Mary - Andy Weir.epub"]);
         let b = books::book_row(&state.db, book).await.unwrap();
         assert_eq!(b.file_quality.as_deref(), Some("epub"));
-        let catalogued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM book_files WHERE book_id = ? AND status = 'matched'").bind(book).fetch_one(&state.db).await.unwrap();
+        let catalogued: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM book_files WHERE book_id = ? AND status = 'matched'").bind(book).fetch_one(&state.db).await.unwrap();
         assert_eq!(catalogued, 1);
         std::fs::remove_dir_all(&dir).ok();
     }

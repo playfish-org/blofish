@@ -108,12 +108,13 @@ pub async fn book_row(db: &SqlitePool, id: i64) -> AppResult<BookRow> {
 }
 
 pub async fn books_of(db: &SqlitePool, author_id: i64) -> AppResult<Vec<BookRow>> {
-    Ok(sqlx::query_as("SELECT * FROM books WHERE author_id = ? ORDER BY series IS NULL, series, CAST(series_position AS REAL), release_date").bind(author_id).fetch_all(db).await?)
+    Ok(sqlx::query_as("SELECT * FROM books WHERE author_id = ? ORDER BY series IS NULL, series, CAST(series_position AS REAL), release_date")
+        .bind(author_id)
+        .fetch_all(db)
+        .await?)
 }
 
 // ------------------------------------------------------------------ what the API returns
-
-
 
 pub fn book_api(b: BookRow, downloading: bool) -> Book {
     let status = if b.file_path.is_some() {
@@ -182,15 +183,19 @@ fn author_api(a: AuthorRow, c: (i64, i64, i64)) -> Author {
 }
 
 pub async fn authors(db: &SqlitePool, kind: Option<&str>) -> AppResult<Vec<Author>> {
-    let rows: Vec<AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE ?1 IS NULL OR kind = ?1 ORDER BY CASE WHEN sort_name = '' THEN name ELSE sort_name END COLLATE NOCASE")
-        .bind(kind)
-        .fetch_all(db)
-        .await?;
+    let rows: Vec<AuthorRow> =
+        sqlx::query_as("SELECT * FROM authors WHERE ?1 IS NULL OR kind = ?1 ORDER BY CASE WHEN sort_name = '' THEN name ELSE sort_name END COLLATE NOCASE")
+            .bind(kind)
+            .fetch_all(db)
+            .await?;
     let c = counts(db).await?;
-    Ok(rows.into_iter().map(|a| {
-        let n = c.get(&a.id).copied().unwrap_or_default();
-        author_api(a, n)
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|a| {
+            let n = c.get(&a.id).copied().unwrap_or_default();
+            author_api(a, n)
+        })
+        .collect())
 }
 
 pub async fn author(db: &SqlitePool, id: i64) -> AppResult<Author> {
@@ -199,18 +204,23 @@ pub async fn author(db: &SqlitePool, id: i64) -> AppResult<Author> {
     Ok(author_api(a, c))
 }
 
-
 pub async fn downloading_book_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
-    Ok(sqlx::query_scalar("SELECT DISTINCT book_id FROM downloads WHERE book_id IS NOT NULL AND status IN ('queued','downloading','importing')").fetch_all(db).await?)
+    Ok(sqlx::query_scalar("SELECT DISTINCT book_id FROM downloads WHERE book_id IS NOT NULL AND status IN ('queued','downloading','importing')")
+        .fetch_all(db)
+        .await?)
 }
 
 pub async fn author_detail(db: &SqlitePool, id: i64) -> AppResult<AuthorDetail> {
     let author = author(db, id).await?;
     let dl = downloading_book_ids(db).await?;
-    let books = books_of(db, id).await?.into_iter().map(|b| {
-        let busy = dl.contains(&b.id);
-        book_api(b, busy)
-    }).collect();
+    let books = books_of(db, id)
+        .await?
+        .into_iter()
+        .map(|b| {
+            let busy = dl.contains(&b.id);
+            book_api(b, busy)
+        })
+        .collect();
     Ok(AuthorDetail { author, books })
 }
 
@@ -219,9 +229,10 @@ pub async fn author_detail(db: &SqlitePool, id: i64) -> AppResult<AuthorDetail> 
 pub async fn wanted_books(db: &SqlitePool, upgrades: bool) -> AppResult<Vec<(BookRow, AuthorRow)>> {
     let authors: Vec<AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE monitored = 1").fetch_all(db).await?;
     let profiles: HashMap<i64, crate::library::QualityProfile> = crate::library::profiles(db).await?.into_iter().map(|p| (p.id, p)).collect();
-    let rows: Vec<BookRow> = sqlx::query_as("SELECT b.* FROM books b JOIN authors a ON a.id = b.author_id WHERE a.monitored = 1 AND b.monitored = 1 ORDER BY b.release_date DESC")
-        .fetch_all(db)
-        .await?;
+    let rows: Vec<BookRow> =
+        sqlx::query_as("SELECT b.* FROM books b JOIN authors a ON a.id = b.author_id WHERE a.monitored = 1 AND b.monitored = 1 ORDER BY b.release_date DESC")
+            .fetch_all(db)
+            .await?;
     let mut out = Vec::new();
     for b in rows.into_iter().filter(|b| b.released()) {
         let Some(a) = authors.iter().find(|a| a.id == b.author_id) else { continue };
@@ -322,7 +333,12 @@ pub async fn link_book(state: &AppState, book_id: i64) -> AppResult<bool> {
         Some((key, name)) if is_local(&author.key) && !is_local(key) => adopt_author_key(state, &author, key, name).await?,
         _ => author,
     };
-    let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM books WHERE author_id = ? AND key = ? AND id != ?").bind(author.id).bind(&f.key).bind(book_id).fetch_optional(&state.db).await?;
+    let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM books WHERE author_id = ? AND key = ? AND id != ?")
+        .bind(author.id)
+        .bind(&f.key)
+        .bind(book_id)
+        .fetch_optional(&state.db)
+        .await?;
     let key = match taken {
         // The same book twice on disk, or a placeholder for it from the author's list.
         Some(other) => {
@@ -364,7 +380,8 @@ pub async fn link_book(state: &AppState, book_id: i64) -> AppResult<bool> {
 /// Give an author found on disk its Audible / OpenLibrary key. When the library has that
 /// author already, the books move over to it.
 async fn adopt_author_key(state: &AppState, a: &AuthorRow, key: &str, name: &str) -> AppResult<AuthorRow> {
-    let other: Option<AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE kind = ? AND key = ? AND id != ?").bind(&a.kind).bind(key).bind(a.id).fetch_optional(&state.db).await?;
+    let other: Option<AuthorRow> =
+        sqlx::query_as("SELECT * FROM authors WHERE kind = ? AND key = ? AND id != ?").bind(&a.kind).bind(key).bind(a.id).fetch_optional(&state.db).await?;
     match other {
         None => {
             sqlx::query("UPDATE authors SET key = ?, name = ? WHERE id = ?").bind(key).bind(name).bind(a.id).execute(&state.db).await?;
@@ -373,9 +390,14 @@ async fn adopt_author_key(state: &AppState, a: &AuthorRow, key: &str, name: &str
         Some(other) => {
             let mut tx = state.db.begin().await?;
             for (id, book_key) in sqlx::query_as::<_, (i64, String)>("SELECT id, key FROM books WHERE author_id = ?").bind(a.id).fetch_all(&mut *tx).await? {
-                let clash: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM books WHERE author_id = ? AND key = ?").bind(other.id).bind(&book_key).fetch_one(&mut *tx).await?;
+                let clash: i64 =
+                    sqlx::query_scalar("SELECT COUNT(*) FROM books WHERE author_id = ? AND key = ?").bind(other.id).bind(&book_key).fetch_one(&mut *tx).await?;
                 if clash > 0 {
-                    sqlx::query("UPDATE books SET key = ? WHERE id = ?").bind(local_key(&[name, &format!("{book_key}-{id}")])).bind(id).execute(&mut *tx).await?;
+                    sqlx::query("UPDATE books SET key = ? WHERE id = ?")
+                        .bind(local_key(&[name, &format!("{book_key}-{id}")]))
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
                 }
                 sqlx::query("UPDATE books SET author_id = ? WHERE id = ?").bind(other.id).bind(id).execute(&mut *tx).await?;
             }
@@ -499,7 +521,9 @@ pub struct NewAuthor {
 
 /// Add an author found on Audible / OpenLibrary, with their books.
 pub async fn add_author(state: &AppState, n: &NewAuthor) -> AppResult<AuthorRow> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM authors WHERE kind = ? AND key = ?").bind(&n.kind).bind(&n.key).fetch_optional(&state.db).await? {
+    if let Some(id) =
+        sqlx::query_scalar::<_, i64>("SELECT id FROM authors WHERE kind = ? AND key = ?").bind(&n.kind).bind(&n.key).fetch_optional(&state.db).await?
+    {
         return Err(AppError::Conflict(format!("author is already in the library (id {id})")));
     }
     let profile = crate::library::profile(&state.db, n.quality_profile_id).await.map_err(|_| crate::error::bad("unknown quality profile"))?;
@@ -511,7 +535,12 @@ pub async fn add_author(state: &AppState, n: &NewAuthor) -> AppResult<AuthorRow>
         return Err(crate::error::bad(format!("that root folder isn't for {}s", n.kind)));
     }
     // A local author of that name (found on disk) becomes this one.
-    let local: Option<AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE kind = ? AND key LIKE 'local:%'").bind(&n.kind).fetch_all(&state.db).await?.into_iter().find(|a: &AuthorRow| same_name(&a.name, &n.name));
+    let local: Option<AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE kind = ? AND key LIKE 'local:%'")
+        .bind(&n.kind)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .find(|a: &AuthorRow| same_name(&a.name, &n.name));
     let set = state.settings().await;
     let id = match local {
         Some(l) => {

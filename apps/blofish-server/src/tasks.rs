@@ -52,15 +52,18 @@ impl Tasks {
         let mut status = HashMap::new();
         let mut triggers = HashMap::new();
         for (name, label) in NAMES {
-            status.insert(*name, Task {
-                name: name.to_string(),
-                label: label.to_string(),
-                interval_minutes: 0,
-                last_run: None,
-                next_run: None,
-                running: false,
-                last_result: None,
-            });
+            status.insert(
+                *name,
+                Task {
+                    name: name.to_string(),
+                    label: label.to_string(),
+                    interval_minutes: 0,
+                    last_run: None,
+                    next_run: None,
+                    running: false,
+                    last_result: None,
+                },
+            );
             triggers.insert(*name, Arc::new(Notify::new()));
         }
         Tasks { status: Mutex::new(status), triggers }
@@ -153,13 +156,12 @@ async fn refresh_all_series(state: &AppState) -> anyhow::Result<String> {
 }
 
 async fn sync_requests(state: &AppState) -> anyhow::Result<String> {
-    let reqs: Vec<(String, i64)> = sqlx::query_as("SELECT DISTINCT media_type, tmdb_id FROM requests WHERE status = 'approved'")
-        .fetch_all(&state.db)
-        .await?;
+    let reqs: Vec<(String, i64)> = sqlx::query_as("SELECT DISTINCT media_type, tmdb_id FROM requests WHERE status = 'approved'").fetch_all(&state.db).await?;
     for (mt, id) in reqs.iter().filter(|(mt, _)| mt != "music") {
         crate::requests::refresh_availability(state, mt, *id).await;
     }
-    let artists: Vec<String> = sqlx::query_scalar("SELECT DISTINCT mbid FROM requests WHERE status = 'approved' AND mbid IS NOT NULL").fetch_all(&state.db).await?;
+    let artists: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT mbid FROM requests WHERE status = 'approved' AND mbid IS NOT NULL").fetch_all(&state.db).await?;
     for m in &artists {
         crate::music_requests::refresh_availability(state, m).await;
     }

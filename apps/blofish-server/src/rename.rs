@@ -20,7 +20,7 @@ use crate::library::{self, EpisodeRow, MovieRow, SeriesRow};
 use crate::naming;
 use crate::quality;
 use crate::state::AppState;
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -134,7 +134,10 @@ pub async fn plan_series(state: &AppState, s: &SeriesRow) -> anyhow::Result<Plan
         let video = Path::new(&fp);
         let name = if set.rename_episodes && eps.iter().all(|e| e.season == season) {
             let q = quality::by_id(eps[0].file_quality.as_deref().unwrap_or("unknown"));
-            let list: Vec<naming::Episode> = eps.iter().map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() }).collect();
+            let list: Vec<naming::Episode> = eps
+                .iter()
+                .map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() })
+                .collect();
             format!("{}{}", naming::episode_file(&set, &nx, season, &list, q.name, anime), dot_ext(video))
         } else {
             file_name(video)
@@ -147,7 +150,8 @@ pub async fn plan_series(state: &AppState, s: &SeriesRow) -> anyhow::Result<Plan
 
 pub async fn plan_artist(state: &AppState, a: &crate::music::ArtistRow) -> anyhow::Result<Plan> {
     let set = state.settings().await;
-    let mut plan = Plan { media_type: "music", id: a.id, title: a.name.clone(), path: a.path.clone(), new_path: a.path.clone(), files: vec![], problems: vec![] };
+    let mut plan =
+        Plan { media_type: "music", id: a.id, title: a.name.clone(), path: a.path.clone(), new_path: a.path.clone(), files: vec![], problems: vec![] };
     let parent = Path::new(&a.path).parent().map(Path::to_path_buf).unwrap_or_default();
     let na = naming::Artist { name: &a.name, mbid: &a.mbid };
     let wanted = parent.join(naming::artist_folder(&set, &na)).to_string_lossy().into_owned();
@@ -176,11 +180,15 @@ pub async fn plan_artist(state: &AppState, a: &crate::music::ArtistRow) -> anyho
         let media = album_media(state, &tracks).await;
         let nb = naming::Album { title: &album.title, year: album.year(), album_type: &album.album_type, mbid: &album.mbid, media };
         let album_dir = Path::new(&plan.new_path).join(naming::album_folder(&set, &na, &nb));
-        let discs = tracks.iter().map(|t| t.disc).max().unwrap_or(1).max(
-            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(disc), 1) FROM tracks WHERE album_id = ?").bind(album.id).fetch_one(&state.db).await?,
-        );
+        let discs = tracks
+            .iter()
+            .map(|t| t.disc)
+            .max()
+            .unwrap_or(1)
+            .max(sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(disc), 1) FROM tracks WHERE album_id = ?").bind(album.id).fetch_one(&state.db).await?);
         // Where the files are now; the album's folder moves as a whole when it holds just them.
-        let dirs: std::collections::BTreeSet<PathBuf> = tracks.iter().filter_map(|t| Path::new(t.file_path.as_deref().unwrap_or_default()).parent().map(Path::to_path_buf)).collect();
+        let dirs: std::collections::BTreeSet<PathBuf> =
+            tracks.iter().filter_map(|t| Path::new(t.file_path.as_deref().unwrap_or_default()).parent().map(Path::to_path_buf)).collect();
         let mut base: Option<PathBuf> = None; // the album's folder after its move, if it moves
         if dirs.len() == 1 {
             let dir = dirs.iter().next().cloned().unwrap_or_default();
@@ -205,7 +213,11 @@ pub async fn plan_artist(state: &AppState, a: &crate::music::ArtistRow) -> anyho
             let file = Path::new(&fp);
             let name = if set.rename_tracks {
                 let q = quality::by_id(t.file_quality.as_deref().unwrap_or("audio-unknown"));
-                format!("{}{}", naming::track_file(&set, &na, &nb, &naming::Track { disc: t.disc, number: t.number, title: &t.title }, discs, q.name), dot_ext(file))
+                format!(
+                    "{}{}",
+                    naming::track_file(&set, &na, &nb, &naming::Track { disc: t.disc, number: t.number, title: &t.title }, discs, q.name),
+                    dot_ext(file)
+                )
             } else {
                 file_name(file)
             };
@@ -231,7 +243,12 @@ async fn album_media(state: &AppState, tracks: &[crate::music::TrackRow]) -> nam
         let path = PathBuf::from(&fp);
         if let Ok(info) = tokio::task::spawn_blocking(move || crate::music_import::read_file(&path, 0)).await {
             for t in tracks {
-                let _ = sqlx::query("UPDATE tracks SET bit_depth = ?, sample_rate = ? WHERE id = ?").bind(info.bit_depth).bind(info.sample_rate).bind(t.id).execute(&state.db).await;
+                let _ = sqlx::query("UPDATE tracks SET bit_depth = ?, sample_rate = ? WHERE id = ?")
+                    .bind(info.bit_depth)
+                    .bind(info.sample_rate)
+                    .bind(t.id)
+                    .execute(&state.db)
+                    .await;
             }
             return crate::music_import::album_media(tracks.iter().map(|t| (info.bit_depth, info.sample_rate, t.file_quality.as_deref())));
         }
@@ -270,9 +287,19 @@ async fn folder_blocked(state: &AppState, media_type: &str, id: i64, current: &s
             .fetch_one(&state.db)
             .await?
     } else if media_type == "music" {
-        sqlx::query_scalar("SELECT COUNT(*) FROM artists WHERE id != ? AND (path = ? OR path LIKE ?)").bind(id).bind(current).bind(&prefix).fetch_one(&state.db).await?
+        sqlx::query_scalar("SELECT COUNT(*) FROM artists WHERE id != ? AND (path = ? OR path LIKE ?)")
+            .bind(id)
+            .bind(current)
+            .bind(&prefix)
+            .fetch_one(&state.db)
+            .await?
     } else {
-        sqlx::query_scalar("SELECT COUNT(*) FROM series WHERE id != ? AND (path = ? OR path LIKE ?)").bind(id).bind(current).bind(&prefix).fetch_one(&state.db).await?
+        sqlx::query_scalar("SELECT COUNT(*) FROM series WHERE id != ? AND (path = ? OR path LIKE ?)")
+            .bind(id)
+            .bind(current)
+            .bind(&prefix)
+            .fetch_one(&state.db)
+            .await?
     };
     Ok((others > 0).then(|| format!("{current} also holds another library entry, so it keeps its name")))
 }
@@ -340,7 +367,11 @@ pub async fn apply(state: &AppState, plan: &Plan) -> anyhow::Result<()> {
         if plan.media_type == "movie" {
             let fp: Option<String> = sqlx::query_scalar("SELECT file_path FROM movies WHERE id = ?").bind(plan.id).fetch_one(&state.db).await?;
             if let Some(fp) = fp {
-                sqlx::query("UPDATE movies SET file_path = ? WHERE id = ?").bind(moved(&fp, &plan.path, &plan.new_path)).bind(plan.id).execute(&state.db).await?;
+                sqlx::query("UPDATE movies SET file_path = ? WHERE id = ?")
+                    .bind(moved(&fp, &plan.path, &plan.new_path))
+                    .bind(plan.id)
+                    .execute(&state.db)
+                    .await?;
             }
         } else if plan.media_type == "music" {
             move_track_paths(state, &plan.path, &plan.new_path).await?;
@@ -447,7 +478,9 @@ fn summary(p: &Plan) -> String {
 /// Track paths inside folder `old` now under `new`.
 async fn move_track_paths(state: &AppState, old: &str, new: &str) -> anyhow::Result<()> {
     let like = format!("{}/%", old.trim_end_matches('/').replace('%', "\\%").replace('_', "\\_"));
-    for (id, fp) in sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM tracks WHERE file_path LIKE ? ESCAPE '\\'").bind(&like).fetch_all(&state.db).await? {
+    for (id, fp) in
+        sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM tracks WHERE file_path LIKE ? ESCAPE '\\'").bind(&like).fetch_all(&state.db).await?
+    {
         sqlx::query("UPDATE tracks SET file_path = ? WHERE id = ?").bind(moved(&fp, old, new)).bind(id).execute(&state.db).await?;
     }
     Ok(())

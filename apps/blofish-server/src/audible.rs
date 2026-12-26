@@ -8,7 +8,7 @@
 //! needed) for books, series and narrators, and Audnexus for author bios and photos. Neither
 //! is rate limited the way MusicBrainz is, but requests are still spaced a little.
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Deserialize;
@@ -79,7 +79,12 @@ impl Product {
     pub fn summary(&self) -> String {
         static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]+>").unwrap());
         let html = self.publisher_summary.clone().or_else(|| self.merchandising_summary.clone()).unwrap_or_default();
-        TAG.replace_all(&html.replace("</p>", "\n\n").replace("<br>", "\n"), "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").trim().to_string()
+        TAG.replace_all(&html.replace("</p>", "\n\n").replace("<br>", "\n"), "")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .trim()
+            .to_string()
     }
 
     pub fn first_series(&self) -> Option<(String, Option<String>)> {
@@ -153,7 +158,8 @@ impl Audible {
 
     /// Books matching a title (and author), best first.
     pub async fn search(&self, title: &str, author: Option<&str>) -> anyhow::Result<Vec<Product>> {
-        let mut q = vec![("title", title.to_string()), ("num_results", "10".into()), ("products_sort_by", "Relevance".into()), ("response_groups", GROUPS.into())];
+        let mut q =
+            vec![("title", title.to_string()), ("num_results", "10".into()), ("products_sort_by", "Relevance".into()), ("response_groups", GROUPS.into())];
         if let Some(a) = author {
             q.push(("author", a.to_string()));
         }
@@ -224,8 +230,17 @@ mod tests {
     #[test]
     fn summaries_lose_their_html() {
         let p = Product {
-            asin: "x".into(), title: None, subtitle: None, authors: vec![], narrators: vec![], series: None, release_date: None,
-            runtime_length_min: None, language: None, product_images: None, publisher_summary: Some("<p>A <i>joy</i> &amp; more.</p><p>Two</p>".into()),
+            asin: "x".into(),
+            title: None,
+            subtitle: None,
+            authors: vec![],
+            narrators: vec![],
+            series: None,
+            release_date: None,
+            runtime_length_min: None,
+            language: None,
+            product_images: None,
+            publisher_summary: Some("<p>A <i>joy</i> &amp; more.</p><p>Two</p>".into()),
             merchandising_summary: None,
         };
         assert_eq!(p.summary(), "A joy & more.\n\nTwo");

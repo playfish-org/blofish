@@ -7,7 +7,7 @@
 //! Libraries (see libraries.rs) and moving titles between them (see sorting.rs).
 
 use crate::auth::{Admin, CurrentUser};
-use crate::error::{bad, AppResult};
+use crate::error::{AppResult, bad};
 use crate::libraries::{self, Library, LibraryUpdate, NewLibrary};
 use crate::sorting::{self, Move, Outcome};
 use crate::state::AppState;
@@ -137,6 +137,30 @@ fn check_kind(kind: &str) -> AppResult<()> {
 
 /// MusicBrainz genre names a music library's rules are likely to use (any genre can be typed).
 const MUSIC_GENRES: &[&str] = &[
-    "ambient", "blues", "children's music", "christmas music", "classical", "comedy", "country", "dance", "electronic", "folk", "hip hop", "house",
-    "jazz", "k-pop", "latin", "metal", "pop", "punk", "r&b", "reggae", "rock", "soul", "soundtrack", "spoken word", "techno", "world",
+    "ambient",
+    "blues",
+    "children's music",
+    "christmas music",
+    "classical",
+    "comedy",
+    "country",
+    "dance",
+    "electronic",
+    "folk",
+    "hip hop",
+    "house",
+    "jazz",
+    "k-pop",
+    "latin",
+    "metal",
+    "pop",
+    "punk",
+    "r&b",
+    "reggae",
+    "rock",
+    "soul",
+    "soundtrack",
+    "spoken word",
+    "techno",
+    "world",
 ];

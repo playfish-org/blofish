@@ -12,7 +12,7 @@
 //!
 //! The Plex token itself is never stored or sent to the browser.
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use serde::Deserialize;
 
 const PLEX_TV: &str = "https://plex.tv/api/v2";
@@ -85,12 +85,7 @@ pub async fn check_pin(http: &reqwest::Client, client_id: &str, id: i64) -> anyh
 /// Where the browser signs in to Plex.
 pub fn auth_url(client_id: &str, code: &str) -> String {
     let q = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
-    format!(
-        "https://app.plex.tv/auth#?clientID={}&code={}&context%5Bdevice%5D%5Bproduct%5D={}",
-        q(client_id),
-        q(code),
-        q(PRODUCT)
-    )
+    format!("https://app.plex.tv/auth#?clientID={}&code={}&context%5Bdevice%5D%5Bproduct%5D={}", q(client_id), q(code), q(PRODUCT))
 }
 
 pub async fn account(http: &reqwest::Client, client_id: &str, token: &str) -> anyhow::Result<PlexAccount> {
@@ -99,11 +94,8 @@ pub async fn account(http: &reqwest::Client, client_id: &str, token: &str) -> an
 
 /// Whether the account (by its token) can reach the server with `machine_id`.
 pub async fn access(http: &reqwest::Client, client_id: &str, token: &str, machine_id: &str) -> anyhow::Result<Access> {
-    let resources: Vec<Resource> = json(
-        plex_tv(http, reqwest::Method::GET, "/resources?includeHttps=1", client_id).header("X-Plex-Token", token),
-        "servers",
-    )
-    .await?;
+    let resources: Vec<Resource> =
+        json(plex_tv(http, reqwest::Method::GET, "/resources?includeHttps=1", client_id).header("X-Plex-Token", token), "servers").await?;
     Ok(access_in(&resources, machine_id))
 }
 

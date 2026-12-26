@@ -7,7 +7,7 @@
 //! Music: looking up artists on MusicBrainz, artists, albums and their searches.
 
 use crate::auth::{Admin, CurrentUser};
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::indexers::Release;
 use crate::library;
 use crate::music::{self, AddArtist, AlbumDetail, AlbumMonitor, Artist, ArtistDetail};
@@ -64,21 +64,20 @@ async fn lookup(State(s): State<AppState>, _a: Admin, Query(q): Query<LookupQ>) 
 async fn lookup_inner(s: &AppState, q: &str) -> AppResult<Vec<LookupItem>> {
     let hits = music::mb(s).search_artists(q).await.map_err(|e| AppError::Upstream(format!("{e:#}")))?;
     let known: Vec<(String, i64)> = sqlx::query_as("SELECT mbid, id FROM artists").fetch_all(&s.db).await?;
-    Ok(
-        hits.into_iter()
-            .map(|h| LookupItem {
-                artist_id: known.iter().find(|(m, _)| *m == h.id).map(|(_, id)| *id),
-                begin: h.life_span.as_ref().and_then(|l| l.begin.clone()),
-                end: h.life_span.as_ref().and_then(|l| l.end.clone()),
-                mbid: h.id,
-                name: h.name,
-                disambiguation: h.disambiguation,
-                artist_type: h.artist_type,
-                country: h.country,
-                score: h.score,
-            })
-            .collect(),
-    )
+    Ok(hits
+        .into_iter()
+        .map(|h| LookupItem {
+            artist_id: known.iter().find(|(m, _)| *m == h.id).map(|(_, id)| *id),
+            begin: h.life_span.as_ref().and_then(|l| l.begin.clone()),
+            end: h.life_span.as_ref().and_then(|l| l.end.clone()),
+            mbid: h.id,
+            name: h.name,
+            disambiguation: h.disambiguation,
+            artist_type: h.artist_type,
+            country: h.country,
+            score: h.score,
+        })
+        .collect())
 }
 
 /// Users: artists on MusicBrainz, with whether the library has them.
@@ -121,7 +120,8 @@ async fn discover_artist(State(s): State<AppState>, _u: CurrentUser, Path(mbid):
 }
 
 async fn list(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Artist>>> {
-    let rows: Vec<music::ArtistRow> = sqlx::query_as("SELECT * FROM artists ORDER BY CASE WHEN sort_name = '' THEN name ELSE sort_name END COLLATE NOCASE").fetch_all(&s.db).await?;
+    let rows: Vec<music::ArtistRow> =
+        sqlx::query_as("SELECT * FROM artists ORDER BY CASE WHEN sort_name = '' THEN name ELSE sort_name END COLLATE NOCASE").fetch_all(&s.db).await?;
     let albums: Vec<music::AlbumRow> = sqlx::query_as("SELECT * FROM albums").fetch_all(&s.db).await?;
     let files = music::album_files(&s.db, None).await?;
     Ok(Json(rows.into_iter().map(|r| music::artist_api(r, &albums, &files)).collect()))
@@ -150,7 +150,16 @@ fn yes() -> bool {
 async fn add(State(s): State<AppState>, _a: Admin, Json(b): Json<NewArtist>) -> AppResult<Json<Artist>> {
     let row = music::add_artist(
         &s,
-        &AddArtist { mbid: b.mbid.trim().to_lowercase(), quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored, monitor: b.monitor, path: None, source: "user", monitor_new: "all" },
+        &AddArtist {
+            mbid: b.mbid.trim().to_lowercase(),
+            quality_profile_id: b.quality_profile_id,
+            root_folder_id: b.root_folder_id,
+            monitored: b.monitored,
+            monitor: b.monitor,
+            path: None,
+            source: "user",
+            monitor_new: "all",
+        },
     )
     .await?;
     let id = row.id;
@@ -299,8 +308,14 @@ async fn search_album(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>)
 
 /// The cover picture in an album's folder (cover/folder/front .jpg/.png, else the first image),
 /// for albums found on disk that MusicBrainz has no cover for.
-async fn album_cover(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<crate::images::WidthQ>) -> AppResult<axum::response::Response> {
-    let file: Option<String> = sqlx::query_scalar("SELECT file_path FROM tracks WHERE album_id = ? AND file_path IS NOT NULL LIMIT 1").bind(id).fetch_optional(&s.db).await?.flatten();
+async fn album_cover(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<i64>,
+    Query(q): Query<crate::images::WidthQ>,
+) -> AppResult<axum::response::Response> {
+    let file: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM tracks WHERE album_id = ? AND file_path IS NOT NULL LIMIT 1").bind(id).fetch_optional(&s.db).await?.flatten();
     let dir = file.as_deref().and_then(|f| std::path::Path::new(f).parent()).ok_or(AppError::NotFound)?.to_path_buf();
     let w = s.settings().await.caches_images("music").then_some(q.w);
     crate::images::folder_cover_response(dir, w).await

@@ -9,13 +9,13 @@
 //! `suggestions` lists titles in a kind's default library whose TMDB facts route them to another
 //! library ("Sort into libraries").
 
-use crate::error::{bad, AppResult};
+use crate::error::{AppResult, bad};
 use crate::history;
 use crate::libraries::{self, Library};
 use crate::library::{MovieRow, SeriesRow};
 use crate::state::AppState;
 use crate::tmdb_details::Facts;
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -165,7 +165,8 @@ pub async fn apply(state: &AppState, kind: &str, moves: &[(i64, i64)]) -> AppRes
 async fn move_title(state: &AppState, m: &Move) -> anyhow::Result<()> {
     let _lock = crate::scan::LIBRARY_LOCK.lock().await;
     let column = if m.media_type == "movie" { "movie_id" } else { "series_id" };
-    let busy: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM downloads WHERE {column} = ? AND status = 'importing'")).bind(m.id).fetch_one(&state.db).await?;
+    let busy: i64 =
+        sqlx::query_scalar(&format!("SELECT COUNT(*) FROM downloads WHERE {column} = ? AND status = 'importing'")).bind(m.id).fetch_one(&state.db).await?;
     if busy > 0 {
         bail!("a download is being imported into it right now; try again in a minute");
     }
@@ -192,10 +193,20 @@ async fn move_title(state: &AppState, m: &Move) -> anyhow::Result<()> {
     if m.media_type == "movie" {
         let fp: Option<String> = sqlx::query_scalar("SELECT file_path FROM movies WHERE id = ?").bind(m.id).fetch_one(&state.db).await?;
         let fp = new_file.or_else(|| fp.map(|f| moved(&f)));
-        sqlx::query("UPDATE movies SET root_folder_id = ?, path = ?, file_path = ? WHERE id = ?").bind(root.id).bind(&m.new_path).bind(fp).bind(m.id).execute(&state.db).await?;
+        sqlx::query("UPDATE movies SET root_folder_id = ?, path = ?, file_path = ? WHERE id = ?")
+            .bind(root.id)
+            .bind(&m.new_path)
+            .bind(fp)
+            .bind(m.id)
+            .execute(&state.db)
+            .await?;
     } else {
         sqlx::query("UPDATE series SET root_folder_id = ?, path = ? WHERE id = ?").bind(root.id).bind(&m.new_path).bind(m.id).execute(&state.db).await?;
-        for (eid, fp) in sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM episodes WHERE series_id = ? AND file_path IS NOT NULL").bind(m.id).fetch_all(&state.db).await? {
+        for (eid, fp) in sqlx::query_as::<_, (i64, String)>("SELECT id, file_path FROM episodes WHERE series_id = ? AND file_path IS NOT NULL")
+            .bind(m.id)
+            .fetch_all(&state.db)
+            .await?
+        {
             sqlx::query("UPDATE episodes SET file_path = ? WHERE id = ?").bind(moved(&fp)).bind(eid).execute(&state.db).await?;
         }
     }

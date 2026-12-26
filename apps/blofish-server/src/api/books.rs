@@ -8,7 +8,7 @@
 
 use crate::auth::{Admin, CurrentUser};
 use crate::books::{self, Author, AuthorDetail, Book};
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::library;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -57,7 +57,16 @@ async fn lookup(State(s): State<AppState>, _a: Admin, Query(q): Query<LookupQ>) 
             .await
             .map_err(up)?
             .into_iter()
-            .map(|a| (a.key, a.name, a.top_work.map(|w| match a.birth_date { Some(b) => format!("{w} · born {b}"), None => w })))
+            .map(|a| {
+                (
+                    a.key,
+                    a.name,
+                    a.top_work.map(|w| match a.birth_date {
+                        Some(b) => format!("{w} · born {b}"),
+                        None => w,
+                    }),
+                )
+            })
             .collect()
     };
     let known: Vec<(String, i64)> = sqlx::query_as("SELECT key, id FROM authors WHERE kind = ?").bind(&q.kind).fetch_all(&s.db).await?;
@@ -90,7 +99,16 @@ fn yes() -> bool {
 async fn add(State(s): State<AppState>, _a: Admin, Json(b): Json<NewAuthorBody>) -> AppResult<Json<Author>> {
     let row = books::add_author(
         &s,
-        &books::NewAuthor { kind: b.kind, key: b.key, name: b.name, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored, monitor: b.monitor, source: "user" },
+        &books::NewAuthor {
+            kind: b.kind,
+            key: b.key,
+            name: b.name,
+            quality_profile_id: b.quality_profile_id,
+            root_folder_id: b.root_folder_id,
+            monitored: b.monitored,
+            monitor: b.monitor,
+            source: "user",
+        },
     )
     .await?;
     if b.search_now {
@@ -107,7 +125,13 @@ async fn add(State(s): State<AppState>, _a: Admin, Json(b): Json<NewAuthorBody>)
 
 /// Search for an author's wanted books (monitored, out, missing or below the cutoff), at most 10.
 async fn search_wanted(s: &AppState, author_id: i64, source: crate::search::Source) -> AppResult<(usize, String)> {
-    let wanted: Vec<i64> = books::wanted_books(&s.db, false).await?.into_iter().chain(books::wanted_books(&s.db, true).await?).filter(|(_, a)| a.id == author_id).map(|(b, _)| b.id).collect();
+    let wanted: Vec<i64> = books::wanted_books(&s.db, false)
+        .await?
+        .into_iter()
+        .chain(books::wanted_books(&s.db, true).await?)
+        .filter(|(_, a)| a.id == author_id)
+        .map(|(b, _)| b.id)
+        .collect();
     if wanted.is_empty() {
         return Ok((0, "nothing wanted".into()));
     }
@@ -188,8 +212,14 @@ async fn remove(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> Ap
     let a = books::author_row(&s.db, id).await?;
     sqlx::query("DELETE FROM authors WHERE id = ?").bind(id).execute(&s.db).await?;
     // Their files go back to the catalog as unplaced, so the next scan doesn't add them again.
-    sqlx::query("UPDATE book_files SET status = 'unmatched', reason = 'author removed from the library' WHERE book_id IS NULL AND status = 'matched'").execute(&s.db).await?;
-    crate::history::add(&s.db, crate::history::Entry { event: "deleted", media_type: Some(if a.kind == "book" { "book" } else { "audiobook" }), title: a.name, ..Default::default() }).await;
+    sqlx::query("UPDATE book_files SET status = 'unmatched', reason = 'author removed from the library' WHERE book_id IS NULL AND status = 'matched'")
+        .execute(&s.db)
+        .await?;
+    crate::history::add(
+        &s.db,
+        crate::history::Entry { event: "deleted", media_type: Some(if a.kind == "book" { "book" } else { "audiobook" }), title: a.name, ..Default::default() },
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

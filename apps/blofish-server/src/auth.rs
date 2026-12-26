@@ -7,8 +7,8 @@
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -47,16 +47,11 @@ pub fn hash_password(password: &str) -> AppResult<String> {
         return Err(AppError::BadRequest("password must be at least 6 characters".into()));
     }
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
-        .map(|h| h.to_string())
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("hash: {e}")))
+    Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|e| AppError::Internal(anyhow::anyhow!("hash: {e}")))
 }
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
-    PasswordHash::new(hash)
-        .map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
-        .unwrap_or(false)
+    PasswordHash::new(hash).map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false)
 }
 
 pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<Cookie<'static>> {
@@ -70,12 +65,7 @@ pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<Cookie<
         .bind(db::from_now(chrono::Duration::days(SESSION_DAYS)))
         .execute(&state.db)
         .await?;
-    Ok(Cookie::build((COOKIE, token))
-        .path("/")
-        .http_only(true)
-        .same_site(SameSite::Lax)
-        .max_age(time_days(SESSION_DAYS))
-        .build())
+    Ok(Cookie::build((COOKIE, token)).path("/").http_only(true).same_site(SameSite::Lax).max_age(time_days(SESSION_DAYS)).build())
 }
 
 fn time_days(d: i64) -> cookie::time::Duration {

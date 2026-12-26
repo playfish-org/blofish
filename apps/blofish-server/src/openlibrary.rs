@@ -6,7 +6,7 @@
 
 //! Ebook metadata: OpenLibrary (works, authors, covers). No key needed.
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -75,7 +75,8 @@ impl OpenLibrary {
 
     async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> anyhow::Result<T> {
         for attempt in 0..3u64 {
-            let r = self.http.get(format!("{OL}{path}")).query(query).header(reqwest::header::USER_AGENT, USER_AGENT).timeout(Duration::from_secs(30)).send().await;
+            let r =
+                self.http.get(format!("{OL}{path}")).query(query).header(reqwest::header::USER_AGENT, USER_AGENT).timeout(Duration::from_secs(30)).send().await;
             match r {
                 Ok(r) if r.status().is_success() => return r.json::<T>().await.context("OpenLibrary answered with something unexpected"),
                 Ok(r) if r.status().as_u16() == 429 || r.status().is_server_error() => {}
@@ -100,7 +101,13 @@ impl OpenLibrary {
     /// An author's works published in English, the most published first, without omnibus
     /// editions ("The Martian / Artemis / Project Hail Mary").
     pub async fn author_works(&self, author_key: &str) -> anyhow::Result<Vec<Work>> {
-        let q = [("author_key", author_key.to_string()), ("language", "eng".into()), ("limit", "100".into()), ("fields", Self::FIELDS.into()), ("sort", "editions".into())];
+        let q = [
+            ("author_key", author_key.to_string()),
+            ("language", "eng".into()),
+            ("limit", "100".into()),
+            ("fields", Self::FIELDS.into()),
+            ("sort", "editions".into()),
+        ];
         Ok(self.get::<Search>("/search.json", &q).await?.docs.into_iter().filter(|w| !w.title.contains(" / ")).collect())
     }
 

@@ -9,9 +9,9 @@
 use crate::db;
 use crate::parser;
 use crate::quality::Quality;
-use anyhow::{anyhow, Context};
-use quick_xml::events::Event;
+use anyhow::{Context, anyhow};
 use quick_xml::Reader;
+use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -206,11 +206,7 @@ pub async fn list(db: &SqlitePool) -> anyhow::Result<Vec<Indexer>> {
 
 pub async fn usable(db: &SqlitePool) -> anyhow::Result<Vec<Indexer>> {
     let now = db::now();
-    Ok(list(db)
-        .await?
-        .into_iter()
-        .filter(|i| i.enabled && i.disabled_until.as_deref().is_none_or(|d| d < now.as_str()))
-        .collect())
+    Ok(list(db).await?.into_iter().filter(|i| i.enabled && i.disabled_until.as_deref().is_none_or(|d| d < now.as_str())).collect())
 }
 
 pub fn forget_caps(id: i64) {
@@ -229,13 +225,8 @@ async fn fetch(http: &reqwest::Client, ix: &Indexer, params: &[(String, String)]
     if !ix.api_key.is_empty() {
         all.push(("apikey".into(), ix.api_key.clone()));
     }
-    let resp = http
-        .get(endpoint(ix))
-        .query(&all)
-        .timeout(std::time::Duration::from_secs(45))
-        .send()
-        .await
-        .with_context(|| format!("{} unreachable", ix.name))?;
+    let resp =
+        http.get(endpoint(ix)).query(&all).timeout(std::time::Duration::from_secs(45)).send().await.with_context(|| format!("{} unreachable", ix.name))?;
     let status = resp.status();
     let body = resp.text().await?;
     if !status.is_success() {
@@ -256,11 +247,7 @@ fn torznab_error(xml: &str) -> Option<String> {
     loop {
         match r.read_event() {
             Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.name().as_ref() == b"error" => {
-                let desc = e
-                    .attributes()
-                    .flatten()
-                    .find(|a| a.key.as_ref() == b"description")
-                    .map(|a| String::from_utf8_lossy(&a.value).into_owned());
+                let desc = e.attributes().flatten().find(|a| a.key.as_ref() == b"description").map(|a| String::from_utf8_lossy(&a.value).into_owned());
                 return Some(desc.unwrap_or_else(|| "indexer error".into()));
             }
             Ok(Event::Eof) | Err(_) => return None,
@@ -404,18 +391,15 @@ async fn search_inner(http: &reqwest::Client, ix: &Indexer, q: &Query) -> anyhow
 
 pub async fn record_result(db: &SqlitePool, ix: &Indexer, err: Option<&anyhow::Error>) {
     let res = match err {
-        None => sqlx::query("UPDATE indexers SET failures = 0, last_error = NULL, disabled_until = NULL, last_ok_at = ? WHERE id = ?")
-            .bind(db::now())
-            .bind(ix.id)
-            .execute(db)
-            .await,
-        Some(e) => {
-            let failures: i64 = sqlx::query_scalar("SELECT failures FROM indexers WHERE id = ?")
+        None => {
+            sqlx::query("UPDATE indexers SET failures = 0, last_error = NULL, disabled_until = NULL, last_ok_at = ? WHERE id = ?")
+                .bind(db::now())
                 .bind(ix.id)
-                .fetch_one(db)
+                .execute(db)
                 .await
-                .unwrap_or(0)
-                + 1;
+        }
+        Some(e) => {
+            let failures: i64 = sqlx::query_scalar("SELECT failures FROM indexers WHERE id = ?").bind(ix.id).fetch_one(db).await.unwrap_or(0) + 1;
             // 5, 10, 20, ... minutes, capped at 6 hours. The first failure is not penalised.
             let until = (failures > 1).then(|| {
                 let mins = (5i64 << (failures - 2).min(7)).min(360);
@@ -484,47 +468,44 @@ pub fn parse_results(xml: &str, ix: &Indexer) -> anyhow::Result<Vec<Release>> {
             }
             Ok(Event::End(e)) => {
                 if e.name().as_ref() == b"item"
-                    && let Some(it) = item.take() {
-                        let size = it.attrs.get("size").and_then(|s| s.parse().ok()).filter(|s: &i64| *s > 0).unwrap_or(it.size);
-                        let seeders: i64 = it.attrs.get("seeders").and_then(|s| s.parse().ok()).unwrap_or(0);
-                        let peers: i64 = it.attrs.get("peers").and_then(|s| s.parse().ok()).unwrap_or(seeders);
-                        let download_url = it
-                            .attrs
-                            .get("magneturl")
-                            .cloned()
-                            .filter(|s| !s.is_empty())
-                            .or(it.enclosure.clone())
-                            .unwrap_or(it.link.clone());
-                        if it.title.is_empty() || download_url.is_empty() {
-                            continue;
-                        }
-                        let parsed = parser::parse(&it.title);
-                        let published = it.pub_date.as_deref().and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok()).map(|d| {
-                            d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                        });
-                        out.push(Release {
-                            guid: if it.guid.is_empty() { download_url.clone() } else { it.guid },
-                            info_hash: it.attrs.get("infohash").map(|h| h.to_lowercase()),
-                            title: it.title,
-                            indexer_id: ix.id,
-                            indexer: ix.name.clone(),
-                            download_url,
-                            info_url: it.comments,
-                            size,
-                            seeders,
-                            leechers: (peers - seeders).max(0),
-                            published,
-                            quality: parsed.quality.into(),
-                            parsed_title: parsed.title,
-                            year: parsed.year,
-                            season: parsed.season,
-                            episodes: parsed.episodes,
-                            full_season: parsed.full_season,
-                            approved: None,
-                            rejections: None,
-                            priority: ix.priority,
-                        });
+                    && let Some(it) = item.take()
+                {
+                    let size = it.attrs.get("size").and_then(|s| s.parse().ok()).filter(|s: &i64| *s > 0).unwrap_or(it.size);
+                    let seeders: i64 = it.attrs.get("seeders").and_then(|s| s.parse().ok()).unwrap_or(0);
+                    let peers: i64 = it.attrs.get("peers").and_then(|s| s.parse().ok()).unwrap_or(seeders);
+                    let download_url = it.attrs.get("magneturl").cloned().filter(|s| !s.is_empty()).or(it.enclosure.clone()).unwrap_or(it.link.clone());
+                    if it.title.is_empty() || download_url.is_empty() {
+                        continue;
                     }
+                    let parsed = parser::parse(&it.title);
+                    let published = it
+                        .pub_date
+                        .as_deref()
+                        .and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok())
+                        .map(|d| d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                    out.push(Release {
+                        guid: if it.guid.is_empty() { download_url.clone() } else { it.guid },
+                        info_hash: it.attrs.get("infohash").map(|h| h.to_lowercase()),
+                        title: it.title,
+                        indexer_id: ix.id,
+                        indexer: ix.name.clone(),
+                        download_url,
+                        info_url: it.comments,
+                        size,
+                        seeders,
+                        leechers: (peers - seeders).max(0),
+                        published,
+                        quality: parsed.quality.into(),
+                        parsed_title: parsed.title,
+                        year: parsed.year,
+                        season: parsed.season,
+                        episodes: parsed.episodes,
+                        full_season: parsed.full_season,
+                        approved: None,
+                        rejections: None,
+                        priority: ix.priority,
+                    });
+                }
                 field = None;
             }
             Ok(Event::Eof) => break,
@@ -535,18 +516,22 @@ pub fn parse_results(xml: &str, ix: &Indexer) -> anyhow::Result<Vec<Release>> {
     return Ok(out);
 
     fn handle_empty(name: &str, e: &quick_xml::events::BytesStart, it: &mut Item) {
-        let attr = |k: &[u8]| e.attributes().flatten().find(|a| a.key.as_ref() == k).map(|a| {
-            a.unescape_value().map(|v| v.into_owned()).unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned())
-        });
+        let attr = |k: &[u8]| {
+            e.attributes()
+                .flatten()
+                .find(|a| a.key.as_ref() == k)
+                .map(|a| a.unescape_value().map(|v| v.into_owned()).unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned()))
+        };
         if name == "enclosure" {
             it.enclosure = attr(b"url");
             if let Some(len) = attr(b"length").and_then(|l| l.parse().ok()) {
                 it.size = len;
             }
         } else if (name.ends_with(":attr") || name == "attr")
-            && let (Some(k), Some(v)) = (attr(b"name"), attr(b"value")) {
-                it.attrs.insert(k.to_lowercase(), v);
-            }
+            && let (Some(k), Some(v)) = (attr(b"name"), attr(b"value"))
+        {
+            it.attrs.insert(k.to_lowercase(), v);
+        }
     }
     fn set_field(it: &mut Item, f: &str, text: String) {
         match f {

@@ -7,7 +7,7 @@
 //! Audiobookshelf: the server for books and audiobooks (as Plex is for video and music). Blofish
 //! tests the connection and asks it to rescan the library holding a folder after an import.
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use serde::Deserialize;
 use std::time::Duration;
 

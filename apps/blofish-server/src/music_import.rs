@@ -75,7 +75,9 @@ pub(crate) fn read_file(path: &Path, size: u64) -> FileInfo {
                 info.album = text(ItemKey::AlbumTitle);
                 info.album_artist = text(ItemKey::AlbumArtist).or_else(|| text(ItemKey::TrackArtist));
                 info.release_group_mbid = text(ItemKey::MusicBrainzReleaseGroupId);
-                info.artist_mbid = text(ItemKey::MusicBrainzReleaseArtistId).or_else(|| text(ItemKey::MusicBrainzArtistId)).map(|v| v.split(['/', ';']).next().unwrap_or(&v).trim().to_string());
+                info.artist_mbid = text(ItemKey::MusicBrainzReleaseArtistId)
+                    .or_else(|| text(ItemKey::MusicBrainzArtistId))
+                    .map(|v| v.split(['/', ';']).next().unwrap_or(&v).trim().to_string());
             }
         }
         Err(e) => tracing::debug!("can't read tags of {}: {e}", path.display()),
@@ -132,7 +134,12 @@ pub(crate) fn pick_quality(release: Quality, file: Option<Quality>) -> Quality {
     };
     match file {
         Some(f) if f.id != "audio-unknown" => {
-            if release.kind == "audio" && release.id != "mp3" && release.id != "audio-unknown" && family(&release) == family(&f) && !(f.id == "flac-24" && release.id == "flac") {
+            if release.kind == "audio"
+                && release.id != "mp3"
+                && release.id != "audio-unknown"
+                && family(&release) == family(&f)
+                && !(f.id == "flac-24" && release.id == "flac")
+            {
                 release
             } else {
                 f
@@ -314,7 +321,21 @@ mod tests {
     use super::*;
 
     fn track(disc: i64, number: i64, title: &str) -> TrackRow {
-        TrackRow { id: disc * 100 + number, album_id: 1, mbid: None, disc, number, title: title.into(), duration_ms: None, file_path: None, file_size: None, file_quality: None, file_imported_at: None, bit_depth: None, sample_rate: None }
+        TrackRow {
+            id: disc * 100 + number,
+            album_id: 1,
+            mbid: None,
+            disc,
+            number,
+            title: title.into(),
+            duration_ms: None,
+            file_path: None,
+            file_size: None,
+            file_quality: None,
+            file_imported_at: None,
+            bit_depth: None,
+            sample_rate: None,
+        }
     }
 
     fn file(path: &str, disc: Option<i64>, number: Option<i64>, title: Option<&str>) -> FileInfo {
@@ -339,7 +360,11 @@ mod tests {
     fn matches_by_number_title_and_order() {
         let tracks = vec![track(1, 1, "Airbag"), track(1, 2, "Paranoid Android"), track(1, 3, "Subterranean Homesick Alien")];
         // Tags.
-        let files = vec![file("/a/x.flac", Some(1), Some(2), Some("Paranoid Android")), file("/a/y.flac", Some(1), Some(1), Some("Airbag")), file("/a/z.flac", None, Some(3), None)];
+        let files = vec![
+            file("/a/x.flac", Some(1), Some(2), Some("Paranoid Android")),
+            file("/a/y.flac", Some(1), Some(1), Some("Airbag")),
+            file("/a/z.flac", None, Some(3), None),
+        ];
         assert_eq!(match_tracks(&tracks, &files), vec![(1, 0), (0, 1), (2, 2)]);
         // Numbers that disagree with the titles: titles win when the counts differ.
         let files = vec![file("/a/1.flac", None, Some(1), Some("Paranoid Android")), file("/a/2.flac", None, Some(2), Some("Airbag"))];
@@ -394,7 +419,12 @@ mod tests {
     #[test]
     fn multi_disc() {
         let tracks = vec![track(1, 1, "One"), track(1, 2, "Two"), track(2, 1, "Three"), track(2, 2, "Four")];
-        let files = vec![file("/a/CD1/01.flac", Some(1), Some(1), None), file("/a/CD1/02.flac", Some(1), Some(2), None), file("/a/CD2/01.flac", Some(2), Some(1), None), file("/a/CD2/02.flac", Some(2), Some(2), None)];
+        let files = vec![
+            file("/a/CD1/01.flac", Some(1), Some(1), None),
+            file("/a/CD1/02.flac", Some(1), Some(2), None),
+            file("/a/CD2/01.flac", Some(2), Some(1), None),
+            file("/a/CD2/02.flac", Some(2), Some(2), None),
+        ];
         assert_eq!(match_tracks(&tracks, &files), vec![(0, 0), (1, 1), (2, 2), (3, 3)]);
     }
 

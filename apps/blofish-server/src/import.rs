@@ -16,7 +16,7 @@ use crate::quality;
 use crate::requests;
 use crate::settings::ImportMode;
 use crate::state::AppState;
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
@@ -40,12 +40,7 @@ fn video_files(t: &TorrentInfo) -> Vec<VideoFile> {
     let mut v: Vec<VideoFile> = t
         .files
         .iter()
-        .filter(|f| {
-            Path::new(&f.path)
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
-        })
+        .filter(|f| Path::new(&f.path).extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str())))
         .map(|f| VideoFile { path: Path::new(&t.save_path).join(&f.path), size: f.size })
         .collect();
     let largest = v.iter().map(|f| f.size).max().unwrap_or(0);
@@ -107,10 +102,11 @@ pub(crate) async fn transfer(src: &Path, dest: &Path, mode: ImportMode) -> anyho
 pub(crate) async fn remove_old(old: Option<&str>, new: &Path) {
     if let Some(old) = old
         && Path::new(old) != new
-            && let Err(e) = tokio::fs::remove_file(old).await
-                && e.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!("could not remove replaced file {old}: {e}");
-                }
+        && let Err(e) = tokio::fs::remove_file(old).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("could not remove replaced file {old}: {e}");
+    }
 }
 
 /// Import a finished download. Returns a human-readable summary.
@@ -151,7 +147,14 @@ fn pick_quality(release: quality::Quality, file: &Path) -> quality::Quality {
     parser::parse(&file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).quality
 }
 
-async fn import_movie(state: &AppState, dl: &DownloadRow, movie_id: i64, files: &[VideoFile], mode: ImportMode, rq: quality::Quality) -> anyhow::Result<String> {
+async fn import_movie(
+    state: &AppState,
+    dl: &DownloadRow,
+    movie_id: i64,
+    files: &[VideoFile],
+    mode: ImportMode,
+    rq: quality::Quality,
+) -> anyhow::Result<String> {
     let m = library::movie_row(&state.db, movie_id).await.map_err(|_| anyhow!("movie was removed from the library"))?;
     let file = files.iter().max_by_key(|f| f.size).unwrap();
     let q = pick_quality(rq, &file.path);
@@ -191,7 +194,14 @@ async fn import_movie(state: &AppState, dl: &DownloadRow, movie_id: i64, files: 
     Ok(format!("imported {}", dest.display()))
 }
 
-async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, files: &[VideoFile], mode: ImportMode, rq: quality::Quality) -> anyhow::Result<String> {
+async fn import_episodes(
+    state: &AppState,
+    dl: &DownloadRow,
+    series_id: i64,
+    files: &[VideoFile],
+    mode: ImportMode,
+    rq: quality::Quality,
+) -> anyhow::Result<String> {
     let s = library::series_row(&state.db, series_id).await.map_err(|_| anyhow!("series was removed from the library"))?;
     let eps = library::episodes(&state.db, series_id).await?;
     let grabbed: Vec<i64> = serde_json::from_str(&dl.episode_ids).unwrap_or_default();
@@ -222,8 +232,7 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
             }
         }
         let season = p.season.unwrap() as i64;
-        let targets: Vec<&library::EpisodeRow> =
-            eps.iter().filter(|e| e.season == season && p.episodes.contains(&(e.episode as i32))).collect();
+        let targets: Vec<&library::EpisodeRow> = eps.iter().filter(|e| e.season == season && p.episodes.contains(&(e.episode as i32))).collect();
         if targets.is_empty() {
             skipped.push(fname);
             continue;
@@ -231,24 +240,20 @@ async fn import_episodes(state: &AppState, dl: &DownloadRow, series_id: i64, fil
         let q = if rq.id != "unknown" && !release.full_season { rq } else { pick_quality(p.quality, &f.path) };
         let q = if q.id == "unknown" { rq } else { q };
         // Skip if nothing here is an improvement and none of it was explicitly grabbed.
-        let wanted = targets.iter().any(|e| {
-            grabbed.contains(&e.id)
-                || e.file_path.is_none()
-                || quality::by_id(e.file_quality.as_deref().unwrap_or("unknown")).rank < q.rank
-        });
+        let wanted = targets
+            .iter()
+            .any(|e| grabbed.contains(&e.id) || e.file_path.is_none() || quality::by_id(e.file_quality.as_deref().unwrap_or("unknown")).rank < q.rank);
         if !wanted {
             skipped.push(fname);
             continue;
         }
         let first = targets[0];
-        let code = if targets.len() > 1 {
-            format!("S{:02}E{:02}-E{:02}", season, first.episode, targets.last().unwrap().episode)
-        } else {
-            first.code()
-        };
+        let code = if targets.len() > 1 { format!("S{:02}E{:02}-E{:02}", season, first.episode, targets.last().unwrap().episode) } else { first.code() };
         let name = if set.rename_episodes {
-            let eps: Vec<naming::Episode> =
-                targets.iter().map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() }).collect();
+            let eps: Vec<naming::Episode> = targets
+                .iter()
+                .map(|e| naming::Episode { episode: e.episode, absolute: e.absolute_number, title: &e.title, air_date: e.air_date.as_deref() })
+                .collect();
             format!("{}.{}", naming::episode_file(&set, &series_name, season, &eps, q.name, anime), ext(&f.path))
         } else {
             fname.clone()
@@ -307,10 +312,25 @@ mod tests {
     #[test]
     fn filters_samples_and_non_video() {
         let t = TorrentInfo {
-            info_hash: "x".into(), name: "n".into(), state: TorrentState::Seeding, category: None,
-            save_path: "/dl".into(), content_path: "/dl/n".into(), total_size: 0, downloaded: 0, uploaded: 0,
-            progress: 1.0, download_rate: 0, upload_rate: 0, peers: 0, seeds: 0, ratio: 0.0, eta: None,
-            added_at: 0, completed_at: None, error: None,
+            info_hash: "x".into(),
+            name: "n".into(),
+            state: TorrentState::Seeding,
+            category: None,
+            save_path: "/dl".into(),
+            content_path: "/dl/n".into(),
+            total_size: 0,
+            downloaded: 0,
+            uploaded: 0,
+            progress: 1.0,
+            download_rate: 0,
+            upload_rate: 0,
+            peers: 0,
+            seeds: 0,
+            ratio: 0.0,
+            eta: None,
+            added_at: 0,
+            completed_at: None,
+            error: None,
             files: vec![
                 TorrentFile { path: "n/movie.mkv".into(), size: 4_000_000_000, downloaded: 0 },
                 TorrentFile { path: "n/sample/movie-sample.mkv".into(), size: 50_000_000, downloaded: 0 },

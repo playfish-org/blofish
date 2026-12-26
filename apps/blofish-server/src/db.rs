@@ -5,8 +5,8 @@
 // SQLite pool setup, migrations runner and old-database adoption.
 
 use anyhow::Context;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -38,9 +38,8 @@ async fn drop_root_folder_check(pool: &SqlitePool) -> anyhow::Result<()> {
     let rebuilt = async {
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
         // Dropping the table drops its triggers (the change log's): made again afterwards.
-        let triggers: Vec<String> = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'")
-            .fetch_all(&mut *tx)
-            .await?;
+        let triggers: Vec<String> =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'").fetch_all(&mut *tx).await?;
         for step in [
             "CREATE TABLE root_folders_new (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,7 +117,8 @@ mod tests {
     #[tokio::test]
     async fn root_folders_keep_their_change_triggers() {
         let db = test_pool().await;
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'").fetch_one(&db).await.unwrap();
+        let n: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'root_folders'").fetch_one(&db).await.unwrap();
         assert_eq!(n, 3);
     }
 

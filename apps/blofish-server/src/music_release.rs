@@ -29,7 +29,8 @@ static MP3: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bmp3\b").unwrap());
 /// Scene music releases ("Artist-Album-WEB-2020-GRP") say FLAC when they're lossless, so a scene
 /// source tag on its own means MP3.
 static SCENE_SOURCE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)[-(\[]\s*(web|cd|cdr|cdm|cds|cdep|vinyl|vls|lp|ep|dab|sat|fm|tape)\s*[-)\]]").unwrap());
-static DISCOGRAPHY: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(discography|discografia|discographie|complete[ ._-]albums|all[ ._-]albums|\d+[ ._-]albums)\b").unwrap());
+static DISCOGRAPHY: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(discography|discografia|discographie|complete[ ._-]albums|all[ ._-]albums|\d+[ ._-]albums)\b").unwrap());
 static YEAR_RANGE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(19[5-9]\d|20[0-4]\d)\s*[-–]\s*(19[5-9]\d|20[0-4]\d)\b").unwrap());
 static LEADING_GROUP: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*\[[^\]]*\]\s*").unwrap());
 static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(19\d{2}|20\d{2})$").unwrap());
@@ -39,17 +40,86 @@ static TAG_WORD: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d+(kbps|kbit|k|bit|bi
 
 /// Words a release adds after the album title that don't make it another album.
 const EDITION_WORDS: &[&str] = &[
-    "deluxe", "edition", "expanded", "remaster", "remastered", "remasters", "anniversary", "special", "collector", "collectors", "bonus", "track",
-    "tracks", "version", "versions", "reissue", "explicit", "clean", "limited", "super", "legacy", "ultimate", "definitive", "digital", "japan",
-    "japanese", "import", "uk", "us", "usa", "eu", "mono", "stereo", "original", "disc", "discs", "cd", "cds", "lp", "vinyl", "rip", "web", "hd",
-    "hq", "bit", "bits", "khz", "kbps", "album", "full", "repack", "proper", "rerip", "retail", "advance", "promo", "ep", "single", "box", "set",
-    "boxset", "mfsl", "sacd", "dsd", "hdtracks", "qobuz", "tidal", "bandcamp", "itunes", "amazon", "deezer", "spotify", "release", "pbthal",
+    "deluxe",
+    "edition",
+    "expanded",
+    "remaster",
+    "remastered",
+    "remasters",
+    "anniversary",
+    "special",
+    "collector",
+    "collectors",
+    "bonus",
+    "track",
+    "tracks",
+    "version",
+    "versions",
+    "reissue",
+    "explicit",
+    "clean",
+    "limited",
+    "super",
+    "legacy",
+    "ultimate",
+    "definitive",
+    "digital",
+    "japan",
+    "japanese",
+    "import",
+    "uk",
+    "us",
+    "usa",
+    "eu",
+    "mono",
+    "stereo",
+    "original",
+    "disc",
+    "discs",
+    "cd",
+    "cds",
+    "lp",
+    "vinyl",
+    "rip",
+    "web",
+    "hd",
+    "hq",
+    "bit",
+    "bits",
+    "khz",
+    "kbps",
+    "album",
+    "full",
+    "repack",
+    "proper",
+    "rerip",
+    "retail",
+    "advance",
+    "promo",
+    "ep",
+    "single",
+    "box",
+    "set",
+    "boxset",
+    "mfsl",
+    "sacd",
+    "dsd",
+    "hdtracks",
+    "qobuz",
+    "tidal",
+    "bandcamp",
+    "itunes",
+    "amazon",
+    "deezer",
+    "spotify",
+    "release",
+    "pbthal",
 ];
 
 /// Words that end the album part of a name: quality and source tags.
 const STOP_WORDS: &[&str] = &[
-    "flac", "mp3", "aac", "m4a", "alac", "ogg", "opus", "wav", "lossless", "320", "256", "192", "128", "v0", "v2", "vbr", "cbr", "24bit", "16bit",
-    "kbps", "web", "cd", "cdr", "vinyl", "lp", "hi", "res", "hires", "vorbis", "wma", "ape", "dsd", "sacd",
+    "flac", "mp3", "aac", "m4a", "alac", "ogg", "opus", "wav", "lossless", "320", "256", "192", "128", "v0", "v2", "vbr", "cbr", "24bit", "16bit", "kbps",
+    "web", "cd", "cdr", "vinyl", "lp", "hi", "res", "hires", "vorbis", "wma", "ape", "dsd", "sacd",
 ];
 
 pub fn detect_quality(title: &str) -> Quality {
@@ -90,11 +160,7 @@ pub fn detect_quality(title: &str) -> Quality {
 /// dropped ("Collector's" → "collectors"), and the little words (the, a, an, and) left out.
 pub fn words(s: &str) -> Vec<String> {
     let s = s.to_lowercase().replace('&', " and ").replace(['\'', '’', '`'], "");
-    s.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(fold)
-        .filter(|w| !matches!(w.as_str(), "the" | "a" | "an" | "and"))
-        .collect()
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(fold).filter(|w| !matches!(w.as_str(), "the" | "a" | "an" | "and")).collect()
 }
 
 fn fold(w: &str) -> String {

@@ -227,11 +227,7 @@ fn pick_new(mut all: Vec<(Option<usize>, TrendingAlbum)>) -> Vec<TrendingAlbum> 
         (None, None) => b.1.release_date.cmp(&a.1.release_date),
     });
     let known = all.iter().filter(|(r, _)| r.is_some()).count();
-    all.into_iter()
-        .filter(|(r, a)| r.is_some() || (known < 24 && a.cover_url.is_some()))
-        .map(|(_, a)| a)
-        .take(150)
-        .collect()
+    all.into_iter().filter(|(r, a)| r.is_some() || (known < 24 && a.cover_url.is_some())).map(|(_, a)| a).take(150).collect()
 }
 
 #[cfg(test)]
@@ -253,11 +249,24 @@ mod tests {
     #[test]
     fn known_artists_first() {
         let a = |title: &str, date: &str, cover: bool| TrendingAlbum {
-            release_group_mbid: title.into(), title: title.into(), artist_name: String::new(), artist_mbid: String::new(),
-            cover_url: cover.then(|| "c".into()), release_date: Some(date.into()), album_type: None, tags: vec![], listen_count: 0, status: None,
+            release_group_mbid: title.into(),
+            title: title.into(),
+            artist_name: String::new(),
+            artist_mbid: String::new(),
+            cover_url: cover.then(|| "c".into()),
+            release_date: Some(date.into()),
+            album_type: None,
+            tags: vec![],
+            listen_count: 0,
+            status: None,
         };
         let titles = |v: Vec<TrendingAlbum>| v.into_iter().map(|a| a.title).collect::<Vec<_>>();
-        let list = vec![(None, a("obscure", "2026-12-20", true)), (Some(5), a("b", "2026-12-01", true)), (Some(1), a("a-old", "2026-11-01", false)), (Some(1), a("a-new", "2026-12-10", true))];
+        let list = vec![
+            (None, a("obscure", "2026-12-20", true)),
+            (Some(5), a("b", "2026-12-01", true)),
+            (Some(1), a("a-old", "2026-11-01", false)),
+            (Some(1), a("a-new", "2026-12-10", true)),
+        ];
         // Few known releases: the newest others with a cover follow them.
         assert_eq!(titles(pick_new(list)), vec!["a-new", "a-old", "b", "obscure"]);
         let many: Vec<_> = (0..30).map(|i| (Some(i), a(&format!("k{i}"), "2026-12-01", true))).chain([(None, a("obscure", "2026-12-20", true))]).collect();

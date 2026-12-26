@@ -74,9 +74,9 @@ async fn view(s: &AppState, statuses: anyhow::Result<Vec<MountStatus>>) -> AppRe
     for sh in shares {
         let mount_path = storage::mount_path(&sh.name);
         out.push(ShareView {
-            status: statuses.as_ref().map(|st| {
-                st.iter().find(|x| x.name == sh.name).cloned().unwrap_or_else(|| MountStatus { name: sh.name.clone(), ..Default::default() })
-            }),
+            status: statuses
+                .as_ref()
+                .map(|st| st.iter().find(|x| x.name == sh.name).cloned().unwrap_or_else(|| MountStatus { name: sh.name.clone(), ..Default::default() })),
             used_by: used_by(s, &mount_path).await?,
             mount_path,
             has_password: !sh.password.is_empty(),

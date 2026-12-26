@@ -44,13 +44,7 @@ pub fn map_state(kind: EngineKind, finished: bool, seeding_goal_reached: bool) -
 }
 
 /// Should a seeding torrent be stopped because it reached its ratio or seed-time goal?
-pub fn seeding_goal_reached(
-    ratio: f64,
-    completed_at: Option<i64>,
-    now: i64,
-    ratio_limit: Option<f64>,
-    seed_time_limit_minutes: Option<u64>,
-) -> bool {
+pub fn seeding_goal_reached(ratio: f64, completed_at: Option<i64>, now: i64, ratio_limit: Option<f64>, seed_time_limit_minutes: Option<u64>) -> bool {
     if let Some(limit) = ratio_limit
         && ratio >= limit
     {

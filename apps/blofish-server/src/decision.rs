@@ -20,9 +20,7 @@ pub struct Blocklist {
 impl Blocklist {
     pub fn contains(&self, r: &Release) -> bool {
         self.entries.iter().any(|(title, guid, hash)| {
-            guid.as_deref().is_some_and(|g| g == r.guid)
-                || (hash.is_some() && hash == &r.info_hash)
-                || (title == &r.title && guid.is_none())
+            guid.as_deref().is_some_and(|g| g == r.guid) || (hash.is_some() && hash == &r.info_hash) || (title == &r.title && guid.is_none())
         })
     }
 }
@@ -95,9 +93,10 @@ pub fn evaluate_movie(r: &Release, m: &MovieRow, c: &Common) -> Vec<String> {
         out.push(format!("title \"{}\" does not match", p.title));
     }
     if let (Some(ry), Some(my)) = (p.year, m.year)
-        && (ry as i64 - my).abs() > 1 {
-            out.push(format!("year {ry} does not match {my}"));
-        }
+        && (ry as i64 - my).abs() > 1
+    {
+        out.push(format!("year {ry} does not match {my}"));
+    }
     common_checks(r, c, &mut out);
     if let Some(rej) = upgrade_rejection(m.file_quality.as_deref().filter(|_| m.file_path.is_some()), r, &p, c.profile) {
         out.push(rej);
@@ -271,31 +270,81 @@ mod tests {
     }
 
     fn profile() -> QualityProfile {
-        QualityProfile { id: 1, name: "HD".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true, kind: "video".into() }
+        QualityProfile {
+            id: 1,
+            name: "HD".into(),
+            qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()],
+            cutoff: "bluray-1080p".into(),
+            upgrade_allowed: true,
+            kind: "video".into(),
+        }
     }
 
     fn movie(file: Option<&str>) -> MovieRow {
         MovieRow {
-            id: 1, tmdb_id: 603, imdb_id: None, title: "The Matrix".into(), year: Some(1999), overview: String::new(),
-            poster_url: None, backdrop_url: None, monitored: true, quality_profile_id: 1, root_folder_id: 1,
-            path: "/m".into(), file_path: file.map(|_| "/m/x.mkv".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, added_at: String::new(), source: "user".into(), facts: None,
+            id: 1,
+            tmdb_id: 603,
+            imdb_id: None,
+            title: "The Matrix".into(),
+            year: Some(1999),
+            overview: String::new(),
+            poster_url: None,
+            backdrop_url: None,
+            monitored: true,
+            quality_profile_id: 1,
+            root_folder_id: 1,
+            path: "/m".into(),
+            file_path: file.map(|_| "/m/x.mkv".into()),
+            file_size: None,
+            file_quality: file.map(Into::into),
+            file_imported_at: None,
+            last_search_at: None,
+            added_at: String::new(),
+            source: "user".into(),
+            facts: None,
         }
     }
 
     fn ep(season: i64, episode: i64, file: Option<&str>) -> EpisodeRow {
         EpisodeRow {
-            id: episode, series_id: 1, season, episode, title: String::new(), overview: String::new(),
-            air_date: Some("2020-01-01".into()), monitored: true, file_path: file.map(|_| "/x".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, absolute_number: Some(episode), still_url: None,
+            id: episode,
+            series_id: 1,
+            season,
+            episode,
+            title: String::new(),
+            overview: String::new(),
+            air_date: Some("2020-01-01".into()),
+            monitored: true,
+            file_path: file.map(|_| "/x".into()),
+            file_size: None,
+            file_quality: file.map(Into::into),
+            file_imported_at: None,
+            last_search_at: None,
+            absolute_number: Some(episode),
+            still_url: None,
         }
     }
 
     fn series() -> SeriesRow {
         SeriesRow {
-            id: 1, tmdb_id: 1, tvdb_id: None, imdb_id: None, title: "Severance".into(), year: Some(2022), overview: String::new(),
-            poster_url: None, backdrop_url: None, status: "continuing".into(), monitored: true, quality_profile_id: 1,
-            root_folder_id: 1, path: "/tv".into(), refreshed_at: None, added_at: String::new(), source: "user".into(), facts: None,
+            id: 1,
+            tmdb_id: 1,
+            tvdb_id: None,
+            imdb_id: None,
+            title: "Severance".into(),
+            year: Some(2022),
+            overview: String::new(),
+            poster_url: None,
+            backdrop_url: None,
+            status: "continuing".into(),
+            monitored: true,
+            quality_profile_id: 1,
+            root_folder_id: 1,
+            path: "/tv".into(),
+            refreshed_at: None,
+            added_at: String::new(),
+            source: "user".into(),
+            facts: None,
         }
     }
 
@@ -331,17 +380,51 @@ mod tests {
     #[test]
     fn album_decisions() {
         let bl = Blocklist { entries: vec![] };
-        let p = QualityProfile { id: 2, name: "Lossless".into(), qualities: vec!["alac".into(), "flac".into(), "flac-24".into()], cutoff: "flac".into(), upgrade_allowed: true, kind: "audio".into() };
+        let p = QualityProfile {
+            id: 2,
+            name: "Lossless".into(),
+            qualities: vec!["alac".into(), "flac".into(), "flac-24".into()],
+            cutoff: "flac".into(),
+            upgrade_allowed: true,
+            kind: "audio".into(),
+        };
         let c = Common { profile: &p, blocklist: &bl, min_seeders: 1 };
         let artist = ArtistRow {
-            id: 1, mbid: "m".into(), name: "Radiohead".into(), sort_name: String::new(), disambiguation: String::new(), artist_type: None, country: None,
-            overview: String::new(), image_url: None, backdrop_url: None, genres: "[]".into(), monitored: true, monitor_new: "all".into(),
-            quality_profile_id: 2, root_folder_id: 1, path: "/music/Radiohead".into(), source: "user".into(), refreshed_at: None, added_at: String::new(),
+            id: 1,
+            mbid: "m".into(),
+            name: "Radiohead".into(),
+            sort_name: String::new(),
+            disambiguation: String::new(),
+            artist_type: None,
+            country: None,
+            overview: String::new(),
+            image_url: None,
+            backdrop_url: None,
+            genres: "[]".into(),
+            monitored: true,
+            monitor_new: "all".into(),
+            quality_profile_id: 2,
+            root_folder_id: 1,
+            path: "/music/Radiohead".into(),
+            source: "user".into(),
+            refreshed_at: None,
+            added_at: String::new(),
         };
         let album = AlbumRow {
-            id: 1, artist_id: 1, mbid: "a".into(), title: "OK Computer".into(), disambiguation: String::new(), album_type: "Album".into(),
-            secondary_types: "[]".into(), release_date: Some("1997-05-21".into()), cover_url: None, monitored: true, release_mbid: None,
-            tracks_refreshed_at: None, last_search_at: None, added_at: String::new(),
+            id: 1,
+            artist_id: 1,
+            mbid: "a".into(),
+            title: "OK Computer".into(),
+            disambiguation: String::new(),
+            album_type: "Album".into(),
+            secondary_types: "[]".into(),
+            release_date: Some("1997-05-21".into()),
+            cover_url: None,
+            monitored: true,
+            release_mbid: None,
+            tracks_refreshed_at: None,
+            last_search_at: None,
+            added_at: String::new(),
         };
         let music = |title: &str, size: i64| {
             let mut r = rel(title, 10);

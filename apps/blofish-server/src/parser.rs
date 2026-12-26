@@ -26,32 +26,25 @@ pub struct ParsedRelease {
     pub absolute: Vec<i32>,
 }
 
-static SXXEYY: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\bS(\d{1,2})((?:[ ._-]?E\d{1,3})+)(?:[ ._-]?-[ ._-]?E?(\d{1,3}))?\b").unwrap());
+static SXXEYY: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bS(\d{1,2})((?:[ ._-]?E\d{1,3})+)(?:[ ._-]?-[ ._-]?E?(\d{1,3}))?\b").unwrap());
 static EP_NUM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)E(\d{1,3})").unwrap());
 static NXNN: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(\d{1,2})x(\d{2,3})\b").unwrap());
-static SEASON_RANGE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\bS(\d{1,2})[ ._-]?-[ ._-]?S?(\d{1,2})\b").unwrap());
+static SEASON_RANGE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bS(\d{1,2})[ ._-]?-[ ._-]?S?(\d{1,2})\b").unwrap());
 static SEASON_ONLY: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bS(\d{1,2})\b").unwrap());
 static SEASON_WORD: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bSeason[ ._-]?(\d{1,2})\b").unwrap());
 static COMPLETE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bcomplete[ ._-]?(series|collection)\b").unwrap());
 static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(19[2-9]\d|20\d{2})\b").unwrap());
-static RES: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(2160p|4k|uhd|1080[pi]|720p|576p|480p|360p)\b").unwrap());
+static RES: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(2160p|4k|uhd|1080[pi]|720p|576p|480p|360p)\b").unwrap());
 static PROPER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(proper|repack|rerip)\b").unwrap());
 // Pre-release sources. "TS"/"TC" need a separator on both sides, so a ".ts" file extension doesn't count.
 static CAM: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(cam|camrip|cam-rip|hdcam|hd-cam)\b").unwrap());
-static TELESYNC: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(telesync|hdts|hd-ts|pdvd|predvdrip)\b|[ ._\[(-]ts[ ._\])-]").unwrap());
+static TELESYNC: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(telesync|hdts|hd-ts|pdvd|predvdrip)\b|[ ._\[(-]ts[ ._\])-]").unwrap());
 static TELECINE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(telecine|hdtc|hd-tc)\b|[ ._\[(-]tc[ ._\])-]").unwrap());
-static SCREENER: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(dvdscr|dvd-scr|bdscr|bd-scr|webscr|scr|screener)\b").unwrap());
+static SCREENER: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(dvdscr|dvd-scr|bdscr|bd-scr|webscr|scr|screener)\b").unwrap());
 static WORKPRINT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(workprint|wp)\b").unwrap());
 static REMUX: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bremux\b").unwrap());
-static BLURAY: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(blu-?ray|bdrip|brrip|bd25|bd50|bdremux|uhd[ ._-]?bluray)\b").unwrap());
-static WEBDL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(web-?dl|webdl|amzn|nf|dsnp|hmax|atvp|hulu|itunes|web)\b").unwrap());
+static BLURAY: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(blu-?ray|bdrip|brrip|bd25|bd50|bdremux|uhd[ ._-]?bluray)\b").unwrap());
+static WEBDL: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(web-?dl|webdl|amzn|nf|dsnp|hmax|atvp|hulu|itunes|web)\b").unwrap());
 static WEBRIP: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(web-?rip|webrip)\b").unwrap());
 static HDTV: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(hdtv|pdtv|sdtv|dsr|tvrip)\b").unwrap());
 static DVD: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\b(dvdrip|dvd|dvd5|dvd9|dvdr)\b").unwrap());
@@ -106,7 +99,8 @@ pub fn parse(raw: &str) -> ParsedRelease {
 
     // Anime: "[Group] Show - 1071 (1080p)". Only without a season, and never a year.
     let mut absolute = Vec::new();
-    if season.is_none() && !multi_season
+    if season.is_none()
+        && !multi_season
         && let Some(c) = ABSOLUTE.captures(&name[start..])
     {
         let first: i32 = c[1].parse().unwrap_or(0);
@@ -140,13 +134,16 @@ pub fn parse(raw: &str) -> ParsedRelease {
         year_start = Some(m.start());
     }
     if season.is_none()
-        && let Some(ys) = year_start {
-            cut = cut.min(ys);
-        }
-    if season.is_none() && year.is_none()
-        && let Some(m) = TITLE_END.find(name) {
-            cut = cut.min(m.start());
-        }
+        && let Some(ys) = year_start
+    {
+        cut = cut.min(ys);
+    }
+    if season.is_none()
+        && year.is_none()
+        && let Some(m) = TITLE_END.find(name)
+    {
+        cut = cut.min(m.start());
+    }
 
     let title = clean_spacing(&name[start.min(cut)..cut]);
     // Pre-release tags only count after the title, so a film called "Cam" isn't a camcorder copy.
@@ -170,9 +167,11 @@ fn expand_episodes(eps: &[i32], range_end: Option<i32>) -> Vec<i32> {
     // "S01E01-E03" / "S01E01-03": range end; "S01E01E02E03": explicit list.
     let end = range_end.or_else(|| if eps.len() == 2 { Some(eps[1]) } else { None });
     if let (Some(&first), Some(end)) = (eps.first(), end)
-        && end > first && end - first < 50 {
-            out = (first..=end).collect();
-        }
+        && end > first
+        && end - first < 50
+    {
+        out = (first..=end).collect();
+    }
     out.sort_unstable();
     out.dedup();
     out
@@ -226,11 +225,7 @@ fn clean_spacing(s: &str) -> String {
 /// Normalised title for comparisons: lowercase alphanumerics, "&" == "and", no leading "the".
 pub fn clean_title(s: &str) -> String {
     let lower = s.to_lowercase().replace('&', " and ");
-    let words: Vec<String> = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(deunicode_basic)
-        .collect();
+    let words: Vec<String> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(deunicode_basic).collect();
     let words: Vec<&str> = words
         .iter()
         .map(|s| s.as_str())

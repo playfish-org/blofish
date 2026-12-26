@@ -6,9 +6,9 @@
 
 //! TMDB v3 client (movies and TV metadata).
 
-use anyhow::{anyhow, bail, Context};
-use serde::de::DeserializeOwned;
+use anyhow::{Context, anyhow, bail};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 const BASE: &str = "https://api.themoviedb.org/3";
 
@@ -221,7 +221,13 @@ impl Tmdb {
             query.push(("year", &y));
         }
         let p: Paged<SearchItem> = self.get("/search/movie", &query).await?;
-        Ok(p.results.into_iter().map(|mut r| { r.media_type = Some("movie".into()); r }).collect())
+        Ok(p.results
+            .into_iter()
+            .map(|mut r| {
+                r.media_type = Some("movie".into());
+                r
+            })
+            .collect())
     }
 
     /// TV search, for matching a folder name. `year` is the first-air year.
@@ -232,7 +238,13 @@ impl Tmdb {
             query.push(("first_air_date_year", &y));
         }
         let p: Paged<SearchItem> = self.get("/search/tv", &query).await?;
-        Ok(p.results.into_iter().map(|mut r| { r.media_type = Some("tv".into()); r }).collect())
+        Ok(p.results
+            .into_iter()
+            .map(|mut r| {
+                r.media_type = Some("tv".into());
+                r
+            })
+            .collect())
     }
 
     pub async fn trending(&self, media: &str, page: u32) -> anyhow::Result<Paged<SearchItem>> {

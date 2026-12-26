@@ -8,10 +8,10 @@
 
 use super::{Page, PageQuery};
 use crate::auth::Admin;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::indexers::Release;
-use crate::library::{self, AddOptions, AddSeriesOptions, Episode, Movie, MonitorMode, Series, SeriesDetail};
+use crate::library::{self, AddOptions, AddSeriesOptions, Episode, MonitorMode, Movie, Series, SeriesDetail};
 use crate::quality;
 use crate::search::{self, Source, TvScope};
 use crate::state::AppState;
@@ -61,9 +61,10 @@ async fn remove_dir(path: &str) {
         return;
     }
     if let Err(e) = tokio::fs::remove_dir_all(path).await
-        && e.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!("delete {path}: {e}");
-        }
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("delete {path}: {e}");
+    }
 }
 
 #[derive(Deserialize)]
@@ -153,7 +154,15 @@ async fn delete_movie(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>,
     }
     history::add(
         &s.db,
-        history::Entry { event: "deleted", media_type: Some("movie"), movie_id: None, series_id: None, episode_id: None, title: m.display(), message: String::new() },
+        history::Entry {
+            event: "deleted",
+            media_type: Some("movie"),
+            movie_id: None,
+            series_id: None,
+            episode_id: None,
+            title: m.display(),
+            message: String::new(),
+        },
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -179,12 +188,10 @@ async fn movie_releases(State(s): State<AppState>, _a: Admin, Path(id): Path<i64
 
 async fn list_series(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Series>>> {
     let rows: Vec<library::SeriesRow> = sqlx::query_as("SELECT * FROM series ORDER BY title COLLATE NOCASE").fetch_all(&s.db).await?;
-    let counts: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
-        "SELECT series_id, COUNT(*), COUNT(file_path) FROM episodes WHERE {} GROUP BY series_id",
-        library::COUNTED_EPISODES
-    ))
-    .fetch_all(&s.db)
-    .await?;
+    let counts: Vec<(i64, i64, i64)> =
+        sqlx::query_as(&format!("SELECT series_id, COUNT(*), COUNT(file_path) FROM episodes WHERE {} GROUP BY series_id", library::COUNTED_EPISODES))
+            .fetch_all(&s.db)
+            .await?;
     let sizes: std::collections::HashMap<i64, i64> =
         sqlx::query_as::<_, (i64, i64)>("SELECT series_id, COALESCE(SUM(file_size), 0) FROM episodes WHERE file_path IS NOT NULL GROUP BY series_id")
             .fetch_all(&s.db)
@@ -229,7 +236,13 @@ async fn add_series(State(s): State<AppState>, _a: Admin, Json(b): Json<AddSerie
     let row = library::add_series(
         &s,
         &AddSeriesOptions {
-            base: AddOptions { tmdb_id: b.tmdb_id, quality_profile_id: b.quality_profile_id, root_folder_id: b.root_folder_id, monitored: b.monitored, path: None },
+            base: AddOptions {
+                tmdb_id: b.tmdb_id,
+                quality_profile_id: b.quality_profile_id,
+                root_folder_id: b.root_folder_id,
+                monitored: b.monitored,
+                path: None,
+            },
             monitor,
             seasons: b.seasons.unwrap_or_default(),
         },
@@ -271,7 +284,15 @@ async fn delete_series(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>
     }
     history::add(
         &s.db,
-        history::Entry { event: "deleted", media_type: Some("tv"), movie_id: None, series_id: None, episode_id: None, title: row.title, message: String::new() },
+        history::Entry {
+            event: "deleted",
+            media_type: Some("tv"),
+            movie_id: None,
+            series_id: None,
+            episode_id: None,
+            title: row.title,
+            message: String::new(),
+        },
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -482,7 +503,6 @@ async fn wanted_missing(State(s): State<AppState>, _a: Admin, Query(q): Query<Pa
 async fn wanted_cutoff(State(s): State<AppState>, _a: Admin, Query(q): Query<PageQuery>) -> AppResult<Json<Page<WantedItem>>> {
     Ok(Json(paginate(wanted(&s, true).await?, &q)))
 }
-
 
 /// Folders and files in the root folders that the last library scan could not add (music:
 /// album folders matching couldn't place).

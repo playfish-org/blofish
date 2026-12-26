@@ -9,7 +9,8 @@
 use super::{Page, PageQuery};
 use crate::auth::Admin;
 use crate::downloads::{self, DownloadRow, QueueItem};
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
+use crate::searches::SearchItem;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -17,7 +18,6 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use crate::searches::SearchItem;
 use torrent_api::{AddTorrent, TorrentInfo, TorrentSource, TorrentState};
 
 pub fn routes() -> Router<AppState> {
@@ -47,11 +47,8 @@ async fn queue(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<Queue
 }
 
 async fn queue_items(s: &AppState, torrents: &[TorrentInfo]) -> AppResult<Vec<QueueItem>> {
-    let rows: Vec<DownloadRow> = sqlx::query_as(
-        "SELECT * FROM downloads WHERE status IN ('queued','downloading','importing','failed') ORDER BY id DESC",
-    )
-    .fetch_all(&s.db)
-    .await?;
+    let rows: Vec<DownloadRow> =
+        sqlx::query_as("SELECT * FROM downloads WHERE status IN ('queued','downloading','importing','failed') ORDER BY id DESC").fetch_all(&s.db).await?;
     let by_hash: HashMap<&str, &TorrentInfo> = torrents.iter().map(|t| (t.info_hash.as_str(), t)).collect();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
@@ -104,16 +101,11 @@ async fn activity(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Activi
     let now = chrono::Utc::now().timestamp();
     let mut seeding = Vec::new();
     for t in torrents.iter().filter(|t| t.state == TorrentState::Seeding) {
-        let dl: Option<DownloadRow> = sqlx::query_as("SELECT * FROM downloads WHERE info_hash = ? ORDER BY id DESC LIMIT 1")
-            .bind(&t.info_hash)
-            .fetch_optional(&s.db)
-            .await?;
+        let dl: Option<DownloadRow> =
+            sqlx::query_as("SELECT * FROM downloads WHERE info_hash = ? ORDER BY id DESC LIMIT 1").bind(&t.info_hash).fetch_optional(&s.db).await?;
         let since = t.completed_at.unwrap_or(t.added_at);
         // Only imported downloads are removed at a limit (see seeding.rs).
-        let goal = dl
-            .as_ref()
-            .filter(|d| d.status == "imported")
-            .and_then(|_| crate::seeding::progress(&settings, t.ratio, t.uploaded, now - since));
+        let goal = dl.as_ref().filter(|d| d.status == "imported").and_then(|_| crate::seeding::progress(&settings, t.ratio, t.uploaded, now - since));
         let media_title = match &dl {
             Some(d) => Some(downloads::media_title(&s, d).await),
             None => None,

@@ -6,12 +6,12 @@
 
 //! Admin endpoints: users, settings, root folders, qualities, profiles, indexers, manual search.
 
-use super::session::create_user;
 use super::TestResult;
+use super::session::create_user;
 use crate::auth::{self, Admin, User};
-use crate::downloads;
-use crate::error::{bad, AppError, AppResult};
 use crate::cardigann::{self, catalog::CatalogEntry};
+use crate::downloads;
+use crate::error::{AppError, AppResult, bad};
 use crate::indexers::{self, Indexer, Query, QueryKind, Release};
 use crate::library::{self, QualityProfile, RootFolder};
 use crate::quality;
@@ -293,7 +293,9 @@ fn missing_root(path: &str) -> Option<String> {
         format!(": did you mean {}?", guess.display())
     } else {
         let mut subs: Vec<String> = std::fs::read_dir(base)
-            .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
+            .map(|rd| {
+                rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect()
+            })
             .unwrap_or_default();
         subs.sort();
         subs.truncate(12);
@@ -307,9 +309,9 @@ async fn delete_root(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) 
         "SELECT (SELECT COUNT(*) FROM movies WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM series WHERE root_folder_id = ?1)
               + (SELECT COUNT(*) FROM artists WHERE root_folder_id = ?1) + (SELECT COUNT(*) FROM authors WHERE root_folder_id = ?1)",
     )
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?;
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
     if used > 0 {
         return Err(bad(format!("{used} library item(s) still use this folder")));
     }
@@ -361,9 +363,9 @@ async fn delete_profile(State(s): State<AppState>, _a: Admin, Path(id): Path<i64
         "SELECT (SELECT COUNT(*) FROM movies WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM series WHERE quality_profile_id = ?1)
               + (SELECT COUNT(*) FROM artists WHERE quality_profile_id = ?1) + (SELECT COUNT(*) FROM authors WHERE quality_profile_id = ?1)",
     )
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?;
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
     if used > 0 {
         return Err(bad(format!("{used} library item(s) still use this profile")));
     }
@@ -416,19 +418,19 @@ async fn add_indexer(State(s): State<AppState>, _a: Admin, Json(i): Json<Indexer
         "INSERT INTO indexers (name, kind, definition, url, api_key, settings, categories, enabled, priority, added_at)
          VALUES (?,?,?,?,?,?,?,?,?,?)",
     )
-        .bind(i.name.trim())
-        .bind(&i.kind)
-        .bind(&i.definition)
-        .bind(i.url.trim())
-        .bind(i.api_key.trim())
-        .bind(serde_json::to_string(&i.settings).unwrap())
-        .bind(serde_json::to_string(&i.categories).unwrap())
-        .bind(i.enabled)
-        .bind(i.priority)
-        .bind(crate::db::now())
-        .execute(&s.db)
-        .await?
-        .last_insert_rowid();
+    .bind(i.name.trim())
+    .bind(&i.kind)
+    .bind(&i.definition)
+    .bind(i.url.trim())
+    .bind(i.api_key.trim())
+    .bind(serde_json::to_string(&i.settings).unwrap())
+    .bind(serde_json::to_string(&i.categories).unwrap())
+    .bind(i.enabled)
+    .bind(i.priority)
+    .bind(crate::db::now())
+    .execute(&s.db)
+    .await?
+    .last_insert_rowid();
     get_indexer(&s, id).await.map(Json)
 }
 

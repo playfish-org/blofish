@@ -21,10 +21,10 @@ use crate::library::{self, RootFolder};
 use crate::naming;
 use crate::parser;
 use crate::quality;
+use crate::rename::SIDECAR_EXT;
 use crate::scan;
 use crate::state::AppState;
-use crate::rename::SIDECAR_EXT;
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -198,12 +198,7 @@ async fn delete_one(state: &AppState, roots: &[RootFolder], d: &Duplicate) -> an
     check(state, roots, d).await?;
     let path = Path::new(&d.path);
     let meta = tokio::fs::symlink_metadata(path).await.with_context(|| format!("{} is gone", d.path))?;
-    if meta.is_dir() {
-        tokio::fs::remove_dir_all(path).await
-    } else {
-        tokio::fs::remove_file(path).await
-    }
-    .with_context(|| format!("delete {}", d.path))
+    if meta.is_dir() { tokio::fs::remove_dir_all(path).await } else { tokio::fs::remove_file(path).await }.with_context(|| format!("delete {}", d.path))
 }
 
 /// May `d` be deleted: directly in a root folder, and nothing the library uses inside it.
@@ -253,7 +248,8 @@ pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
     let _lock = scan::LIBRARY_LOCK.lock().await;
     check(state, &roots, &d).await?;
     let m = library::movie_row(&state.db, d.kept.id).await?;
-    let importing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM downloads WHERE movie_id = ? AND status = 'importing'").bind(m.id).fetch_one(&state.db).await?;
+    let importing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM downloads WHERE movie_id = ? AND status = 'importing'").bind(m.id).fetch_one(&state.db).await?;
     if importing > 0 {
         bail!("a download is being imported into {} right now; try again in a minute", m.display());
     }
@@ -278,7 +274,11 @@ pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
     let dest = folder.join(&name);
     let old = m.file_path.as_deref().map(PathBuf::from);
     if exists(&dest).await && old.as_deref() != Some(dest.as_path()) {
-        bail!("{} already exists and isn't the file the library has for {}; run a library scan, then look at this duplicate again", dest.display(), m.display());
+        bail!(
+            "{} already exists and isn't the file the library has for {}; run a library scan, then look at this duplicate again",
+            dest.display(),
+            m.display()
+        );
     }
 
     // 1. The new video in, beside the old one when they'd have the same name.

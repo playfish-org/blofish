@@ -20,18 +20,15 @@ use anyhow::{Context, anyhow};
 use base64::Engine as _;
 use bytes::Bytes;
 use librqbit::{
-    AddTorrent as RqAdd, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode,
-    ListenerOptions, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig,
-    TorrentStatsState,
+    AddTorrent as RqAdd, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode, ListenerOptions, ManagedTorrent, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentStatsState,
     api::TorrentIdOrHash,
     dht::{DhtPersistenceConfig, Id20},
     limits::LimitsConfig,
 };
 use librqbit_core::magnet::Magnet;
 use tokio::task::AbortHandle;
-use torrent_api::{
-    AddTorrent, DaemonSettings, SessionStats, TorrentFile, TorrentInfo, TorrentSource, TorrentState,
-};
+use torrent_api::{AddTorrent, DaemonSettings, SessionStats, TorrentFile, TorrentInfo, TorrentSource, TorrentState};
 use tracing::{debug, info, warn};
 
 use crate::{
@@ -118,19 +115,11 @@ async fn build_session(paths: &Paths, s: &DaemonSettings, ipv4_only: bool) -> an
         dht: Some(DhtSessionConfig {
             bootstrap_addrs: None,
             port: Some(s.listen_port),
-            persistence: Some(DhtPersistenceConfig {
-                config_filename: Some(paths.dht()),
-                ..Default::default()
-            }),
+            persistence: Some(DhtPersistenceConfig { config_filename: Some(paths.dht()), ..Default::default() }),
         }),
         fastresume: true,
         persistence: Some(SessionPersistenceConfig::Json { folder: Some(paths.session()) }),
-        listen: Some(ListenerOptions {
-            mode: ListenerMode::TcpOnly,
-            listen_addr: (ip, s.listen_port).into(),
-            ipv4_only,
-            ..Default::default()
-        }),
+        listen: Some(ListenerOptions { mode: ListenerMode::TcpOnly, listen_addr: (ip, s.listen_port).into(), ipv4_only, ..Default::default() }),
         ratelimits: limits(s),
         ipv4_only,
         ..Default::default()
@@ -140,8 +129,7 @@ async fn build_session(paths: &Paths, s: &DaemonSettings, ipv4_only: bool) -> an
 
 impl Engine {
     pub async fn start(paths: Paths, settings: DaemonSettings) -> anyhow::Result<Arc<Self>> {
-        std::fs::create_dir_all(&settings.download_dir)
-            .with_context(|| format!("creating download dir {}", settings.download_dir))?;
+        std::fs::create_dir_all(&settings.download_dir).with_context(|| format!("creating download dir {}", settings.download_dir))?;
         std::fs::create_dir_all(paths.session())?;
 
         // Dual-stack first; fall back to IPv4 only (Docker networks often have IPv6 disabled).
@@ -183,8 +171,7 @@ impl Engine {
     /// Session has restored its persisted torrents by now; line our metadata up with it.
     fn reconcile_on_startup(self: &Arc<Self>) {
         let handles = self.handles();
-        let in_session: HashMap<String, Handle> =
-            handles.iter().map(|h| (h.info_hash().as_string(), h.clone())).collect();
+        let in_session: HashMap<String, Handle> = handles.iter().map(|h| (h.info_hash().as_string(), h.clone())).collect();
         let mut to_resolve = Vec::new();
         {
             let mut g = self.lock();
@@ -199,10 +186,7 @@ impl Engine {
                     Some(uri) => {
                         let generation = g.next_generation;
                         g.next_generation += 1;
-                        g.pending.insert(
-                            hash.clone(),
-                            Pending { name: m.name.clone(), error: None, task: None, generation },
-                        );
+                        g.pending.insert(hash.clone(), Pending { name: m.name.clone(), error: None, task: None, generation });
                         if !m.user_paused {
                             to_resolve.push((hash, uri, generation));
                         }
@@ -279,11 +263,7 @@ impl Engine {
                     .file_infos
                     .iter()
                     .map(|f| {
-                        let parts = f
-                            .relative_filename
-                            .components()
-                            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                            .collect();
+                        let parts = f.relative_filename.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
                         (parts, f.len, f.attrs.padding)
                     })
                     .collect();
@@ -325,12 +305,7 @@ impl Engine {
         let have = stats.progress_bytes;
         let uploaded = meta.uploaded.total();
         let (down_rate, up_rate, peers, seeds) = match &stats.live {
-            Some(l) => (
-                l.download_speed.as_bytes(),
-                l.upload_speed.as_bytes(),
-                l.snapshot.peer_stats.live,
-                l.snapshot.peer_stats.live_seeders,
-            ),
+            Some(l) => (l.download_speed.as_bytes(), l.upload_speed.as_bytes(), l.snapshot.peer_stats.live, l.snapshot.peer_stats.live_seeders),
             None => (0, 0, 0, 0),
         };
 
@@ -417,9 +392,8 @@ impl Engine {
         let source = match req.source {
             TorrentSource::Magnet { uri } => Source::Magnet(uri),
             TorrentSource::File { base64 } => {
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(base64.trim())
-                    .map_err(|e| AppError::bad_request(format!("invalid base64: {e}")))?;
+                let bytes =
+                    base64::engine::general_purpose::STANDARD.decode(base64.trim()).map_err(|e| AppError::bad_request(format!("invalid base64: {e}")))?;
                 if bytes.len() > fetch::MAX_TORRENT_BYTES {
                     return Err(AppError::bad_request("torrent file too large"));
                 }
@@ -442,20 +416,10 @@ impl Engine {
         self.handle(hash).is_some() || self.lock().pending.contains_key(hash)
     }
 
-    async fn add_bytes(
-        self: &Arc<Self>,
-        bytes: Vec<u8>,
-        category: Option<String>,
-        save_path: String,
-        paused: bool,
-    ) -> Result<TorrentInfo, AppError> {
+    async fn add_bytes(self: &Arc<Self>, bytes: Vec<u8>, category: Option<String>, save_path: String, paused: bool) -> Result<TorrentInfo, AppError> {
         let _guard = self.add_lock.lock().await;
         // list_only parses and validates without starting anything (no network for .torrent bytes).
-        let lo = match self
-            .session
-            .add_torrent(RqAdd::from_bytes(bytes), Some(AddTorrentOptions { list_only: true, ..Default::default() }))
-            .await
-        {
+        let lo = match self.session.add_torrent(RqAdd::from_bytes(bytes), Some(AddTorrentOptions { list_only: true, ..Default::default() })).await {
             Ok(AddTorrentResponse::ListOnly(lo)) => lo,
             Ok(_) => return Err(AppError::internal("unexpected librqbit response to list_only")),
             Err(e) => return Err(AppError::bad_request(format!("invalid torrent: {e:#}"))),
@@ -523,17 +487,9 @@ impl Engine {
         }
     }
 
-    async fn add_magnet(
-        self: &Arc<Self>,
-        uri: String,
-        category: Option<String>,
-        save_path: String,
-        paused: bool,
-    ) -> Result<TorrentInfo, AppError> {
+    async fn add_magnet(self: &Arc<Self>, uri: String, category: Option<String>, save_path: String, paused: bool) -> Result<TorrentInfo, AppError> {
         let magnet = Magnet::parse(&uri).map_err(|e| AppError::bad_request(format!("invalid magnet: {e:#}")))?;
-        let id = magnet
-            .as_id20()
-            .ok_or_else(|| AppError::bad_request("magnet has no BitTorrent v1 (btih) info hash"))?;
+        let id = magnet.as_id20().ok_or_else(|| AppError::bad_request("magnet has no BitTorrent v1 (btih) info hash"))?;
         let hash = id.as_string();
         {
             let _guard = self.add_lock.lock().await;
@@ -551,8 +507,7 @@ impl Engine {
                 let _ = g.meta.flush();
                 let generation = g.next_generation;
                 g.next_generation += 1;
-                g.pending
-                    .insert(hash.clone(), Pending { name: magnet.name.clone(), error: None, task: None, generation });
+                g.pending.insert(hash.clone(), Pending { name: magnet.name.clone(), error: None, task: None, generation });
                 generation
             };
             info!(%hash, name = ?magnet.name, "magnet added, fetching metadata");
@@ -594,10 +549,7 @@ impl Engine {
     }
 
     async fn resolve(self: Arc<Self>, hash: String, uri: String, generation: u64) {
-        let res = self
-            .session
-            .add_torrent(RqAdd::from_url(uri), Some(AddTorrentOptions { list_only: true, ..Default::default() }))
-            .await;
+        let res = self.session.add_torrent(RqAdd::from_url(uri), Some(AddTorrentOptions { list_only: true, ..Default::default() })).await;
         let outcome: anyhow::Result<()> = async {
             match res? {
                 AddTorrentResponse::ListOnly(lo) => {
@@ -613,8 +565,7 @@ impl Engine {
                     };
                     let multi = lo.info.info().files.is_some();
                     let name = lo.info.name().map(|n| n.into_owned());
-                    self.add_with_metadata(lo.torrent_bytes, &hash, multi, name.clone(), &save_path, paused, lo.seen_peers)
-                        .await?;
+                    self.add_with_metadata(lo.torrent_bytes, &hash, multi, name.clone(), &save_path, paused, lo.seen_peers).await?;
                     let mut g = self.lock();
                     g.pending.remove(&hash);
                     g.meta.update(&hash, |m| {
@@ -732,10 +683,7 @@ impl Engine {
     pub async fn delete(&self, hash: &str, delete_files: bool) -> Result<(), AppError> {
         let _guard = self.add_lock.lock().await;
         if let Some(h) = self.handle(hash) {
-            self.session
-                .delete(TorrentIdOrHash::Hash(h.info_hash()), delete_files)
-                .await
-                .map_err(|e| AppError::internal(format!("{e:#}")))?;
+            self.session.delete(TorrentIdOrHash::Hash(h.info_hash()), delete_files).await.map_err(|e| AppError::internal(format!("{e:#}")))?;
         } else {
             let mut g = self.lock();
             let Some(p) = g.pending.remove(hash) else { return Err(AppError::not_found(hash)) };
@@ -768,8 +716,7 @@ impl Engine {
         if new.listen_port == 0 {
             return Err(AppError::bad_request("listen_port must be 1-65535"));
         }
-        std::fs::create_dir_all(&new.download_dir)
-            .map_err(|e| AppError::bad_request(format!("cannot create download_dir: {e}")))?;
+        std::fs::create_dir_all(&new.download_dir).map_err(|e| AppError::bad_request(format!("cannot create download_dir: {e}")))?;
         let old = self.settings();
         let l = limits(&new);
         self.session.ratelimits.set_download_bps(l.download_bps);

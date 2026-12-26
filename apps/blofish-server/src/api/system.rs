@@ -43,17 +43,10 @@ struct SystemStatus {
 async fn status(State(s): State<AppState>, _a: Admin) -> AppResult<Json<SystemStatus>> {
     let set = s.settings().await;
     let tmdb_client = s.tmdb().await;
-    let (torrent, tmdb, plex) = tokio::join!(
-        super::admin::test_torrent(&s),
-        async { tmdb_client.test().await.map(|_| "OK".to_string()).map_err(|e| format!("{e:#}")) },
-        async {
-            if set.plex_url.is_empty() {
-                None
-            } else {
-                Some(crate::plex::test(&s.http, &set.plex_url, &set.plex_token).await.map_err(|e| format!("{e:#}")))
-            }
-        }
-    );
+    let (torrent, tmdb, plex) =
+        tokio::join!(super::admin::test_torrent(&s), async { tmdb_client.test().await.map(|_| "OK".to_string()).map_err(|e| format!("{e:#}")) }, async {
+            if set.plex_url.is_empty() { None } else { Some(crate::plex::test(&s.http, &set.plex_url, &set.plex_token).await.map_err(|e| format!("{e:#}"))) }
+        });
     Ok(Json(SystemStatus {
         version: env!("CARGO_PKG_VERSION"),
         torrent: TestResult::from(torrent),
@@ -86,12 +79,18 @@ async fn image(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<Image
     {
         // Only to hosts the cache would fetch from, so this can't send people anywhere.
         let ok = url::Url::parse(&q.u).is_ok_and(|u| crate::images::allowed(&u));
-        return if ok { Ok(axum::response::Redirect::temporary(&q.u).into_response()) } else { Err(crate::error::bad("not an image host Blofish fetches from")) };
+        return if ok {
+            Ok(axum::response::Redirect::temporary(&q.u).into_response())
+        } else {
+            Err(crate::error::bad("not an image host Blofish fetches from"))
+        };
     }
     match crate::images::remote(&q.u, crate::images::snap(q.w)).await {
         Ok(bytes) => Ok(crate::images::response(bytes, 365 * 86400)),
         Err(crate::images::Miss::NotAllowed) => Err(crate::error::bad("not an image host Blofish fetches from")),
-        Err(crate::images::Miss::NotFound) => Ok((axum::http::StatusCode::NOT_FOUND, [(axum::http::header::CACHE_CONTROL, "private, max-age=3600")]).into_response()),
+        Err(crate::images::Miss::NotFound) => {
+            Ok((axum::http::StatusCode::NOT_FOUND, [(axum::http::header::CACHE_CONTROL, "private, max-age=3600")]).into_response())
+        }
     }
 }
 

@@ -14,7 +14,7 @@
 //!    tags, else its name ("Author - Series 1 - Title (2017) [ASIN]", "Title by Author").
 //! 3. **Linking** (books.rs, in the background): Audible and OpenLibrary details.
 
-use crate::books::{self, local_key, same_name, AuthorRow, BookRow};
+use crate::books::{self, AuthorRow, BookRow, local_key, same_name};
 use crate::db;
 use crate::library::{self, RootFolder};
 use crate::quality;
@@ -58,7 +58,9 @@ pub fn file_quality(p: &Path) -> &'static str {
 
 fn is_disc_folder(name: &str) -> bool {
     let n = name.trim().to_lowercase();
-    ["cd", "disc", "disk", "part"].iter().any(|p| n.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches([' ', '-', '_', '.']).chars().next().is_some_and(|c| c.is_ascii_digit())))
+    ["cd", "disc", "disk", "part"]
+        .iter()
+        .any(|p| n.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches([' ', '-', '_', '.']).chars().next().is_some_and(|c| c.is_ascii_digit())))
 }
 
 /// A file on disk: path, size, modification time.
@@ -189,7 +191,12 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     let changed: Vec<Unit> = found
         .into_iter()
         .filter_map(|u| {
-            let files: Vec<DiskFile> = u.files.iter().filter(|(p, s, m)| known.get(p.to_string_lossy().as_ref()).is_none_or(|(ks, km)| *ks != *s as i64 || *km != *m)).cloned().collect();
+            let files: Vec<DiskFile> = u
+                .files
+                .iter()
+                .filter(|(p, s, m)| known.get(p.to_string_lossy().as_ref()).is_none_or(|(ks, km)| *ks != *s as i64 || *km != *m))
+                .cloned()
+                .collect();
             (!files.is_empty()).then_some(Unit { dir: u.dir, files })
         })
         .collect();
@@ -198,7 +205,8 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
             let audiobook = kind_ref == "audiobook";
             async move {
                 let first = u.files[0].0.clone();
-                let tags = if audiobook { tokio::task::spawn_blocking(move || read_tags(&first)).await.unwrap_or((None, None, None)) } else { (None, None, None) };
+                let tags =
+                    if audiobook { tokio::task::spawn_blocking(move || read_tags(&first)).await.unwrap_or((None, None, None)) } else { (None, None, None) };
                 (u, tags)
             }
         })
@@ -250,7 +258,9 @@ pub async fn catalog(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         if !scan::root_ok(root).await {
             return Ok(read);
         }
-        if let Some(Some(book)) = sqlx::query_scalar::<_, Option<i64>>("SELECT book_id FROM book_files WHERE path = ?").bind(p).fetch_optional(&state.db).await? {
+        if let Some(Some(book)) =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT book_id FROM book_files WHERE path = ?").bind(p).fetch_optional(&state.db).await?
+        {
             emptied.insert(book);
         }
         sqlx::query("DELETE FROM book_files WHERE path = ?").bind(p).execute(&state.db).await?;
@@ -267,9 +277,18 @@ async fn refresh_files(state: &AppState, book_id: i64) -> anyhow::Result<()> {
     let (count, size, quality): (i64, Option<i64>, Option<String>) =
         sqlx::query_as("SELECT COUNT(*), SUM(size), MAX(quality) FROM book_files WHERE book_id = ?").bind(book_id).fetch_one(&state.db).await?;
     if count == 0 {
-        sqlx::query("UPDATE books SET file_path = NULL, file_size = NULL, file_count = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?").bind(book_id).execute(&state.db).await?;
+        sqlx::query("UPDATE books SET file_path = NULL, file_size = NULL, file_count = NULL, file_quality = NULL, file_imported_at = NULL WHERE id = ?")
+            .bind(book_id)
+            .execute(&state.db)
+            .await?;
     } else {
-        sqlx::query("UPDATE books SET file_size = ?, file_count = ?, file_quality = COALESCE(?, file_quality) WHERE id = ?").bind(size).bind(count).bind(quality).bind(book_id).execute(&state.db).await?;
+        sqlx::query("UPDATE books SET file_size = ?, file_count = ?, file_quality = COALESCE(?, file_quality) WHERE id = ?")
+            .bind(size)
+            .bind(count)
+            .bind(quality)
+            .bind(book_id)
+            .execute(&state.db)
+            .await?;
     }
     Ok(())
 }
@@ -278,7 +297,8 @@ async fn refresh_files(state: &AppState, book_id: i64) -> anyhow::Result<()> {
 
 static ASIN_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\[(B0[0-9A-Z]{8}|\d{9}[0-9X])\]").unwrap());
 static YEAR_END: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$").unwrap());
-static NOISE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\s*[\(\[](unabridged|abridged|audiobook|audio book|retail|epub|mobi|pdf|azw3|m4b|mp3|\d+k(bps)?)[\)\]]").unwrap());
+static NOISE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\s*[\(\[](unabridged|abridged|audiobook|audio book|retail|epub|mobi|pdf|azw3|m4b|mp3|\d+k(bps)?)[\)\]]").unwrap());
 static SERIES_NUM: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(.*?)[\s,]*(?:#|book\s*|vol\.?\s*|volume\s*)?(\d+(?:\.\d+)?)$").unwrap());
 
 /// What a book's folder or file name says: (author, title, series, position, year).
@@ -362,9 +382,10 @@ struct FileRow {
 /// Put the catalog's new files in the library: each book folder (or ebook file) a book of its
 /// author. Returns (books added, files placed).
 pub async fn build_local(state: &AppState) -> anyhow::Result<(usize, usize)> {
-    let rows: Vec<FileRow> = sqlx::query_as("SELECT root_folder_id, book_dir, size, title, author, asin, quality FROM book_files WHERE status = 'new' ORDER BY book_dir, path")
-        .fetch_all(&state.db)
-        .await?;
+    let rows: Vec<FileRow> =
+        sqlx::query_as("SELECT root_folder_id, book_dir, size, title, author, asin, quality FROM book_files WHERE status = 'new' ORDER BY book_dir, path")
+            .fetch_all(&state.db)
+            .await?;
     let mut units: Vec<Vec<FileRow>> = Vec::new();
     for row in rows {
         match units.last_mut() {
@@ -381,7 +402,11 @@ pub async fn build_local(state: &AppState) -> anyhow::Result<(usize, usize)> {
             }
             Err(e) => {
                 tracing::warn!(folder = %u[0].book_dir, "book library: {e:#}");
-                sqlx::query("UPDATE book_files SET status = 'unmatched', reason = ? WHERE book_dir = ?").bind(format!("{e:#}")).bind(&u[0].book_dir).execute(&state.db).await?;
+                sqlx::query("UPDATE book_files SET status = 'unmatched', reason = ? WHERE book_dir = ?")
+                    .bind(format!("{e:#}"))
+                    .bind(&u[0].book_dir)
+                    .execute(&state.db)
+                    .await?;
             }
         }
     }
@@ -412,10 +437,16 @@ async fn place(state: &AppState, u: &[FileRow]) -> anyhow::Result<bool> {
     let title = tag_title.filter(|t| !t.is_empty()).unwrap_or(parsed.title.clone());
     let author = local_author(state, &root, &kind, &author_name).await?;
     let asin = u.iter().find_map(|f| f.asin.clone()).filter(|_| kind == "audiobook");
-    let quality = u.iter().filter_map(|f| f.quality.as_deref()).max_by_key(|q| quality::by_id(q).rank).unwrap_or(if kind == "book" { "ebook-unknown" } else { "audiobook-unknown" }).to_string();
+    let quality = u
+        .iter()
+        .filter_map(|f| f.quality.as_deref())
+        .max_by_key(|q| quality::by_id(q).rank)
+        .unwrap_or(if kind == "book" { "ebook-unknown" } else { "audiobook-unknown" })
+        .to_string();
     let size: i64 = u.iter().map(|f| f.size).sum();
     let mut key = asin.unwrap_or_else(|| local_key(&[&author.name, &title]));
-    let taken: Option<BookRow> = sqlx::query_as("SELECT * FROM books WHERE author_id = ? AND key = ?").bind(author.id).bind(&key).fetch_optional(&state.db).await?;
+    let taken: Option<BookRow> =
+        sqlx::query_as("SELECT * FROM books WHERE author_id = ? AND key = ?").bind(author.id).bind(&key).fetch_optional(&state.db).await?;
     if let Some(t) = &taken {
         if t.file_path.is_none() {
             // A wanted book from the author's list: this is it.
@@ -525,9 +556,18 @@ mod tests {
         let p = |n: &str| parse_name(n, true);
         assert_eq!(
             p("Adrian Tchaikovsky - Children of Time 1 - Children of Time (2017)"),
-            NameInfo { author: Some("Adrian Tchaikovsky".into()), title: "Children of Time".into(), series: Some("Children of Time".into()), position: Some("1".into()), year: Some(2017) }
+            NameInfo {
+                author: Some("Adrian Tchaikovsky".into()),
+                title: "Children of Time".into(),
+                series: Some("Children of Time".into()),
+                position: Some("1".into()),
+                year: Some(2017)
+            }
         );
-        assert_eq!(p("Adam Grant - Power Moves (2019)"), NameInfo { author: Some("Adam Grant".into()), title: "Power Moves".into(), year: Some(2019), ..Default::default() });
+        assert_eq!(
+            p("Adam Grant - Power Moves (2019)"),
+            NameInfo { author: Some("Adam Grant".into()), title: "Power Moves".into(), year: Some(2019), ..Default::default() }
+        );
         assert_eq!(p("Power Moves_ Lessons from Davos [B07H4XVBBW]").title, "Power Moves_ Lessons from Davos");
         let pdf = parse_name("Japanese in Plain English - The Easiest Way to Learn the Language by Boye De Mente PDF", false);
         assert_eq!((pdf.author.as_deref(), pdf.title.as_str()), (Some("Boye De Mente"), "Japanese in Plain English - The Easiest Way to Learn the Language"));
@@ -555,7 +595,14 @@ mod tests {
         units(&dir, "audiobook", MAX_DEPTH, &mut out);
         let mut got: Vec<(String, usize)> = out.iter().map(|u| (u.dir.strip_prefix(&dir).unwrap().to_string_lossy().into_owned(), u.files.len())).collect();
         got.sort();
-        assert_eq!(got, vec![("Audible/Adam Grant - Power Moves (2019)".into(), 1), ("Purchased/Asimov, Isaac/Foundation".into(), 2), ("Purchased/Feist/Magician".into(), 2)]);
+        assert_eq!(
+            got,
+            vec![
+                ("Audible/Adam Grant - Power Moves (2019)".into(), 1),
+                ("Purchased/Asimov, Isaac/Foundation".into(), 2),
+                ("Purchased/Feist/Magician".into(), 2)
+            ]
+        );
         let mut ebooks = Vec::new();
         units(&dir, "book", MAX_DEPTH, &mut ebooks);
         assert_eq!(ebooks.len(), 1);

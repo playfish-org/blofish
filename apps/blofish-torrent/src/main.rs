@@ -47,10 +47,7 @@ impl Config {
             None if insecure => None,
             None => Some(load_or_create_key(&state_dir)?),
         };
-        let bind = env("BLOFISH_TORRENT_BIND")
-            .unwrap_or_else(|| "0.0.0.0:9091".into())
-            .parse()
-            .context("BLOFISH_TORRENT_BIND must be host:port")?;
+        let bind = env("BLOFISH_TORRENT_BIND").unwrap_or_else(|| "0.0.0.0:9091".into()).parse().context("BLOFISH_TORRENT_BIND must be host:port")?;
         let listen_port = env("BLOFISH_TORRENT_LISTEN_PORT")
             .map(|p| p.parse::<u16>())
             .transpose()
@@ -60,13 +57,7 @@ impl Config {
         if !std::path::Path::new(&download_dir).is_absolute() {
             bail!("BLOFISH_TORRENT_DOWNLOAD_DIR must be absolute");
         }
-        Ok(Self {
-            api_key,
-            bind,
-            state_dir,
-            download_dir,
-            listen_port,
-        })
+        Ok(Self { api_key, bind, state_dir, download_dir, listen_port })
     }
 }
 
@@ -97,8 +88,7 @@ fn load_or_create_key(state_dir: &std::path::Path) -> anyhow::Result<String> {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,librqbit=warn,librqbit_dht=warn,librqbit_tracker_comms=warn")),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,librqbit=warn,librqbit_dht=warn,librqbit_tracker_comms=warn")),
         )
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();

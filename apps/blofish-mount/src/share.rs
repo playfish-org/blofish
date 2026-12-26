@@ -294,7 +294,16 @@ mod tests {
     use super::*;
 
     fn share(kind: Kind, server: &str, path: &str) -> Share {
-        Share { name: "media".into(), kind, server: server.into(), path: path.into(), options: String::new(), username: String::new(), password: String::new(), domain: String::new() }
+        Share {
+            name: "media".into(),
+            kind,
+            server: server.into(),
+            path: path.into(),
+            options: String::new(),
+            username: String::new(),
+            password: String::new(),
+            domain: String::new(),
+        }
     }
 
     #[test]

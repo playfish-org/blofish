@@ -6,7 +6,7 @@
 
 //! Plex: connection test and library refresh after imports.
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -74,10 +74,7 @@ pub async fn test(http: &reqwest::Client, base: &str, token: &str) -> anyhow::Re
     let identity: Root = get_json(http, base, token, "/identity", &[]).await?;
     let sections: Root = get_json(http, base, token, "/library/sections", &[]).await?;
     let version = identity.container.version.map(|v| format!(" {}", v.split('-').next().unwrap_or(&v))).unwrap_or_default();
-    Ok(format!(
-        "Connected to Plex{version} — libraries: {}",
-        sections.container.directories.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ")
-    ))
+    Ok(format!("Connected to Plex{version} — libraries: {}", sections.container.directories.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ")))
 }
 
 /// The server's machine identifier: how plex.tv names it in an account's server list.

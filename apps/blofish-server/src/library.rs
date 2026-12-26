@@ -7,7 +7,7 @@
 //! Library data: quality profiles, root folders, movies, series and episodes.
 
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::naming;
 use crate::quality;
 use crate::state::AppState;
@@ -85,7 +85,14 @@ struct ProfileRow {
 impl From<ProfileRow> for QualityProfile {
     fn from(r: ProfileRow) -> Self {
         let qualities: Vec<String> = serde_json::from_str(&r.qualities).unwrap_or_default();
-        QualityProfile { id: r.id, name: r.name, kind: QualityProfile::kind_of(&qualities).into(), qualities, cutoff: r.cutoff, upgrade_allowed: r.upgrade_allowed }
+        QualityProfile {
+            id: r.id,
+            name: r.name,
+            kind: QualityProfile::kind_of(&qualities).into(),
+            qualities,
+            cutoff: r.cutoff,
+            upgrade_allowed: r.upgrade_allowed,
+        }
     }
 }
 
@@ -130,7 +137,11 @@ pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
     if !existing.iter().any(|p| p.kind == "video") {
         const VIDEO: &Defaults = &[
             ("HD-1080p", &["webdl-1080p", "webrip-1080p", "bluray-1080p", "hdtv-1080p"], "bluray-1080p"),
-            ("HD - 720p/1080p", &["hdtv-720p", "webrip-720p", "webdl-720p", "bluray-720p", "hdtv-1080p", "webrip-1080p", "webdl-1080p", "bluray-1080p"], "webdl-1080p"),
+            (
+                "HD - 720p/1080p",
+                &["hdtv-720p", "webrip-720p", "webdl-720p", "bluray-720p", "hdtv-1080p", "webrip-1080p", "webdl-1080p", "bluray-1080p"],
+                "webdl-1080p",
+            ),
             ("Ultra-HD", &["webdl-2160p", "webrip-2160p", "bluray-2160p", "remux-2160p"], "remux-2160p"),
         ];
         insert(VIDEO).await?;
@@ -138,7 +149,11 @@ pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
     if !existing.iter().any(|p| p.kind == "audio") {
         const AUDIO: &Defaults = &[
             ("Lossless", &["alac", "wav", "flac", "flac-24"], "flac"),
-            ("Any music", &["audio-unknown", "mp3-192", "mp3-vbr-v2", "mp3", "aac", "ogg", "mp3-256", "mp3-vbr-v0", "mp3-320", "alac", "wav", "flac", "flac-24"], "flac"),
+            (
+                "Any music",
+                &["audio-unknown", "mp3-192", "mp3-vbr-v2", "mp3", "aac", "ogg", "mp3-256", "mp3-vbr-v0", "mp3-320", "alac", "wav", "flac", "flac-24"],
+                "flac",
+            ),
             ("MP3", &["mp3", "mp3-256", "mp3-vbr-v0", "mp3-320"], "mp3-320"),
         ];
         let ids = insert(AUDIO).await?;
@@ -158,7 +173,6 @@ pub async fn seed_defaults(db: &SqlitePool) -> anyhow::Result<()> {
 }
 
 // ------------------------------------------------------------------ root folders
-
 
 pub async fn root_folder(db: &SqlitePool, id: i64) -> AppResult<RootFolder> {
     Ok(sqlx::query_as("SELECT id, path, media_type, library_id FROM root_folders WHERE id = ?").bind(id).fetch_one(db).await?)
@@ -226,7 +240,6 @@ pub struct MovieRow {
     pub facts: Option<String>,
 }
 
-
 pub fn list_facts(json: &Option<String>) -> ListFacts {
     let f: crate::tmdb_details::Facts = json.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
     ListFacts { genres: f.genres, language: f.language, certification: f.certification }
@@ -241,7 +254,6 @@ impl MovieRow {
     }
 }
 
-
 fn media_file(path: &Option<String>, size: Option<i64>, q: &Option<String>, at: &Option<String>) -> Option<MediaFile> {
     path.as_ref().map(|p| MediaFile {
         path: p.clone(),
@@ -251,13 +263,10 @@ fn media_file(path: &Option<String>, size: Option<i64>, q: &Option<String>, at: 
     })
 }
 
-
 pub async fn active_download_movie_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT movie_id FROM downloads WHERE movie_id IS NOT NULL AND status IN ('queued','downloading','importing')",
-    )
-    .fetch_all(db)
-    .await?)
+    Ok(sqlx::query_scalar("SELECT DISTINCT movie_id FROM downloads WHERE movie_id IS NOT NULL AND status IN ('queued','downloading','importing')")
+        .fetch_all(db)
+        .await?)
 }
 
 pub fn movie_api(r: MovieRow, downloading: &[i64]) -> Movie {
@@ -406,10 +415,6 @@ impl EpisodeRow {
     }
 }
 
-
-
-
-
 pub fn series_api(r: SeriesRow, counts: (i64, i64)) -> Series {
     Series {
         facts: list_facts(&r.facts),
@@ -433,9 +438,7 @@ pub fn series_api(r: SeriesRow, counts: (i64, i64)) -> Series {
 }
 
 pub async fn downloading_episode_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
-    let rows: Vec<String> = sqlx::query_scalar("SELECT episode_ids FROM downloads WHERE status IN ('queued','downloading','importing')")
-        .fetch_all(db)
-        .await?;
+    let rows: Vec<String> = sqlx::query_scalar("SELECT episode_ids FROM downloads WHERE status IN ('queued','downloading','importing')").fetch_all(db).await?;
     Ok(rows.iter().flat_map(|r| serde_json::from_str::<Vec<i64>>(r).unwrap_or_default()).collect())
 }
 
@@ -469,10 +472,7 @@ pub async fn series_row(db: &SqlitePool, id: i64) -> AppResult<SeriesRow> {
 }
 
 pub async fn episodes(db: &SqlitePool, series_id: i64) -> AppResult<Vec<EpisodeRow>> {
-    Ok(sqlx::query_as("SELECT * FROM episodes WHERE series_id = ? ORDER BY season, episode")
-        .bind(series_id)
-        .fetch_all(db)
-        .await?)
+    Ok(sqlx::query_as("SELECT * FROM episodes WHERE series_id = ? ORDER BY season, episode").bind(series_id).fetch_all(db).await?)
 }
 
 pub async fn episode_row(db: &SqlitePool, id: i64) -> AppResult<EpisodeRow> {
@@ -484,12 +484,10 @@ pub async fn episode_row(db: &SqlitePool, id: i64) -> AppResult<EpisodeRow> {
 pub const COUNTED_EPISODES: &str = "season > 0 AND (file_path IS NOT NULL OR air_date <= date('now'))";
 
 pub async fn episode_counts(db: &SqlitePool, series_id: i64) -> AppResult<(i64, i64)> {
-    Ok(sqlx::query_as(&format!(
-        "SELECT COUNT(*), COUNT(file_path) FROM episodes WHERE series_id = ? AND {COUNTED_EPISODES}"
-    ))
-    .bind(series_id)
-    .fetch_one(db)
-    .await?)
+    Ok(sqlx::query_as(&format!("SELECT COUNT(*), COUNT(file_path) FROM episodes WHERE series_id = ? AND {COUNTED_EPISODES}"))
+        .bind(series_id)
+        .fetch_one(db)
+        .await?)
 }
 
 pub async fn series_detail(db: &SqlitePool, id: i64) -> AppResult<SeriesDetail> {
@@ -655,8 +653,21 @@ mod tests {
     #[test]
     fn absolute_numbers_map_to_seasons() {
         let ep = |id: i64, season: i64, episode: i64, abs: i64| EpisodeRow {
-            id, series_id: 1, season, episode, title: String::new(), overview: String::new(), air_date: None, monitored: true,
-            file_path: None, file_size: None, file_quality: None, file_imported_at: None, last_search_at: None, absolute_number: Some(abs), still_url: None,
+            id,
+            series_id: 1,
+            season,
+            episode,
+            title: String::new(),
+            overview: String::new(),
+            air_date: None,
+            monitored: true,
+            file_path: None,
+            file_size: None,
+            file_quality: None,
+            file_imported_at: None,
+            last_search_at: None,
+            absolute_number: Some(abs),
+            still_url: None,
         };
         // Season 1 has 12 episodes, so absolute 13 is S02E01.
         let eps: Vec<EpisodeRow> = (1..=12).map(|e| ep(e, 1, e, e)).chain((1..=12).map(|e| ep(100 + e, 2, e, 12 + e))).collect();
@@ -669,7 +680,14 @@ mod tests {
 
     #[test]
     fn profile_logic() {
-        let p = QualityProfile { id: 1, name: "x".into(), qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()], cutoff: "bluray-1080p".into(), upgrade_allowed: true, kind: String::new() };
+        let p = QualityProfile {
+            id: 1,
+            name: "x".into(),
+            qualities: vec!["webdl-1080p".into(), "bluray-1080p".into()],
+            cutoff: "bluray-1080p".into(),
+            upgrade_allowed: true,
+            kind: String::new(),
+        };
         assert!(p.validate().is_ok());
         let mixed = QualityProfile { qualities: vec!["webdl-1080p".into(), "flac".into()], ..p.clone() };
         assert!(mixed.validate().is_err());

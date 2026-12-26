@@ -8,7 +8,7 @@
 
 use crate::db;
 use crate::decision::{self, Blocklist, Common, TvTarget};
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::indexers::{self, Query, QueryKind, Release};
 use crate::library::{self, EpisodeRow, MovieRow, SeriesRow};
@@ -46,17 +46,12 @@ pub enum GrabTarget {
 }
 
 pub async fn blocklist(state: &AppState) -> AppResult<Blocklist> {
-    let entries: Vec<(String, Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT title, guid, info_hash FROM blocklist").fetch_all(&state.db).await?;
+    let entries: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as("SELECT title, guid, info_hash FROM blocklist").fetch_all(&state.db).await?;
     Ok(Blocklist { entries })
 }
 
 async fn log_search(state: &AppState, source: Source) {
-    let _ = sqlx::query("INSERT INTO search_log (source, created_at) VALUES (?, ?)")
-        .bind(source.as_str())
-        .bind(db::now())
-        .execute(&state.db)
-        .await;
+    let _ = sqlx::query("INSERT INTO search_log (source, created_at) VALUES (?, ?)").bind(source.as_str()).bind(db::now()).execute(&state.db).await;
 }
 
 /// Free-text-safe query string from a title.
@@ -175,7 +170,14 @@ async fn is_anime(state: &AppState, s: &SeriesRow) -> bool {
 
 fn anime_query(s: &SeriesRow, absolute: Option<i64>) -> Query {
     let title = query_title(&s.title);
-    Query { kind: QueryKind::Search, q: Some(match absolute { Some(n) => format!("{title} {n:02}"), None => title }), ..Default::default() }
+    Query {
+        kind: QueryKind::Search,
+        q: Some(match absolute {
+            Some(n) => format!("{title} {n:02}"),
+            None => title,
+        }),
+        ..Default::default()
+    }
 }
 
 /// Give releases named by absolute number ("[Group] Show - 1071") their season and episodes.
@@ -342,11 +344,7 @@ async fn search_wanted(
             }
         }
     }
-    let msg = if grabbed.is_empty() {
-        "no acceptable releases found".to_string()
-    } else {
-        format!("grabbed {} release(s)", grabbed.len())
-    };
+    let msg = if grabbed.is_empty() { "no acceptable releases found".to_string() } else { format!("grabbed {} release(s)", grabbed.len()) };
     notes.insert(0, msg);
     Ok((grabbed, notes.join("; ")))
 }

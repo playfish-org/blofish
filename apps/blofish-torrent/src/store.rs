@@ -125,9 +125,7 @@ pub fn save_settings(path: &Path, s: &DaemonSettings) -> anyhow::Result<()> {
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
     match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(
-            serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))?,
-        )),
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))?)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
     }
@@ -180,8 +178,7 @@ mod tests {
 
     #[test]
     fn meta_tolerates_missing_optional_fields() {
-        let m: TorrentMeta =
-            serde_json::from_str(r#"{"category":null,"save_path":"/x","added_at":1}"#).unwrap();
+        let m: TorrentMeta = serde_json::from_str(r#"{"category":null,"save_path":"/x","added_at":1}"#).unwrap();
         assert_eq!(m, TorrentMeta::new(None, "/x".into(), 1));
     }
 

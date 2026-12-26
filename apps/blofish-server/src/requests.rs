@@ -8,7 +8,7 @@
 
 use crate::auth::User;
 use crate::db;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::library::{self, AddOptions, AddSeriesOptions, MonitorMode};
 use crate::search::{self, Source, TvScope};
@@ -65,11 +65,8 @@ pub struct Request {
 }
 
 pub async fn to_api(state: &AppState, r: RequestRow) -> AppResult<Request> {
-    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
-        .bind(r.user_id)
-        .fetch_optional(&state.db)
-        .await?
-        .unwrap_or_else(|| "(deleted)".into());
+    let username: String =
+        sqlx::query_scalar("SELECT username FROM users WHERE id = ?").bind(r.user_id).fetch_optional(&state.db).await?.unwrap_or_else(|| "(deleted)".into());
     Ok(Request {
         user: RequestUser { id: r.user_id, username },
         seasons: r.seasons.as_deref().and_then(|s| serde_json::from_str(s).ok()),
@@ -92,7 +89,14 @@ pub async fn row(state: &AppState, id: i64) -> AppResult<RequestRow> {
     Ok(sqlx::query_as("SELECT * FROM requests WHERE id = ?").bind(id).fetch_one(&state.db).await?)
 }
 
-pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i64, seasons: Option<Vec<i64>>, library_id: Option<i64>) -> AppResult<RequestRow> {
+pub async fn create(
+    state: &AppState,
+    user: &User,
+    media_type: &str,
+    tmdb_id: i64,
+    seasons: Option<Vec<i64>>,
+    library_id: Option<i64>,
+) -> AppResult<RequestRow> {
     if media_type != "movie" && media_type != "tv" {
         return Err(bad("media_type must be movie or tv"));
     }
@@ -102,13 +106,11 @@ pub async fn create(state: &AppState, user: &User, media_type: &str, tmdb_id: i6
             return Err(bad(format!("{} is not a {} library", lib.name, if media_type == "tv" { "series" } else { "movie" })));
         }
     }
-    let open: Vec<RequestRow> = sqlx::query_as(
-        "SELECT * FROM requests WHERE media_type = ? AND tmdb_id = ? AND status IN ('pending','approved','available')",
-    )
-    .bind(media_type)
-    .bind(tmdb_id)
-    .fetch_all(&state.db)
-    .await?;
+    let open: Vec<RequestRow> = sqlx::query_as("SELECT * FROM requests WHERE media_type = ? AND tmdb_id = ? AND status IN ('pending','approved','available')")
+        .bind(media_type)
+        .bind(tmdb_id)
+        .fetch_all(&state.db)
+        .await?;
     if media_type == "movie" && !open.is_empty() {
         return Err(AppError::Conflict("this movie has already been requested".into()));
     }
@@ -229,13 +231,7 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
             }
             None => {
                 let (root_folder_id, profile) = destination(state, "movie", &r, profile, root, library).await?;
-                let opts = AddOptions {
-                    tmdb_id: r.tmdb_id,
-                    quality_profile_id: profile,
-                    root_folder_id,
-                    monitored: true,
-                    path: None,
-                };
+                let opts = AddOptions { tmdb_id: r.tmdb_id, quality_profile_id: profile, root_folder_id, monitored: true, path: None };
                 library::add_movie(state, &opts).await?.id
             }
         };
@@ -272,13 +268,7 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
             None => {
                 let (root_folder_id, profile) = destination(state, "tv", &r, profile, root, library).await?;
                 let opts = AddSeriesOptions {
-                    base: AddOptions {
-                        tmdb_id: r.tmdb_id,
-                        quality_profile_id: profile,
-                        root_folder_id,
-                        monitored: true,
-                        path: None,
-                    },
+                    base: AddOptions { tmdb_id: r.tmdb_id, quality_profile_id: profile, root_folder_id, monitored: true, path: None },
                     monitor: if seasons.is_some() { MonitorMode::Seasons } else { MonitorMode::All },
                     seasons: seasons.clone().unwrap_or_default(),
                 };
@@ -300,7 +290,15 @@ pub async fn approve(state: &AppState, id: i64, profile: Option<i64>, root: Opti
     sqlx::query("UPDATE requests SET status = 'approved', updated_at = ? WHERE id = ?").bind(db::now()).bind(id).execute(&state.db).await?;
     history::add(
         &state.db,
-        history::Entry { event: "approved", media_type: Some(&r.media_type), movie_id: None, series_id: None, episode_id: None, title: r.title.clone(), message: String::new() },
+        history::Entry {
+            event: "approved",
+            media_type: Some(&r.media_type),
+            movie_id: None,
+            series_id: None,
+            episode_id: None,
+            title: r.title.clone(),
+            message: String::new(),
+        },
     )
     .await;
     refresh_availability(state, &r.media_type, r.tmdb_id).await;
@@ -315,7 +313,15 @@ pub async fn decline(state: &AppState, id: i64) -> AppResult<RequestRow> {
     sqlx::query("UPDATE requests SET status = 'declined', updated_at = ? WHERE id = ?").bind(db::now()).bind(id).execute(&state.db).await?;
     history::add(
         &state.db,
-        history::Entry { event: "declined", media_type: Some(&r.media_type), movie_id: None, series_id: None, episode_id: None, title: r.title, message: String::new() },
+        history::Entry {
+            event: "declined",
+            media_type: Some(&r.media_type),
+            movie_id: None,
+            series_id: None,
+            episode_id: None,
+            title: r.title,
+            message: String::new(),
+        },
     )
     .await;
     row(state, id).await
@@ -334,11 +340,8 @@ pub async fn in_library(state: &AppState, media_type: &str, tmdb_id: i64, season
     let Some(sid) = sqlx::query_scalar::<_, i64>("SELECT id FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await? else {
         return Ok(false);
     };
-    let eps: Vec<_> = library::episodes(&state.db, sid)
-        .await?
-        .into_iter()
-        .filter(|e| e.season > 0 && e.aired() && seasons.is_none_or(|s| s.contains(&e.season)))
-        .collect();
+    let eps: Vec<_> =
+        library::episodes(&state.db, sid).await?.into_iter().filter(|e| e.season > 0 && e.aired() && seasons.is_none_or(|s| s.contains(&e.season))).collect();
     Ok(!eps.is_empty() && eps.iter().all(|e| e.file_path.is_some()))
 }
 

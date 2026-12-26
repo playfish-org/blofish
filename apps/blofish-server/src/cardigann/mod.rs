@@ -15,9 +15,9 @@ pub mod filters;
 pub mod flaresolverr;
 pub mod template;
 
-use crate::indexers::{Indexer, Query, QueryKind, QualityJson, Release};
+use crate::indexers::{Indexer, QualityJson, Query, QueryKind, Release};
 use crate::parser;
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use categories::Categories;
 use chrono::Datelike;
 use definition::Definition;
@@ -397,8 +397,7 @@ async fn search_path(site: &Site, ix: &Indexer, path: &definition::SearchPath, v
     let target = template::render(&path.path, vars)?;
     let url = site.absolute(&target);
     let method = path.method.as_deref().unwrap_or("get");
-    let headers: Vec<(String, String)> =
-        def.search.headers.iter().map(|(k, v)| Ok((k.clone(), template::render(v, vars)?))).collect::<anyhow::Result<_>>()?;
+    let headers: Vec<(String, String)> = def.search.headers.iter().map(|(k, v)| Ok((k.clone(), template::render(v, vars)?))).collect::<anyhow::Result<_>>()?;
     let body = if method.eq_ignore_ascii_case("post") {
         let url = with_query(&url, &[], raw.as_deref());
         fetch(site, "post", &url, Some(&inputs), &headers).await?
@@ -529,17 +528,12 @@ fn to_release(site: &Site, ix: &Indexer, v: &Vars) -> Option<Found> {
     let magnet_field = get("magnet").filter(|m| m.trim().starts_with("magnet:"));
     let infohash = get("infohash").map(|h| h.trim().to_lowercase()).filter(|h| h.len() == 40 || h.len() == 32);
     let download = get("download").map(|d| site.absolute(&d));
-    let download_url = download
-        .clone()
-        .or_else(|| magnet_field.clone())
-        .or_else(|| infohash.as_ref().map(|h| magnet(h, &title)))?;
+    let download_url = download.clone().or_else(|| magnet_field.clone()).or_else(|| infohash.as_ref().map(|h| magnet(h, &title)))?;
     let info_hash = infohash.or_else(|| magnet_field.as_deref().and_then(btih)).or_else(|| btih(&download_url));
     let size = get("size").and_then(|s| filters::parse_size(&s)).unwrap_or(0);
     let seeders = get("seeders").and_then(|s| filters::parse_int(&s)).unwrap_or(0);
     let leechers = get("leechers").and_then(|s| filters::parse_int(&s)).unwrap_or(0);
-    let published = get("date")
-        .and_then(|d| filters::from_unknown(&d))
-        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    let published = get("date").and_then(|d| filters::from_unknown(&d)).map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
     let mut cats = Vec::new();
     for key in ["category", "categorydesc"] {
         if let Some(c) = get(key) {
@@ -589,12 +583,7 @@ pub async fn test(http: &reqwest::Client, ix: &Indexer) -> anyhow::Result<String
         bail!("{} answered, but no releases could be read from it (the site may have changed or be blocking requests)", site.def.name);
     }
     let modes = |m: &str| if site.def.mode(m).is_some() { "yes" } else { "no (falls back to text search)" };
-    Ok(format!(
-        "OK — {} recent releases; movie search: {}, tv search: {}",
-        latest.len(),
-        modes("movie-search"),
-        modes("tv-search")
-    ))
+    Ok(format!("OK — {} recent releases; movie search: {}, tv search: {}", latest.len(), modes("movie-search"), modes("tv-search")))
 }
 
 /// Turn a release's download link into something the torrent client can fetch. Sites whose
@@ -876,9 +865,8 @@ mod live {
                 added_at: None,
                 last_ok_at: None,
             };
-            let latest = tokio::time::timeout(Duration::from_secs(90), search(&http, &ix, &Query::default()))
-                .await
-                .unwrap_or_else(|_| Err(anyhow!("timed out")));
+            let latest =
+                tokio::time::timeout(Duration::from_secs(90), search(&http, &ix, &Query::default())).await.unwrap_or_else(|_| Err(anyhow!("timed out")));
             if crate::env("LIVE_QUICK").is_ok() {
                 let line = match &latest {
                     Ok(v) if v.is_empty() => "EMPTY".to_string(),
@@ -889,9 +877,14 @@ mod live {
                 continue;
             }
             let movie = search(&http, &ix, &Query { kind: QueryKind::Movie, q: Some("Inception 2010".into()), ..Default::default() }).await;
-            let tv = search(&http, &ix, &Query { kind: QueryKind::Tv, q: Some("The Office".into()), season: Some(2), episode: Some(1), ..Default::default() }).await;
+            let tv =
+                search(&http, &ix, &Query { kind: QueryKind::Tv, q: Some("The Office".into()), season: Some(2), episode: Some(1), ..Default::default() }).await;
             let show = |r: &anyhow::Result<Vec<Release>>| match r {
-                Ok(v) => format!("{} results{}", v.len(), v.first().map(|f| format!(" — e.g. {:?} {}B {}s {:?}", f.title, f.size, f.seeders, f.published)).unwrap_or_default()),
+                Ok(v) => format!(
+                    "{} results{}",
+                    v.len(),
+                    v.first().map(|f| format!(" — e.g. {:?} {}B {}s {:?}", f.title, f.size, f.seeders, f.published)).unwrap_or_default()
+                ),
                 Err(e) => format!("ERROR {e:#}"),
             };
             println!("{id}\n  latest: {}\n  movie:  {}\n  tv:     {}", show(&latest), show(&movie), show(&tv));

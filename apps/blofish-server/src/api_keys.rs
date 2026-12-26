@@ -76,12 +76,11 @@ pub async fn delete(db: &SqlitePool, id: i64) -> sqlx::Result<bool> {
 /// The user a key acts as, noting when it was used (at most once a minute).
 pub async fn user_for_key(db: &SqlitePool, key: &str) -> sqlx::Result<Option<User>> {
     let h = hash(key.trim());
-    let user: Option<User> = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.created_at FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.key_hash = ?",
-    )
-    .bind(&h)
-    .fetch_optional(db)
-    .await?;
+    let user: Option<User> =
+        sqlx::query_as("SELECT u.id, u.username, u.role, u.created_at FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.key_hash = ?")
+            .bind(&h)
+            .fetch_optional(db)
+            .await?;
     if user.is_some() {
         let minute_ago = db::from_now(chrono::Duration::minutes(-1));
         sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE key_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)")
@@ -129,9 +128,24 @@ mod tests {
 
     #[test]
     fn what_keys_may_do() {
-        for p in ["/api/movies", "/movies", "/movies/12", "/movies/12/trailer", "/series/3/trailer", "/series/3", "/episodes/9", "/artists", "/albums/4", "/albums/4/cover",
-            "/authors/2", "/books/7/cover", "/libraries", "/sync", "/events", "/img"]
-        {
+        for p in [
+            "/api/movies",
+            "/movies",
+            "/movies/12",
+            "/movies/12/trailer",
+            "/series/3/trailer",
+            "/series/3",
+            "/episodes/9",
+            "/artists",
+            "/albums/4",
+            "/albums/4/cover",
+            "/authors/2",
+            "/books/7/cover",
+            "/libraries",
+            "/sync",
+            "/events",
+            "/img",
+        ] {
             assert!(allowed(&Method::GET, p), "{p}");
         }
         for p in ["/settings", "/movies/12/releases", "/movies/12/search", "/users", "/keys", "/library/duplicates", "/indexers", "/movies/x"] {

@@ -114,8 +114,7 @@ pub struct TorrentInfo {
 
 impl TorrentInfo {
     pub fn is_finished(&self) -> bool {
-        matches!(self.state, TorrentState::Seeding | TorrentState::Completed)
-            || (self.progress >= 1.0 && self.state != TorrentState::Error)
+        matches!(self.state, TorrentState::Seeding | TorrentState::Completed) || (self.progress >= 1.0 && self.state != TorrentState::Error)
     }
 }
 
@@ -171,10 +170,7 @@ impl TorrentClient {
         Self {
             base: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.to_string(),
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .expect("reqwest client"),
+            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build().expect("reqwest client"),
         }
     }
 
@@ -188,9 +184,7 @@ impl TorrentClient {
             return Ok(resp);
         }
         let text = resp.text().await.unwrap_or_default();
-        let message = serde_json::from_str::<ApiError>(&text)
-            .map(|e| e.error)
-            .unwrap_or(text);
+        let message = serde_json::from_str::<ApiError>(&text).map(|e| e.error).unwrap_or(text);
         Err(ClientError::Api { status: status.as_u16(), message })
     }
 
@@ -218,14 +212,7 @@ impl TorrentClient {
     }
 
     pub async fn add(&self, req: &AddTorrent) -> Result<TorrentInfo, ClientError> {
-        let r = self
-            .http
-            .post(self.url("/torrents"))
-            .bearer_auth(&self.api_key)
-            .timeout(std::time::Duration::from_secs(120))
-            .json(req)
-            .send()
-            .await?;
+        let r = self.http.post(self.url("/torrents")).bearer_auth(&self.api_key).timeout(std::time::Duration::from_secs(120)).json(req).send().await?;
         Ok(Self::check(r).await?.json().await?)
     }
 
@@ -240,13 +227,7 @@ impl TorrentClient {
     }
 
     pub async fn remove(&self, hash: &str, delete_files: bool) -> Result<(), ClientError> {
-        let r = self
-            .http
-            .delete(self.url(&format!("/torrents/{hash}")))
-            .query(&[("delete_files", delete_files)])
-            .bearer_auth(&self.api_key)
-            .send()
-            .await?;
+        let r = self.http.delete(self.url(&format!("/torrents/{hash}"))).query(&[("delete_files", delete_files)]).bearer_auth(&self.api_key).send().await?;
         Self::check(r).await.map(|_| ())
     }
 

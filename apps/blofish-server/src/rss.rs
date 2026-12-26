@@ -11,7 +11,7 @@ use crate::indexers::{self, Query, Release};
 use crate::library::{self, EpisodeRow, MovieRow, QualityProfile, SeriesRow};
 use crate::music;
 use crate::parser;
-use crate::search::{self, episode_wanted, GrabTarget};
+use crate::search::{self, GrabTarget, episode_wanted};
 use crate::state::AppState;
 use futures::future::join_all;
 use std::collections::{HashMap, HashSet};
@@ -23,12 +23,8 @@ pub async fn sync(state: &AppState) -> anyhow::Result<String> {
     }
     let q = Query::default();
     let results = join_all(ixs.iter().map(|ix| indexers::search(&state.db, &state.http, ix, &q))).await;
-    let seen: HashSet<String> = sqlx::query_scalar::<_, Option<String>>("SELECT guid FROM downloads")
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .flatten()
-        .collect();
+    let seen: HashSet<String> =
+        sqlx::query_scalar::<_, Option<String>>("SELECT guid FROM downloads").fetch_all(&state.db).await?.into_iter().flatten().collect();
     let releases: Vec<Release> = results.into_iter().flatten().flatten().filter(|r| !seen.contains(&r.guid)).collect();
     let total = releases.len();
 
@@ -144,9 +140,20 @@ pub async fn sync(state: &AppState) -> anyhow::Result<String> {
 }
 
 /// Wanted books and audiobooks: every new release is tried against each.
-async fn sync_books(state: &AppState, releases: &[Release], profiles: &HashMap<i64, QualityProfile>, bl: &decision::Blocklist, min_seeders: i64) -> anyhow::Result<usize> {
+async fn sync_books(
+    state: &AppState,
+    releases: &[Release],
+    profiles: &HashMap<i64, QualityProfile>,
+    bl: &decision::Blocklist,
+    min_seeders: i64,
+) -> anyhow::Result<usize> {
     let busy: HashSet<i64> = crate::books::downloading_book_ids(&state.db).await?.into_iter().collect();
-    let wanted: Vec<_> = crate::books::wanted_books(&state.db, false).await?.into_iter().chain(crate::books::wanted_books(&state.db, true).await?).filter(|(b, _)| !busy.contains(&b.id)).collect();
+    let wanted: Vec<_> = crate::books::wanted_books(&state.db, false)
+        .await?
+        .into_iter()
+        .chain(crate::books::wanted_books(&state.db, true).await?)
+        .filter(|(b, _)| !busy.contains(&b.id))
+        .collect();
     let mut grabbed = 0;
     for (book, author) in &wanted {
         let Some(profile) = profiles.get(&author.quality_profile_id) else { continue };
@@ -176,7 +183,13 @@ async fn sync_books(state: &AppState, releases: &[Release], profiles: &HashMap<i
 }
 
 /// Wanted albums: a release is tried against the albums of the artist its name starts with.
-async fn sync_albums(state: &AppState, releases: &[Release], profiles: &HashMap<i64, QualityProfile>, bl: &decision::Blocklist, min_seeders: i64) -> anyhow::Result<usize> {
+async fn sync_albums(
+    state: &AppState,
+    releases: &[Release],
+    profiles: &HashMap<i64, QualityProfile>,
+    bl: &decision::Blocklist,
+    min_seeders: i64,
+) -> anyhow::Result<usize> {
     let wanted = music::wanted_albums(&state.db, false).await?.into_iter().chain(music::wanted_albums(&state.db, true).await?);
     let busy: HashSet<i64> = music::downloading_album_ids(&state.db).await?.into_iter().collect();
     let mut by_album: HashMap<i64, (music::AlbumRow, music::ArtistRow, music::AlbumFiles)> = HashMap::new();

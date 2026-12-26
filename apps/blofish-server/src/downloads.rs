@@ -68,14 +68,11 @@ async fn set_status(state: &AppState, id: i64, status: &str, error: Option<&str>
 /// One pass of the download monitor. Returns a short summary for the task list.
 pub async fn process(state: &AppState) -> anyhow::Result<String> {
     let rows: Vec<DownloadRow> =
-        sqlx::query_as("SELECT * FROM downloads WHERE status IN ('queued', 'downloading', 'importing') ORDER BY id")
-            .fetch_all(&state.db)
-            .await?;
+        sqlx::query_as("SELECT * FROM downloads WHERE status IN ('queued', 'downloading', 'importing') ORDER BY id").fetch_all(&state.db).await?;
     if rows.is_empty() {
         return Ok("nothing in queue".into());
     }
-    let torrents: HashMap<String, TorrentInfo> =
-        state.torrent().await.list(None).await?.into_iter().map(|t| (t.info_hash.clone(), t)).collect();
+    let torrents: HashMap<String, TorrentInfo> = state.torrent().await.list(None).await?.into_iter().map(|t| (t.info_hash.clone(), t)).collect();
     let (mut imported, mut failed) = (0, 0);
     for dl in rows {
         let Some(t) = torrents.get(&dl.info_hash) else {
@@ -116,13 +113,15 @@ pub async fn process(state: &AppState) -> anyhow::Result<String> {
 
 async fn label(state: &AppState, dl: &DownloadRow) -> String {
     if let Some(id) = dl.movie_id
-        && let Ok(m) = crate::library::movie_row(&state.db, id).await {
-            return m.display();
-        }
+        && let Ok(m) = crate::library::movie_row(&state.db, id).await
+    {
+        return m.display();
+    }
     if let Some(id) = dl.series_id
-        && let Ok(s) = crate::library::series_row(&state.db, id).await {
-            return s.title;
-        }
+        && let Ok(s) = crate::library::series_row(&state.db, id).await
+    {
+        return s.title;
+    }
     if let Some(id) = dl.artist_id
         && let Ok(a) = crate::music::artist_row(&state.db, id).await
     {
@@ -184,11 +183,7 @@ pub fn retry_search(state: &AppState, dl: &DownloadRow) {
         } else if let Some(series_id) = dl.series_id {
             let eps = dl.episode_ids();
             let season = crate::parser::parse(&dl.title).season.map(|s| s as i64);
-            let scope = if eps.len() == 1 {
-                TvScope { season: None, episode_id: Some(eps[0]) }
-            } else {
-                TvScope { season, episode_id: None }
-            };
+            let scope = if eps.len() == 1 { TvScope { season: None, episode_id: Some(eps[0]) } } else { TvScope { season, episode_id: None } };
             search::search_series(&state, series_id, scope, Source::Auto).await.map(|(_, m)| m)
         } else if let Some(album_id) = dl.album_ids().first().copied() {
             search::search_album(&state, album_id, Source::Auto).await.map(|(_, m)| m)

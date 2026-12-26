@@ -48,12 +48,7 @@ pub fn router(state: AppState) -> Router {
 
 async fn auth(State(st): State<AppState>, req: Request, next: Next) -> Result<Response, AppError> {
     if let Some(key) = &st.api_key {
-        let ok = req
-            .headers()
-            .get(AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(logic::bearer_token)
-            .is_some_and(|t| logic::token_matches(key, t));
+        let ok = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(logic::bearer_token).is_some_and(|t| logic::token_matches(key, t));
         if !ok {
             return Err(AppError::unauthorized());
         }
@@ -78,19 +73,13 @@ struct ListQuery {
     category: Option<String>,
 }
 
-async fn list(
-    State(st): State<AppState>,
-    q: Result<Query<ListQuery>, QueryRejection>,
-) -> Result<Json<Vec<TorrentInfo>>, AppError> {
+async fn list(State(st): State<AppState>, q: Result<Query<ListQuery>, QueryRejection>) -> Result<Json<Vec<TorrentInfo>>, AppError> {
     let Query(q) = q.map_err(|e| AppError::bad_request(e.body_text()))?;
     let cat = q.category.as_deref().filter(|c| !c.is_empty());
     Ok(Json(st.engine.list(cat)))
 }
 
-async fn add(
-    State(st): State<AppState>,
-    body: Result<Json<AddTorrent>, JsonRejection>,
-) -> Result<Json<TorrentInfo>, AppError> {
+async fn add(State(st): State<AppState>, body: Result<Json<AddTorrent>, JsonRejection>) -> Result<Json<TorrentInfo>, AppError> {
     let Json(req) = body.map_err(|e| AppError::bad_request(e.body_text()))?;
     Ok(Json(st.engine.add(req).await?))
 }
@@ -116,11 +105,7 @@ struct DeleteQuery {
     delete_files: bool,
 }
 
-async fn delete(
-    State(st): State<AppState>,
-    Path(hash): Path<String>,
-    q: Result<Query<DeleteQuery>, QueryRejection>,
-) -> Result<StatusCode, AppError> {
+async fn delete(State(st): State<AppState>, Path(hash): Path<String>, q: Result<Query<DeleteQuery>, QueryRejection>) -> Result<StatusCode, AppError> {
     let Query(q) = q.map_err(|e| AppError::bad_request(e.body_text()))?;
     st.engine.delete(&hash_param(&hash)?, q.delete_files).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -130,10 +115,7 @@ async fn get_settings(State(st): State<AppState>) -> Json<DaemonSettings> {
     Json(st.engine.settings())
 }
 
-async fn put_settings(
-    State(st): State<AppState>,
-    body: Result<Json<DaemonSettings>, JsonRejection>,
-) -> Result<Json<DaemonSettings>, AppError> {
+async fn put_settings(State(st): State<AppState>, body: Result<Json<DaemonSettings>, JsonRejection>) -> Result<Json<DaemonSettings>, AppError> {
     let Json(s) = body.map_err(|e| AppError::bad_request(e.body_text()))?;
     Ok(Json(st.engine.update_settings(s)?))
 }

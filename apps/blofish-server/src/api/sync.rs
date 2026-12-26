@@ -10,7 +10,7 @@
 use crate::api_keys::{self, ApiKey};
 use crate::auth::Admin;
 use crate::changes;
-use crate::error::{bad, AppError, AppResult};
+use crate::error::{AppError, AppResult, bad};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -77,7 +77,12 @@ async fn sync(State(s): State<AppState>, _a: Admin, Query(q): Query<Since>) -> A
 /// change (data: a LibraryChange; the event id is its seq), and `reset` (data `{"seq": n}`)
 /// when the client is too far behind and must fetch the whole library again. Resumes after the
 /// `Last-Event-ID` header (browsers send it when reconnecting) or `?since=`.
-async fn events(State(s): State<AppState>, _a: Admin, headers: HeaderMap, Query(q): Query<Since>) -> AppResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+async fn events(
+    State(s): State<AppState>,
+    _a: Admin,
+    headers: HeaderMap,
+    Query(q): Query<Since>,
+) -> AppResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let resume = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).or(q.since);
     let (latest, pruned) = changes::position(&s.db).await?;
     let (from, reset) = match resume {

@@ -13,7 +13,7 @@
 //! own requests (some check more than cookies), that host is fetched through FlareSolverr for a
 //! while.
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use reqwest::cookie::Jar;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -60,13 +60,7 @@ pub fn user_agent_for(url: &str) -> Option<String> {
 
 /// Direct requests to this host recently failed even with clearance: go through FlareSolverr.
 pub fn proxy_only(url: &str) -> bool {
-    HOSTS
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|m| m.get(&host_of(url)))
-        .and_then(|h| h.proxy_only_until)
-        .is_some_and(|t| t > Instant::now())
+    HOSTS.lock().unwrap().as_ref().and_then(|m| m.get(&host_of(url))).and_then(|h| h.proxy_only_until).is_some_and(|t| t > Instant::now())
 }
 
 pub fn mark_proxy_only(url: &str) {
@@ -82,15 +76,8 @@ pub fn is_challenge(status: reqwest::StatusCode, headers: &reqwest::header::Head
     }
     let server = headers.get(reqwest::header::SERVER).and_then(|s| s.to_str().ok()).unwrap_or("").to_ascii_lowercase();
     let head = &body[..body.len().min(20_000)];
-    const MARKERS: &[&str] = &[
-        "cf-chl",
-        "cf_chl_opt",
-        "challenge-platform",
-        "Just a moment...",
-        "Attention Required! | Cloudflare",
-        "DDoS-Guard",
-        "ddos-guard/js-challenge",
-    ];
+    const MARKERS: &[&str] =
+        &["cf-chl", "cf_chl_opt", "challenge-platform", "Just a moment...", "Attention Required! | Cloudflare", "DDoS-Guard", "ddos-guard/js-challenge"];
     MARKERS.iter().any(|m| head.contains(m)) || ((server.contains("cloudflare") || server.contains("ddos-guard")) && status != 429)
 }
 
@@ -209,8 +196,8 @@ pub async fn test(url: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reqwest::header::{HeaderMap, HeaderValue, SERVER};
     use reqwest::StatusCode;
+    use reqwest::header::{HeaderMap, HeaderValue, SERVER};
 
     #[test]
     fn detects_challenges() {

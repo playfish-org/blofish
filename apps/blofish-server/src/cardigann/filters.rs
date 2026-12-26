@@ -81,10 +81,7 @@ fn apply_one(name: &str, args: &[String], data: String) -> anyhow::Result<String
         }
         "validate" => {
             let allowed: Vec<String> = arg(args, 0).split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
-            data.split(|c: char| !c.is_alphanumeric())
-                .filter(|w| allowed.contains(&w.to_lowercase()))
-                .collect::<Vec<_>>()
-                .join(", ")
+            data.split(|c: char| !c.is_alphanumeric()).filter(|w| allowed.contains(&w.to_lowercase())).collect::<Vec<_>>().join(", ")
         }
         // debugging helpers and row-level filters are no-ops on values
         "strdump" | "hexdump" | "andmatch" => data,
@@ -115,12 +112,8 @@ pub fn regex(pattern: &str) -> anyhow::Result<Arc<fancy_regex::Regex>> {
         .replace(r"\p{IsHangulSyllables}", r"\p{Hangul}")
         .replace(r"\p{IsHiragana}", r"\p{Hiragana}")
         .replace(r"\p{IsKatakana}", r"\p{Katakana}");
-    let re = Arc::new(
-        fancy_regex::RegexBuilder::new(&translated)
-            .backtrack_limit(1_000_000)
-            .build()
-            .map_err(|e| anyhow::anyhow!("bad regex {pattern:?}: {e}"))?,
-    );
+    let re =
+        Arc::new(fancy_regex::RegexBuilder::new(&translated).backtrack_limit(1_000_000).build().map_err(|e| anyhow::anyhow!("bad regex {pattern:?}: {e}"))?);
     REGEX_CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(pattern.to_string(), re.clone());
     Ok(re)
 }
@@ -180,9 +173,8 @@ fn strip_diacritics(s: &str) -> String {
 
 /// "1.5 GB", "700 MiB", "1,234.5 MB", "4.2 ГБ", "123456" → bytes (binary multiples, like Prowlarr).
 pub fn parse_size(s: &str) -> Option<i64> {
-    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r"(?i)([\d][\d.,\s]*)\s*(bytes?|[kmgtp]i?b|[kmgtp]o|[кмгт]?б|b)?(?:[^a-zа-я]|$)").unwrap()
-    });
+    static RE: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)([\d][\d.,\s]*)\s*(bytes?|[kmgtp]i?b|[kmgtp]o|[кмгт]?б|b)?(?:[^a-zа-я]|$)").unwrap());
     let s = s.replace('\u{a0}', " ");
     let c = RE.captures(s.trim())?;
     let num = parse_decimal(c.get(1)?.as_str())?;
@@ -205,7 +197,7 @@ fn parse_decimal(raw: &str) -> Option<f64> {
     let s = s.trim_end_matches(['.', ',']);
     let normalized = match (s.rfind(','), s.rfind('.')) {
         (Some(c), Some(d)) if c > d => s.replace('.', "").replace(',', "."), // 1.234,5
-        (Some(_), Some(_)) => s.replace(',', ""),                             // 1,234.5
+        (Some(_), Some(_)) => s.replace(',', ""),                            // 1,234.5
         (Some(c), None) => {
             let decimals = s.len() - c - 1;
             if s.matches(',').count() == 1 && decimals != 3 { s.replace(',', ".") } else { s.replace(',', "") }
@@ -240,7 +232,7 @@ pub fn parse_layout(data: &str, layout: &str) -> Option<DateTime<Utc>> {
 }
 
 fn parse_with(data: &str, fmt: &str) -> Option<DateTime<Utc>> {
-    use chrono::format::{parse, Parsed, StrftimeItems};
+    use chrono::format::{Parsed, StrftimeItems, parse};
     let mut p = Parsed::new();
     parse(&mut p, data, StrftimeItems::new(fmt)).ok()?;
     let now = Utc::now();
@@ -442,9 +434,10 @@ pub fn from_unknown(raw: &str) -> Option<DateTime<Utc>> {
         }
     }
     if (lower.contains("ago") || lower.contains("now") || lower.ends_with(" min") || lower.ends_with(" mins"))
-        && let Some(d) = time_ago(&lower) {
-            return Some(d);
-        }
+        && let Some(d) = time_ago(&lower)
+    {
+        return Some(d);
+    }
     // strip ordinals: 1st 2nd 3rd 4th
     static ORD: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)\b(\d{1,2})(st|nd|rd|th)\b").unwrap());
     let cleaned = ORD.replace_all(s, "$1").replace(['\u{a0}'], " ");

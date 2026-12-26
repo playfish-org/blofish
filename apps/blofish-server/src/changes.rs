@@ -54,10 +54,8 @@ pub async fn sync(db: &SqlitePool, since: Option<i64>) -> sqlx::Result<SyncPage>
 pub async fn prune(db: &SqlitePool) -> anyhow::Result<String> {
     let cutoff = (chrono::Utc::now() - chrono::Duration::days(KEEP_DELETED_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut tx = db.begin().await?;
-    let top: Option<i64> = sqlx::query_scalar("SELECT MAX(seq) FROM library_changes WHERE deleted = 1 AND changed_at < ?")
-        .bind(&cutoff)
-        .fetch_one(&mut *tx)
-        .await?;
+    let top: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(seq) FROM library_changes WHERE deleted = 1 AND changed_at < ?").bind(&cutoff).fetch_one(&mut *tx).await?;
     let Some(top) = top else { return Ok("nothing to forget".into()) };
     let gone = sqlx::query("DELETE FROM library_changes WHERE deleted = 1 AND changed_at < ?").bind(&cutoff).execute(&mut *tx).await?.rows_affected();
     sqlx::query("UPDATE library_change_seq SET pruned = MAX(pruned, ?) WHERE id = 1").bind(top).execute(&mut *tx).await?;
@@ -82,12 +80,8 @@ mod tests {
     #[tokio::test]
     async fn log() {
         let db = crate::db::test_pool().await;
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO root_folders (path, media_type, library_id) VALUES ('/m', 'movie', 1) RETURNING id",
-        )
-        .fetch_one(&db)
-        .await
-        .unwrap();
+        let id: i64 =
+            sqlx::query_scalar("INSERT INTO root_folders (path, media_type, library_id) VALUES ('/m', 'movie', 1) RETURNING id").fetch_one(&db).await.unwrap();
         let start = sync(&db, None).await.unwrap();
         assert!(start.reset);
 
