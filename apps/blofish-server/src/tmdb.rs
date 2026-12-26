@@ -31,12 +31,16 @@ fn base() -> String {
 }
 pub const POSTER: &str = "https://image.tmdb.org/t/p/w500";
 pub const BACKDROP: &str = "https://image.tmdb.org/t/p/w1280";
+pub const STILL: &str = "https://image.tmdb.org/t/p/w780";
 
 pub fn poster(path: &Option<String>) -> Option<String> {
     path.as_ref().filter(|p| !p.is_empty()).map(|p| format!("{POSTER}{p}"))
 }
 pub fn backdrop(path: &Option<String>) -> Option<String> {
     path.as_ref().filter(|p| !p.is_empty()).map(|p| format!("{BACKDROP}{p}"))
+}
+pub fn still(path: &Option<String>) -> Option<String> {
+    path.as_ref().filter(|p| !p.is_empty()).map(|p| format!("{STILL}{p}"))
 }
 pub fn year_of(date: &Option<String>) -> Option<i64> {
     date.as_ref().and_then(|d| d.get(..4)).and_then(|y| y.parse().ok())
@@ -160,6 +164,8 @@ pub struct EpisodeInfo {
     #[serde(default)]
     pub overview: Option<String>,
     pub air_date: Option<String>,
+    #[serde(default)]
+    pub still_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

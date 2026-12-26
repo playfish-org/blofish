@@ -281,7 +281,7 @@ mod tests {
         EpisodeRow {
             id: episode, series_id: 1, season, episode, title: String::new(), overview: String::new(),
             air_date: Some("2020-01-01".into()), monitored: true, file_path: file.map(|_| "/x".into()), file_size: None,
-            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, absolute_number: Some(episode),
+            file_quality: file.map(Into::into), file_imported_at: None, last_search_at: None, absolute_number: Some(episode), still_url: None,
         }
     }
 

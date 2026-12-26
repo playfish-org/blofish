@@ -386,6 +386,8 @@ pub struct EpisodeRow {
     /// Counted across the regular seasons (anime); set when the series is refreshed.
     #[sqlx(default)]
     pub absolute_number: Option<i64>,
+    #[sqlx(default)]
+    pub still_url: Option<String>,
 }
 
 impl EpisodeRow {
@@ -452,6 +454,7 @@ pub fn episode_api(e: EpisodeRow, downloading: &[i64]) -> Episode {
         overview: e.overview,
         monitored: e.monitored,
         status,
+        still_url: e.still_url,
     }
 }
 
@@ -602,8 +605,8 @@ pub async fn refresh_series(state: &AppState, id: i64, initial: Option<(MonitorM
                 (None, None) => s.monitored && season.season_number > 0 && (season_monitored || season.season_number > max_known_season),
             };
             sqlx::query(
-                "INSERT INTO episodes (series_id, season, episode, title, overview, air_date, monitored) VALUES (?,?,?,?,?,?,?)
-                 ON CONFLICT(series_id, season, episode) DO UPDATE SET title = excluded.title, overview = excluded.overview, air_date = excluded.air_date",
+                "INSERT INTO episodes (series_id, season, episode, title, overview, air_date, monitored, still_url) VALUES (?,?,?,?,?,?,?,?)
+                 ON CONFLICT(series_id, season, episode) DO UPDATE SET title = excluded.title, overview = excluded.overview, air_date = excluded.air_date, still_url = excluded.still_url",
             )
             .bind(id)
             .bind(season.season_number)
@@ -612,6 +615,7 @@ pub async fn refresh_series(state: &AppState, id: i64, initial: Option<(MonitorM
             .bind(ep.overview.unwrap_or_default())
             .bind(air)
             .bind(monitored)
+            .bind(tmdb::still(&ep.still_path))
             .execute(&mut *tx)
             .await?;
         }
@@ -646,7 +650,7 @@ mod tests {
     fn absolute_numbers_map_to_seasons() {
         let ep = |id: i64, season: i64, episode: i64, abs: i64| EpisodeRow {
             id, series_id: 1, season, episode, title: String::new(), overview: String::new(), air_date: None, monitored: true,
-            file_path: None, file_size: None, file_quality: None, file_imported_at: None, last_search_at: None, absolute_number: Some(abs),
+            file_path: None, file_size: None, file_quality: None, file_imported_at: None, last_search_at: None, absolute_number: Some(abs), still_url: None,
         };
         // Season 1 has 12 episodes, so absolute 13 is S02E01.
         let eps: Vec<EpisodeRow> = (1..=12).map(|e| ep(e, 1, e, e)).chain((1..=12).map(|e| ep(100 + e, 2, e, 12 + e))).collect();
