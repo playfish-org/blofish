@@ -4,7 +4,7 @@
 //
 // The API client: typed calls to the Blofish server's endpoints.
 
-import type * as T from "./types";
+import type * as T from "@libfish/web/api/types";
 
 export class ApiError extends Error {
   readonly status: number;

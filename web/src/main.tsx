@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "./api/client";
 import { ToastProvider } from "./lib/toast";
 import App from "./App";
-import "./styles.css";
+import "@libfish/web/styles.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -7,11 +7,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { TorrentInfo } from "../api/types";
-import { Icons } from "../components/icons";
+import type { TorrentInfo } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { TorrentStateBadge } from "../components/status";
-import { Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, Progress, QueryView, SearchInput, Segmented } from "../components/ui";
-import { formatBytes, formatEta, formatPercent, formatSpeed } from "../lib/format";
+import { Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, Progress, QueryView, SearchInput, Segmented } from "@libfish/web/components/ui";
+import { formatBytes, formatEta, formatPercent, formatSpeed } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 type Filter = "all" | "active" | "downloading" | "seeding" | "paused" | "error";

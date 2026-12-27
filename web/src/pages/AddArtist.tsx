@@ -8,9 +8,9 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { AlbumMonitor, ArtistLookup, Library } from "../api/types";
-import { Badge, Button, EmptyState, Field, Loading, Modal, PageHeader, QueryView, SearchInput, Toggle, useDebounced } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import type { AlbumMonitor, ArtistLookup, Library } from "@libfish/web/api/types";
+import { Badge, Button, EmptyState, Field, Loading, Modal, PageHeader, QueryView, SearchInput, Toggle, useDebounced } from "@libfish/web/components/ui";
+import { formatBytes } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 /** "1991–", "1985–1991", "" */

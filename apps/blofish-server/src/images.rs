@@ -8,12 +8,12 @@
 //! plus what needs Blofish's database: which pictures the library shows (fetched ahead of time
 //! by the "Cache library pictures" task) and folder covers for album and book pages.
 
-use blofish_images::ImageCache;
+use libfish_images::ImageCache;
 use once_cell::sync::OnceCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use blofish_images::{Miss, Stats, allowed, key, response, snap};
+pub use libfish_images::{Miss, Stats, allowed, key, response, snap};
 
 static CACHE: OnceCell<ImageCache> = OnceCell::new();
 /// Cached pictures the library no longer uses go after this long unseen.
@@ -50,7 +50,7 @@ pub async fn clear() -> anyhow::Result<()> {
 /// A folder's cover at `width`, for `/api/albums/{id}/cover` and `/api/books/{id}/cover`.
 pub async fn folder_cover_response(dir: PathBuf, width: Option<u32>) -> crate::error::AppResult<axum::response::Response> {
     use crate::error::AppError;
-    let path = tokio::task::spawn_blocking(move || if dir.is_dir() { blofish_images::folder_cover(&dir) } else { None })
+    let path = tokio::task::spawn_blocking(move || if dir.is_dir() { libfish_images::folder_cover(&dir) } else { None })
         .await
         .map_err(|e| AppError::Internal(e.into()))?
         .ok_or(AppError::NotFound)?;

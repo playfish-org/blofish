@@ -10,13 +10,13 @@ import { LibraryPicker } from "./Libraries";
 import { useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Episode, GrabRequest, Release, SeriesDetail } from "../api/types";
-import { Icons } from "../components/icons";
+import type { Episode, GrabRequest, Release, SeriesDetail } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import InteractiveSearch from "../components/InteractiveSearch";
-import MediaHero from "../components/MediaHero";
+import MediaHero from "@libfish/web/components/MediaHero";
 import { MediaStatusBadge, QualityTag } from "../components/status";
-import { Badge, Button, ConfirmDialog, EmptyState, MonitorButton, Progress, QueryView, Toggle } from "../components/ui";
-import { episodeCode, formatBytes, formatDate } from "../lib/format";
+import { Badge, Button, ConfirmDialog, EmptyState, MonitorButton, Progress, QueryView, Toggle } from "@libfish/web/components/ui";
+import { episodeCode, formatBytes, formatDate } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { seriesCompletion } from "./SeriesList";
 

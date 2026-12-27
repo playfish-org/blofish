@@ -8,13 +8,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { BookDetail } from "../api/types";
-import { Icons } from "../components/icons";
+import type { BookDetail } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import InteractiveSearch from "../components/InteractiveSearch";
-import MediaHero from "../components/MediaHero";
+import MediaHero from "@libfish/web/components/MediaHero";
 import { QualityTag } from "../components/status";
-import { Badge, Button, QueryView, Toggle } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import { Badge, Button, QueryView, Toggle } from "@libfish/web/components/ui";
+import { formatBytes } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { bookLabel } from "./AuthorDetail";
 

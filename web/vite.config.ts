@@ -26,8 +26,12 @@ function mockApi(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === "mock" ? [mockApi()] : [])],
+  // @libfish/web is linked from the submodule (file:../libfish/web): kept at its node_modules path
+  // so its imports of React and the rest find this app's copies.
+  resolve: { preserveSymlinks: true },
   server: {
     port: 5173,
+    fs: { allow: [".", "../libfish/web"] },
     proxy:
       mode === "mock"
         ? undefined

@@ -7,11 +7,11 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { AuthStatus, User } from "../api/types";
+import type { AuthStatus, User } from "@libfish/web/api/types";
 import { AUTH_KEY } from "../lib/auth";
-import { BlofishMark } from "../components/icons";
-import { Button } from "../components/ui";
-import { errorMessage } from "../lib/format";
+import { BlofishMark } from "@libfish/web/components/icons";
+import { Button } from "@libfish/web/components/ui";
+import { errorMessage } from "@libfish/web/lib/format";
 
 export default function AuthPage({ setup, plexSignIn }: { setup: boolean; plexSignIn: boolean }) {
   const qc = useQueryClient();

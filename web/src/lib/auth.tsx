@@ -5,7 +5,7 @@
 // Sign-in state for the web app: provider and hook for the current user.
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { User } from "../api/types";
+import type { User } from "@libfish/web/api/types";
 
 interface AuthCtx {
   user: User;

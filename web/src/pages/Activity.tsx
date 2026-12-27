@@ -8,11 +8,11 @@ import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { HistoryEvent, QueueItem, SearchItem, SeedItem } from "../api/types";
-import { Icons } from "../components/icons";
+import type { HistoryEvent, QueueItem, SearchItem, SeedItem } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { DownloadStatusBadge, QualityTag } from "../components/status";
-import { Badge, ConfirmDialog, EmptyState, PageHeader, Pagination, Progress, QueryView, Spinner, Tabs, type Tone } from "../components/ui";
-import { formatBytes, formatDateTime, formatEta, formatPercent, formatRelative, formatSpeed } from "../lib/format";
+import { Badge, ConfirmDialog, EmptyState, PageHeader, Pagination, Progress, QueryView, Spinner, Tabs, type Tone } from "@libfish/web/components/ui";
+import { formatBytes, formatDateTime, formatEta, formatPercent, formatRelative, formatSpeed } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 type Tab = "queue" | "history" | "blocklist";

@@ -8,11 +8,11 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { MediaRequest, RequestStatus } from "../api/types";
+import type { MediaRequest, RequestStatus } from "@libfish/web/api/types";
 import { RequestStatusBadge } from "../components/status";
-import { Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, Poster, QueryView, Segmented } from "../components/ui";
+import { Button, ConfirmDialog, EmptyState, Field, Modal, PageHeader, Poster, QueryView, Segmented } from "@libfish/web/components/ui";
 import { useAuth } from "../lib/auth";
-import { formatDate, formatRelative, titleYear } from "../lib/format";
+import { formatDate, formatRelative, titleYear } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 type Filter = RequestStatus | "all";

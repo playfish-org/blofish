@@ -8,17 +8,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { DiscoverDetail, MediaType, Person, ReleaseKind, WatchProvider } from "../api/types";
-import { Icons } from "../components/icons";
-import Shelf from "../components/Shelf";
+import type { DiscoverDetail, MediaType, Person, ReleaseKind, WatchProvider } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
+import Shelf from "@libfish/web/components/Shelf";
 import { DiscoverBadge, RequestStatusBadge } from "../components/status";
-import { Badge, Button, EmptyState, Poster, QueryView } from "../components/ui";
+import { Badge, Button, EmptyState, Poster, QueryView } from "@libfish/web/components/ui";
 import { useAuth } from "../lib/auth";
-import { formatDate } from "../lib/format";
+import { formatDate } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { DiscoverCard } from "./Discover";
 import { requestable, SeasonPicker, useRequest } from "../components/RequestDialog";
-import { img } from "../lib/images";
+import { img } from "@libfish/web/lib/images";
 
 // ---------- formatting helpers ----------
 

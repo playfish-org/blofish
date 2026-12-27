@@ -6,10 +6,10 @@
 
 import { useState } from "react";
 import { api } from "../api/client";
-import type { DiscoverDetail } from "../api/types";
-import { formatDate } from "../lib/format";
+import type { DiscoverDetail } from "@libfish/web/api/types";
+import { formatDate } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
-import { Badge, Button, Checkbox, Modal } from "./ui";
+import { Badge, Button, Checkbox, Modal } from "@libfish/web/components/ui";
 
 /** A season that is neither in the library nor already requested. */
 export const requestable = (s: DiscoverDetail["seasons"][number]) => !s.available && !s.requested;

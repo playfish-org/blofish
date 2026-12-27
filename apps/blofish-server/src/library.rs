@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
-pub use blofish_model::{Episode, EpisodeStatus, ListFacts, MediaFile, Movie, MovieStatus, RootFolder, SeasonGroup, Series, SeriesDetail};
+pub use libfish_model::{Episode, EpisodeStatus, ListFacts, MediaFile, Movie, MovieStatus, RootFolder, SeasonGroup, Series, SeriesDetail};
 
 // ------------------------------------------------------------------ profiles
 

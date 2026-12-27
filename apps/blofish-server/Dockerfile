@@ -8,7 +8,9 @@
 # Build from the workspace root:  docker build -f apps/blofish-server/Dockerfile -t blofish-server .
 
 FROM node:24-slim AS web
-WORKDIR /web
+# (@libfish/web comes from the libfish submodule: file:../libfish/web.)
+COPY libfish/web /app/libfish/web
+WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
@@ -20,7 +22,7 @@ ARG BLOFISH_TMDB_API_KEY=""
 ENV BLOFISH_TMDB_API_KEY=${BLOFISH_TMDB_API_KEY}
 WORKDIR /src
 COPY . .
-COPY --from=web /web/dist web/dist
+COPY --from=web /app/web/dist web/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p blofish-server \

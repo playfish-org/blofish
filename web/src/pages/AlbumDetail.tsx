@@ -8,13 +8,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { AlbumDetail, Track } from "../api/types";
-import { Icons } from "../components/icons";
+import type { AlbumDetail, Track } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import InteractiveSearch from "../components/InteractiveSearch";
-import MediaHero from "../components/MediaHero";
+import MediaHero from "@libfish/web/components/MediaHero";
 import { AlbumStatusBadge, QualityTag } from "../components/status";
-import { Badge, Button, EmptyState, QueryView, Toggle } from "../components/ui";
-import { formatBytes, formatDate } from "../lib/format";
+import { Badge, Button, EmptyState, QueryView, Toggle } from "@libfish/web/components/ui";
+import { formatBytes, formatDate } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 /** 287000 → "4:47" */

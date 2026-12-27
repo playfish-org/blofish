@@ -5,11 +5,11 @@
 // Table of search results with a grab button for each release.
 
 import { useMemo, useState } from "react";
-import type { Release } from "../api/types";
-import { formatBytes, formatRelative } from "../lib/format";
-import { Icons } from "./icons";
+import type { Release } from "@libfish/web/api/types";
+import { formatBytes, formatRelative } from "@libfish/web/lib/format";
+import { Icons } from "@libfish/web/components/icons";
 import { QualityTag } from "./status";
-import { Button, EmptyState } from "./ui";
+import { Button, EmptyState } from "@libfish/web/components/ui";
 
 type SortKey = "default" | "seeders" | "size" | "age";
 

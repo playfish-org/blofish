@@ -8,8 +8,8 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { CatalogEntry, Indexer, IndexerInput, TestResult } from "../api/types";
-import { Icons } from "../components/icons";
+import type { CatalogEntry, Indexer, IndexerInput, TestResult } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { displayValue, initialSettings, SettingControl, type SettingValues } from "../components/IndexerSettings";
 import {
   Badge,
@@ -26,8 +26,8 @@ import {
   Segmented,
   Spinner,
   Toggle,
-} from "../components/ui";
-import { errorMessage, formatDate, formatRelative, isFuture } from "../lib/format";
+} from "@libfish/web/components/ui";
+import { errorMessage, formatDate, formatRelative, isFuture } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
 

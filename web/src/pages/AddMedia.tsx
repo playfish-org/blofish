@@ -8,9 +8,9 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { DiscoverItem, Library, MediaType, MonitorOption } from "../api/types";
-import { Button, Checkbox, EmptyState, Field, Loading, Modal, PageHeader, Poster, QueryView, SearchInput, Toggle, useDebounced } from "../components/ui";
-import { formatBytes, titleYear } from "../lib/format";
+import type { DiscoverItem, Library, MediaType, MonitorOption } from "@libfish/web/api/types";
+import { Button, Checkbox, EmptyState, Field, Loading, Modal, PageHeader, Poster, QueryView, SearchInput, Toggle, useDebounced } from "@libfish/web/components/ui";
+import { formatBytes, titleYear } from "@libfish/web/lib/format";
 import { useLibraries } from "../lib/libraries";
 import { useApiMutation } from "../lib/mutation";
 

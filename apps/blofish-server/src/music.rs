@@ -24,7 +24,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
-pub use blofish_model::{Album, AlbumDetail, AlbumStatus, Artist, ArtistDetail, Track};
+pub use libfish_model::{Album, AlbumDetail, AlbumStatus, Artist, ArtistDetail, Track};
 
 /// Track lists older than this are fetched again by the nightly refresh.
 const TRACKS_MAX_AGE_DAYS: i64 = 30;

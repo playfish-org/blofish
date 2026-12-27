@@ -8,12 +8,12 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Author, Library } from "../api/types";
-import { Icons } from "../components/icons";
+import type { Author, Library } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import ScanFoldersButton from "../components/ScanFoldersButton";
-import { EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "../components/ui";
-import { formatBytes, formatDate } from "../lib/format";
-import { ListControls, SortTh, useListView, type ListConfig } from "../lib/listView";
+import { EmptyState, PageHeader, Poster, QueryView, SearchInput, Segmented } from "@libfish/web/components/ui";
+import { formatBytes, formatDate } from "@libfish/web/lib/format";
+import { ListControls, SortTh, useListView, type ListConfig } from "@libfish/web/lib/listView";
 import { useViewMode } from "../lib/useViewMode";
 import { libraryPath } from "../lib/libraries";
 

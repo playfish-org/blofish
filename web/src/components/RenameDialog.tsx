@@ -7,11 +7,11 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { LibraryKind, RenameOutcome, RenamePlan } from "../api/types";
+import type { LibraryKind, RenameOutcome, RenamePlan } from "@libfish/web/api/types";
 import { useApiMutation } from "../lib/mutation";
 import { useToast } from "../lib/toast";
-import { Icons } from "./icons";
-import { Button, Checkbox, Modal } from "./ui";
+import { Icons } from "@libfish/web/components/icons";
+import { Button, Checkbox, Modal } from "@libfish/web/components/ui";
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 /** `p` relative to `dir` when inside it ("Season 01/Show - S01E01.mkv"), else its file name. */

@@ -2,16 +2,17 @@
 # Blofish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
-# Rust workspace manifest: member crates, shared package settings and dependencies.
+# Rust workspace for Blofish; the shared crates come from the libfish submodule.
 
 [workspace]
 resolver = "2"
-members = ["crates/torrent-api", "crates/blofish-model", "crates/blofish-images", "crates/blofish-client", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount", "apps/playfish-server"]
+members = ["crates/torrent-api", "apps/blofish-torrent", "apps/blofish-server", "apps/blofish-mount"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license-file = "LICENSE"
+publish = false
 
 [workspace.dependencies]
 anyhow = "1"
@@ -26,9 +27,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 chrono = { version = "0.4", features = ["serde"] }
 torrent-api = { path = "crates/torrent-api" }
-blofish-model = { path = "crates/blofish-model" }
-blofish-images = { path = "crates/blofish-images" }
-blofish-client = { path = "crates/blofish-client" }
+libfish-model = { path = "libfish/crates/libfish-model" }
+libfish-images = { path = "libfish/crates/libfish-images" }
 
 [profile.release]
 lto = "thin"

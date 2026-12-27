@@ -5,8 +5,8 @@
 // Form controls for the per-site settings of a built-in indexer definition.
 
 import type { ReactNode } from "react";
-import type { CatalogEntry, DefinitionSetting, SettingValue } from "../api/types";
-import { Checkbox, Field } from "./ui";
+import type { CatalogEntry, DefinitionSetting, SettingValue } from "@libfish/web/api/types";
+import { Checkbox, Field } from "@libfish/web/components/ui";
 
 // Controls for the settings of a built-in site (a Cardigann definition from the catalog).
 

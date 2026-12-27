@@ -8,9 +8,9 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { AuthorLookup, BookMonitor, Library } from "../api/types";
-import { Button, EmptyState, Field, Loading, Modal, PageHeader, QueryView, SearchInput, Toggle, useDebounced } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import type { AuthorLookup, BookMonitor, Library } from "@libfish/web/api/types";
+import { Button, EmptyState, Field, Loading, Modal, PageHeader, QueryView, SearchInput, Toggle, useDebounced } from "@libfish/web/components/ui";
+import { formatBytes } from "@libfish/web/lib/format";
 import { profileKind } from "../lib/libraries";
 import { useApiMutation } from "../lib/mutation";
 

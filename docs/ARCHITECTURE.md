@@ -20,6 +20,9 @@ The React UI (`web/`) is built with Vite and embedded into the `blofish-server` 
 
 ## Contracts
 - `crates/torrent-api`: the daemon API types and the Rust client used by the server.
+- `libfish/` (a submodule, shared with Playfish): the library's data model as the API serves it
+  (`libfish-model`, which also writes the web app's TypeScript types), the picture cache
+  (`libfish-images`) and the shared web pieces (`@libfish/web`).
 - `docs/API.md`: the server HTTP API the UI uses.
 
 ## Server modules (`apps/blofish-server/src`)

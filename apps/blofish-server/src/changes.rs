@@ -8,7 +8,7 @@
 //! change of every title, episode, track, library and root folder, numbered in order. Other
 //! apps (Playfish) read it through GET /api/sync and GET /api/events to stay in step.
 
-use blofish_model::{LibraryChange, SyncPage};
+use libfish_model::{LibraryChange, SyncPage};
 use sqlx::SqlitePool;
 
 /// Changes sent in one page.
@@ -66,7 +66,7 @@ pub async fn prune(db: &SqlitePool) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blofish_model::ChangeEntity;
+    use libfish_model::ChangeEntity;
 
     #[test]
     fn resume() {

@@ -16,7 +16,7 @@ use crate::tmdb_details::Facts;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-pub use blofish_model::{KINDS, Library, Rule};
+pub use libfish_model::{KINDS, Library, Rule};
 
 /// Icons a library can use (names in the web app's icon set).
 pub const ICONS: &[&str] = &["movies", "tv", "music", "headphones", "book", "star", "kids", "cloud", "disc", "ticket", "tag", "pulse", "grid"];

@@ -2,7 +2,8 @@
 # Blofish: https://playfish.org
 # Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 #
-# Compose stack for Blofish, Playfish, the torrent daemon, the share mounter and FlareSolverr.
+# Compose stack for Blofish, its torrent daemon, the share mounter and FlareSolverr. (Playfish, which
+# plays the library, has its own repository and compose file.)
 
 # blofish on Unraid (or any Docker host).
 #
@@ -81,34 +82,6 @@ services:
       blofish-mount:
         condition: service_healthy
       flaresolverr:
-        condition: service_started
-    restart: unless-stopped
-
-  # Playfish: plays the library Blofish gathers (http://<host>:7980). On first visit it asks for
-  # Blofish's address (filled in below), an API key made in Blofish (Settings → Users → API keys)
-  # and a Blofish admin sign-in. It reads the media read-only, at the same paths Blofish uses.
-  # To convert video on a GPU, add docker-compose.gpu-intel.yml or docker-compose.gpu-nvidia.yml.
-  playfish:
-    image: playfish-server
-    build:
-      context: .
-      dockerfile: apps/playfish-server/Dockerfile
-      args:
-        # true: include the driver AMD GPUs need for converting video (about 150 MB). Intel's is
-        # always included (amd64), and NVIDIA's comes from the host.
-        AMD_GPU: ${PLAYFISH_AMD_GPU:-false}
-    container_name: playfish
-    user: "99:100"
-    environment:
-      PLAYFISH_BLOFISH_URL: http://blofish:7979
-    volumes:
-      - ${BLOFISH_APPDATA:-/mnt/user/appdata}/playfish:/config
-      - ${BLOFISH_DATA:-/mnt/user/data}:/data:ro
-      - ${BLOFISH_SHARES:-/var/lib/docker/blofish-shares}:/shares:ro,rslave
-    ports:
-      - "7980:7980"
-    depends_on:
-      blofish:
         condition: service_started
     restart: unless-stopped
 

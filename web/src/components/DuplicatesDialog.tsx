@@ -7,11 +7,11 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Duplicate, Library, MediaType } from "../api/types";
-import { errorMessage, formatBytes } from "../lib/format";
+import type { Duplicate, Library, MediaType } from "@libfish/web/api/types";
+import { errorMessage, formatBytes } from "@libfish/web/lib/format";
 import { useToast } from "../lib/toast";
-import { Icons } from "./icons";
-import { Badge, Button, Modal } from "./ui";
+import { Icons } from "@libfish/web/components/icons";
+import { Badge, Button, Modal } from "@libfish/web/components/ui";
 
 /** The duplicate copies of one media type (in one library's root folders, when given), as the
  *  last library scan found them. */

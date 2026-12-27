@@ -7,9 +7,9 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { TestResult } from "../api/types";
-import { Badge, Button, PageHeader, Progress, QueryView, Spinner } from "../components/ui";
-import { formatBytes, formatDateTime, formatInterval, formatRelative } from "../lib/format";
+import type { TestResult } from "@libfish/web/api/types";
+import { Badge, Button, PageHeader, Progress, QueryView, Spinner } from "@libfish/web/components/ui";
+import { formatBytes, formatDateTime, formatInterval, formatRelative } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 function Health({ name, result, to }: { name: string; result: TestResult | null; to: string }) {

@@ -5,7 +5,7 @@
 // The page shown for an address the app does not know.
 
 import { Link } from "react-router";
-import { EmptyState } from "../components/ui";
+import { EmptyState } from "@libfish/web/components/ui";
 
 export default function NotFound() {
   return (

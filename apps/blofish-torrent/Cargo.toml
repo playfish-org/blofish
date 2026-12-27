@@ -8,7 +8,8 @@
 name = "blofish-torrent"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
+publish.workspace = true
 description = "Headless BitTorrent daemon (librqbit) with a small REST API"
 
 [dependencies]

@@ -8,11 +8,11 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { WantedItem } from "../api/types";
-import { Icons } from "../components/icons";
+import type { WantedItem } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { QualityTag } from "../components/status";
-import { EmptyState, PageHeader, Pagination, QueryView, Tabs } from "../components/ui";
-import { formatDate } from "../lib/format";
+import { EmptyState, PageHeader, Pagination, QueryView, Tabs } from "@libfish/web/components/ui";
+import { formatDate } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 type Tab = "missing" | "cutoff";

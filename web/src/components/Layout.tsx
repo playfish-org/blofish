@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../lib/auth";
 import { libraryPath, useLibraries, visibleLibraries } from "../lib/libraries";
-import { Icons, BlofishMark } from "./icons";
+import { Icons, BlofishMark } from "@libfish/web/components/icons";
 
 interface NavItem { to: string; label: string; icon: ReactNode; admin?: boolean; count?: number }
 

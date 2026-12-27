@@ -8,21 +8,17 @@
     "dev:mock": "vite --mode mock",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview",
-    "dev:playfish": "vite -c vite.playfish.config.ts",
-    "build:playfish": "tsc -b && vite build -c vite.playfish.config.ts",
-    "test:playfish": "playwright test"
+    "preview": "vite preview"
   },
   "dependencies": {
+    "@libfish/web": "file:../libfish/web",
     "@tanstack/react-query": "^5.108.9",
-    "hls.js": "^1.7.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.8"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

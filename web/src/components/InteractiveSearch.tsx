@@ -6,10 +6,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { GrabRequest, Release } from "../api/types";
+import type { GrabRequest, Release } from "@libfish/web/api/types";
 import { useApiMutation } from "../lib/mutation";
 import ReleaseTable, { useGrabState } from "./ReleaseTable";
-import { Button, ErrorState, Loading, Modal } from "./ui";
+import { Button, ErrorState, Loading, Modal } from "@libfish/web/components/ui";
 
 /** Modal that runs an interactive search and lets the admin grab a specific release. */
 export default function InteractiveSearch({

@@ -8,10 +8,10 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { MusicAlbumInfo, MusicArtistInfo } from "../api/types";
-import { Icons } from "../components/icons";
-import MediaHero from "../components/MediaHero";
-import { Badge, Button, EmptyState, Poster, QueryView, type Tone } from "../components/ui";
+import type { MusicAlbumInfo, MusicArtistInfo } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
+import MediaHero from "@libfish/web/components/MediaHero";
+import { Badge, Button, EmptyState, Poster, QueryView, type Tone } from "@libfish/web/components/ui";
 import { useAuth } from "../lib/auth";
 import { useApiMutation } from "../lib/mutation";
 

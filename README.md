@@ -1,15 +1,12 @@
-# Blofish and Playfish
+# Blofish
 
-Two self-hosted apps for a home media library, from [playfish.org](https://playfish.org):
+One self-hosted app for your media library, from [playfish.org](https://playfish.org): it finds,
+downloads and organises films, series, music and books, in place of Seerr, Prowlarr, Radarr,
+Sonarr, Lidarr, Newtarr and qBittorrent. Its companion, [Playfish](https://playfish.org), plays
+the library (in the browser, on Android TV and Google TV, and on Apple TV).
 
-- **Blofish** finds, downloads and organises films, series, music and books. It's one app in
-  place of Seerr, Prowlarr, Radarr, Sonarr, Lidarr, Newtarr and qBittorrent.
-- **Playfish** plays that library: in a browser, on Android TV and Google TV, and on Apple TV.
-
-Both run as Docker containers (built for Unraid, fine anywhere Docker runs) and are written in
-Rust, with React web apps.
-
-## Blofish
+It runs as Docker containers (built for Unraid, fine anywhere Docker runs) and is written in
+Rust, with a React web app.
 
 ![Blofish's Movies library](docs/screenshots/blofish-movies.png)
 
@@ -29,29 +26,11 @@ Rust, with React web apps.
   folders, and tells Plex and Audiobookshelf when something new arrives.
 - **Network shares:** mounts NFS and SMB shares itself.
 
-## Playfish
-
-![Playfish's Home on a TV](docs/screenshots/playfish-home.jpg)
-
-![A library in Playfish's TV layout](docs/screenshots/playfish-movies.jpg)
-
-- **Plays everything:** a file plays as it is when the device can, else Playfish repackages or
-  converts it as it plays (NVIDIA, Intel or AMD GPUs, or the CPU).
-- **Watching:** subtitles, chapters, preview thumbnails on the timeline, Skip intro and Skip
-  credits, the next episode by itself, and it remembers where you were.
-- **People:** profiles with PINs, age limits and allowed libraries; watchlists, playlists and
-  ratings; Continue watching and Next up; a Home each profile arranges.
-- **On a TV:** a layout for across the room, driven with the remote. The Android TV app puts
-  Continue watching on the TV's home screen, takes voice search, and updates itself. There's an
-  Apple TV app too.
-- **Installable** as an app from the browser.
-
-Playfish reads the library from Blofish (with an API key) and keeps its own data: who watched
-what, profiles and settings.
-
 ## Run it
 
 ```sh
+git clone --recursive <this repository>
+cd blofish
 docker compose up -d --build
 ```
 
@@ -59,7 +38,6 @@ docker compose up -d --build
 |---|---|---|
 | `blofish` | 7979 | Blofish's web app and API |
 | `blofish-torrent` | 6881 | The BitTorrent client (its API is only for Blofish) |
-| `playfish` | 7980 | Playfish's web app, API and video conversion |
 | `blofish-mount` | none | Mounts the network shares from Blofish's Settings → Storage |
 | `blofish-flaresolverr` | none | Gets past Cloudflare checks for indexers that need it |
 
@@ -75,14 +53,11 @@ docker compose up -d --build
 6. Optional: **Settings → Media servers** with Plex's address and token, so Plex refreshes after
    each import.
 
-**Playfish** at `http://<server>:7980`: in Blofish, make a key under Settings → Users → API keys,
-then give Playfish Blofish's address, the key and a Blofish admin account. To convert video on a
-GPU, start it with `docker-compose.gpu-nvidia.yml` or `docker-compose.gpu-intel.yml` as well.
-The TV apps are in [apps/playfish-androidtv](apps/playfish-androidtv/README.md) and
-[apps/playfish-tvos](apps/playfish-tvos/README.md).
+**Playfish** plays the library: in Blofish, make a key for it under Settings → Users → API keys,
+then set Playfish up from its own repository.
 
 **Volumes:** Blofish and the torrent client mount the same share at `/data`, so imports can
-hardlink (instant, no extra space, and seeding carries on). Playfish mounts it read-only.
+hardlink (instant, no extra space, and seeding carries on).
 
 **Built-in TMDB key:** put `BLOFISH_TMDB_API_KEY=<your key>` in `.env` before
 `docker compose up --build` and it's compiled into Blofish, so nobody has to enter one. A key
@@ -91,6 +66,8 @@ entered in Settings still wins. Keep `.env` out of git (it is).
 ## Develop
 
 ```sh
+git submodule update --init        # libfish/, the code shared with Playfish
+
 # The torrent client
 BLOFISH_TORRENT_DATA=./data/torrent BLOFISH_TORRENT_DOWNLOAD_DIR=./data/downloads \
   cargo run -p blofish-torrent
@@ -99,20 +76,15 @@ BLOFISH_TORRENT_DATA=./data/torrent BLOFISH_TORRENT_DOWNLOAD_DIR=./data/download
 BLOFISH_CONFIG=./data/server BLOFISH_TORRENT_URL=http://localhost:9091 \
   BLOFISH_TORRENT_API_KEY_FILE=./data/torrent/api_key cargo run -p blofish-server
 
-# Playfish (http://localhost:7980)
-PLAYFISH_CONFIG=./data/playfish PLAYFISH_BLOFISH_URL=http://localhost:7979 cargo run -p playfish-server
-
-# The web apps with hot reload
+# The web app with hot reload
 cd web && npm install
-npm run dev            # Blofish (proxies /api to :7979); npm run dev:mock runs it on sample data
-npm run dev:playfish   # Playfish (proxies /api to :7980)
+npm run dev            # proxies /api to :7979; npm run dev:mock runs it on sample data
 
 # Tests
 cargo test --workspace
-cd web && npm run test:playfish   # Playfish with a TV remote, in a browser
 ```
 
-`npm run build` and `npm run build:playfish` make the web apps that are built into each server.
+`npm run build` makes the web app built into the server (`web/dist`).
 `cargo fmt --all` formats the Rust code (`rustfmt.toml`).
 
 ## Layout
@@ -121,14 +93,11 @@ cd web && npm run test:playfish   # Playfish with a TV remote, in a browser
 apps/blofish-server     Blofish: web app and API (SQLite; migrations in migrations/)
 apps/blofish-torrent    the BitTorrent client (librqbit)
 apps/blofish-mount      mounts NFS and SMB shares for Blofish
-apps/playfish-server    Playfish: web app, API, streaming and video conversion
-apps/playfish-androidtv the Android TV and Google TV app
-apps/playfish-tvos      the Apple TV app
-crates/                 shared Rust code: the library's data model, Blofish's API client,
-                        the picture cache and the torrent client's API
-web/src                 Blofish's web app (React + TypeScript)
-web/playfish            Playfish's web app
-docs/                   architecture, Blofish's HTTP API, screenshots
+crates/torrent-api      the torrent client's API (types and client)
+web/src                 the web app (React + TypeScript); web/mock: sample data for it
+libfish/                submodule: the code shared with Playfish (the library's data model,
+                        picture cache, shared web pieces)
+docs/                   architecture, the HTTP API, screenshots
 ```
 
 More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/API.md](docs/API.md).

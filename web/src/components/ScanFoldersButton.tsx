@@ -7,10 +7,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { errorMessage } from "../lib/format";
+import { errorMessage } from "@libfish/web/lib/format";
 import { useToast } from "../lib/toast";
-import { Icons } from "./icons";
-import { Button } from "./ui";
+import { Icons } from "@libfish/web/components/icons";
+import { Button } from "@libfish/web/components/ui";
 
 const POLL_BUSY_MS = 1500;
 const POLL_IDLE_MS = 30_000;

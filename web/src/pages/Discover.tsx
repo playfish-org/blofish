@@ -8,15 +8,15 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { DiscoverDetail, DiscoverItem, DiscoverPage, DiscoverTrendingType } from "../api/types";
-import { Icons } from "../components/icons";
+import type { DiscoverDetail, DiscoverItem, DiscoverPage, DiscoverTrendingType } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { MusicSearchResults } from "./DiscoverMusic";
 import MusicTrending from "./MusicTrending";
 import { requestable, SeasonPicker, useRequest } from "../components/RequestDialog";
 import { CardStatusIcon } from "../components/status";
-import { errorMessage } from "../lib/format";
+import { errorMessage } from "@libfish/web/lib/format";
 import { useToast } from "../lib/toast";
-import { Button, EmptyState, ErrorState, Loading, PageHeader, Poster, SearchInput, Segmented, Spinner, useDebounced } from "../components/ui";
+import { Button, EmptyState, ErrorState, Loading, PageHeader, Poster, SearchInput, Segmented, Spinner, useDebounced } from "@libfish/web/components/ui";
 
 /** Whether the card's hover panel offers Request. A movie: not on disk, not wanted already and not
  *  requested. A series: unless all of it is already requested or in the library; which seasons are

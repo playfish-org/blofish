@@ -8,10 +8,10 @@ import { useState, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { TrendingAlbum, TrendingList, TrendingRange } from "../api/types";
-import { Icons } from "../components/icons";
+import type { TrendingAlbum, TrendingList, TrendingRange } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import { AlbumStatusIcon } from "../components/status";
-import { Button, EmptyState, Poster, QueryView, Segmented } from "../components/ui";
+import { Button, EmptyState, Poster, QueryView, Segmented } from "@libfish/web/components/ui";
 import { useApiMutation } from "../lib/mutation";
 
 function AlbumCard({ a }: { a: TrendingAlbum }) {

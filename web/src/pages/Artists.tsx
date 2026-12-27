@@ -8,16 +8,16 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Artist, Library } from "../api/types";
-import { Icons } from "../components/icons";
+import type { Artist, Library } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
-import { Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
-import { formatBytes } from "../lib/format";
+import { Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "@libfish/web/components/ui";
+import { formatBytes } from "@libfish/web/lib/format";
 import { libraryPath } from "../lib/libraries";
 import { useViewMode } from "../lib/useViewMode";
-import { formatDate } from "../lib/format";
-import { ListControls, SortTh, useListView, type ListConfig } from "../lib/listView";
+import { formatDate } from "@libfish/web/lib/format";
+import { ListControls, SortTh, useListView, type ListConfig } from "@libfish/web/lib/listView";
 
 
 export function artistCompletion(a: Artist): { tone: Tone; label: string; frac: number } {

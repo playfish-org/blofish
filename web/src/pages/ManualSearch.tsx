@@ -8,10 +8,10 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { MediaType, Release } from "../api/types";
-import { Icons } from "../components/icons";
+import type { MediaType, Release } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
 import ReleaseTable, { useGrabState } from "../components/ReleaseTable";
-import { Button, EmptyState, PageHeader, QueryView } from "../components/ui";
+import { Button, EmptyState, PageHeader, QueryView } from "@libfish/web/components/ui";
 import { useApiMutation } from "../lib/mutation";
 
 export default function ManualSearch() {

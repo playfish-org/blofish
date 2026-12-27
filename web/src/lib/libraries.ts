@@ -6,7 +6,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Library, LibraryKind } from "../api/types";
+import type { Library, LibraryKind } from "@libfish/web/api/types";
 
 /** Every library, in sidebar order. */
 export function useLibraries(enabled = true) {

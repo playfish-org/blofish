@@ -8,12 +8,13 @@
 name = "blofish-server"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
+publish.workspace = true
 
 [dependencies]
 torrent-api.workspace = true
-blofish-model = { workspace = true, features = ["sqlx"] }
-blofish-images = { workspace = true, features = ["axum"] }
+libfish-model = { workspace = true, features = ["sqlx"] }
+libfish-images = { workspace = true, features = ["axum"] }
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

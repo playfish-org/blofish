@@ -4,9 +4,9 @@
 //
 // Availability states of a title (available, requested, in library) and their poster icons.
 
-import type { AlbumStatus, DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "../api/types";
-import { Icons } from "./icons";
-import { Badge, type Tone } from "./ui";
+import type { AlbumStatus, DiscoverItem, DownloadStatus, Episode, MovieStatus, Quality, RequestStatus, TorrentInfo } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
+import { Badge, type Tone } from "@libfish/web/components/ui";
 
 const movieTone: Record<MovieStatus, Tone> = { missing: "bad", downloading: "info", downloaded: "good" };
 

@@ -7,10 +7,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Share, ShareInput, ShareKind, ShareTest, Storage } from "../api/types";
-import { Icons } from "../components/icons";
-import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, QueryView } from "../components/ui";
-import { errorMessage, formatBytes } from "../lib/format";
+import type { Share, ShareInput, ShareKind, ShareTest, Storage } from "@libfish/web/api/types";
+import { Icons } from "@libfish/web/components/icons";
+import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, QueryView } from "@libfish/web/components/ui";
+import { errorMessage, formatBytes } from "@libfish/web/lib/format";
 import { useApiMutation } from "../lib/mutation";
 
 /** nfs://server/export or smb://[domain;]user[:password]@server/share/folder → the dialog's fields. */

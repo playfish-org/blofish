@@ -21,10 +21,10 @@ pub struct Quality {
     pub kind: &'static str,
 }
 
-impl From<Quality> for blofish_model::Quality {
+impl From<Quality> for libfish_model::Quality {
     fn from(q: Quality) -> Self {
-        use blofish_model::QualityKind as K;
-        blofish_model::Quality {
+        use libfish_model::QualityKind as K;
+        libfish_model::Quality {
             id: q.id.into(),
             name: q.name.into(),
             resolution: q.resolution,

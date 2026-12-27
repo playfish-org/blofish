@@ -22,7 +22,7 @@ use crate::state::AppState;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
-pub use blofish_model::{Author, AuthorDetail, Book, BookStatus};
+pub use libfish_model::{Author, AuthorDetail, Book, BookStatus};
 
 pub fn is_local(key: &str) -> bool {
     key.starts_with("local:")

@@ -8,15 +8,15 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Series, Library } from "../api/types";
+import type { Series, Library } from "@libfish/web/api/types";
 import DuplicatesDialog, { useDuplicates } from "../components/DuplicatesDialog";
 import RenameDialog from "../components/RenameDialog";
 import ScanFoldersButton from "../components/ScanFoldersButton";
-import { Icons } from "../components/icons";
-import { Badge, Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "../components/ui";
+import { Icons } from "@libfish/web/components/icons";
+import { Badge, Button, EmptyState, PageHeader, Poster, Progress, QueryView, SearchInput, Segmented, type Tone } from "@libfish/web/components/ui";
 import { libraryPath } from "../lib/libraries";
-import { formatBytes, formatDate } from "../lib/format";
-import { decade, languageName, ListControls, SortTh, titleSort, useListView, type ListConfig } from "../lib/listView";
+import { formatBytes, formatDate } from "@libfish/web/lib/format";
+import { decade, languageName, ListControls, SortTh, titleSort, useListView, type ListConfig } from "@libfish/web/lib/listView";
 import { useViewMode } from "../lib/useViewMode";
 
 export function seriesCompletion(s: Series): { tone: Tone; label: string; frac: number } {

@@ -6,7 +6,7 @@
 
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useToast } from "./toast";
-import { errorMessage } from "./format";
+import { errorMessage } from "@libfish/web/lib/format";
 
 interface Opts<TVars, TData> {
   /** Query keys to invalidate on success. */
