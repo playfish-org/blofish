@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/blofish-androidtv/app/src/main/AndroidManifest.xml
+  Blofish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  Android TV app manifest: the TV launcher entry and the activity.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- (The internet, and installing its own updates: libfish's TV shell's manifest.) -->
+
+    <!-- A TV app (shows in the TV launcher), but phones and tablets may run it too. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Blofish usually lives on the home network over plain HTTP. -->
+    <application
+        android:allowBackup="true"
+        android:banner="@drawable/banner"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Blofish"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -200,7 +200,7 @@ export default function Artists({ library }: { library: Library }) {
                   {shown.map((a) => {
                     const c = artistCompletion(a);
                     return (
-                      <tr key={a.id} onClick={() => navigate(`/music/artist/${a.id}`)} className={a.monitored ? "" : "dim"}>
+                      <tr key={a.id} tabIndex={0} onClick={() => navigate(`/music/artist/${a.id}`)} className={a.monitored ? "" : "dim"}>
                         <td>
                           <Link to={`/music/artist/${a.id}`} className="strong-link">
                             {a.name}

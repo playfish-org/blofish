@@ -186,7 +186,7 @@ export default function SeriesList({ library }: { library?: Library } = {}) {
                   {list.map((s) => {
                     const c = seriesCompletion(s);
                     return (
-                      <tr key={s.id} onClick={() => navigate(`/tv/${s.id}`)} className={s.monitored ? "" : "dim"}>
+                      <tr key={s.id} tabIndex={0} onClick={() => navigate(`/tv/${s.id}`)} className={s.monitored ? "" : "dim"}>
                         <td>
                           <Link to={`/tv/${s.id}`} className="strong-link">
                             {s.title}

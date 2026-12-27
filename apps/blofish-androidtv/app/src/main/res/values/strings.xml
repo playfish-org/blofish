@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/blofish-androidtv/app/src/main/res/values/strings.xml
+  Blofish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  The Android TV app's name (the TV shell's text is libfish's).
+-->
+<resources>
+    <string name="app_name">Blofish</string>
+</resources>

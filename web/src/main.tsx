@@ -12,6 +12,12 @@ import { ApiError } from "./api/client";
 import { ToastProvider } from "./lib/toast";
 import App from "./App";
 import "@libfish/web/styles.css";
+import "@libfish/web/remote.css";
+import { startMotion, startTv } from "./lib/tv";
+
+// On a TV (or in the Android TV app): the TV layout and the remote.
+startTv();
+startMotion();
 
 const queryClient = new QueryClient({
   defaultOptions: {

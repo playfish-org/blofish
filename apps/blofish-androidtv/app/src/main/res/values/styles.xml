@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  apps/blofish-androidtv/app/src/main/res/values/styles.xml
+  Blofish: https://playfish.org
+  Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+
+  The Android TV app's theme (libfish's TV shell's colours).
+-->
+<resources>
+    <style name="Blofish" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/shell_bg</item>
+        <item name="android:colorAccent">@color/shell_accent</item>
+        <item name="android:statusBarColor">@color/shell_bg</item>
+        <item name="android:navigationBarColor">@color/shell_bg</item>
+    </style>
+</resources>

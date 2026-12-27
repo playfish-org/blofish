@@ -5,7 +5,7 @@
 #
 # Deploys Blofish to the Unraid server: sends the sources, builds and restarts there.
 
-# deploy/unraid/deploy.sh [image ...]   (see libfish/deploy/unraid/README.md)
+# deploy/unraid/deploy.sh [--skip-tests] [image ...]   (see libfish/deploy/unraid/README.md)
 # The TMDB key built into blofish-server is on the server: $UNRAID_SRC/blofish-server.args.
 APP=blofish
 IMAGES=(
@@ -13,4 +13,6 @@ IMAGES=(
   "blofish-torrent|apps/blofish-torrent/Dockerfile|blofish-torrent"
   "blofish-mount|apps/blofish-mount/Dockerfile|blofish-mount"
 )
+# The remote's tests first (on the sample data).
+before() { npm --prefix web test; }
 source "$(dirname "$0")/../../libfish/deploy/unraid/deploy-lib.sh"

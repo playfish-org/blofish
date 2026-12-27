@@ -2,27 +2,34 @@
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// Blofish's About and start-up update question: its version, and reloading into a newer one.
+// Blofish's About and start-up update question: its version, the TV app's, and updating either.
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BlofishMark } from "@libfish/web/components/icons";
-import { AboutDialog, newerWebBuild, PAGE_BUILD, PAGE_VERSION, sawUpdate, statusOf, useLaunchUpdate, type AboutStatus } from "@libfish/web/components/About";
+import { AboutDialog, newerTvApp, newerWebBuild, PAGE_BUILD, PAGE_VERSION, sawUpdate, statusOf, useLaunchUpdate, type AboutStatus, type UpdateOffer } from "@libfish/web/components/About";
+import { bridge } from "../lib/tv";
 
 /**
- * An update here is a newer Blofish on the server than this page (deployed since it was opened):
- * UPDATE reloads the page with it. The server itself is updated by its deploy.
+ * Whether there's an update: the Android TV app's first (a newer release on GitHub: UPDATE has the
+ * app install it), else a newer Blofish on the server than this page (deployed since it was
+ * opened: UPDATE reloads). The server itself is updated by its deploy.
  */
-const findUpdate = () => newerWebBuild("Blofish");
+async function findUpdate(): Promise<UpdateOffer | null> {
+  return (await newerTvApp({ tv: bridge(), repo: "playfish-org/blofish", tag: "blofish-tv-", name: "Blofish" })) ?? newerWebBuild("Blofish");
+}
 
 function Dialog({ status, onUpdate, onClose, closeLabel }: { status: AboutStatus; onUpdate: () => void; onClose: () => void; closeLabel?: string }) {
   const [updating, setUpdating] = useState(false);
+  const tv = bridge();
+  const appVersion = tv?.appVersion?.() ?? null;
   return (
     <AboutDialog
       name="Blofish"
       mark={<BlofishMark size={64} />}
       version={PAGE_VERSION}
       build={PAGE_BUILD}
+      lines={appVersion ? [`Android TV app ${appVersion}`] : undefined}
       status={status}
       updating={updating}
       onUpdate={() => {
@@ -31,15 +38,31 @@ function Dialog({ status, onUpdate, onClose, closeLabel }: { status: AboutStatus
       }}
       onClose={onClose}
       closeLabel={closeLabel}
+      extra={
+        tv && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => tv.changeServer()}>
+            Change Blofish's address…
+          </button>
+        )
+      }
     />
   );
 }
 
-/** The About dialog: the version, and an update when there is one (looked for as it opens). */
+/** The About dialog: the versions, and an update when there is one (looked for as it opens). */
 export default function About({ onClose }: { onClose: () => void }) {
   const q = useQuery({ queryKey: ["update"], queryFn: findUpdate, staleTime: 0, gcTime: 0, retry: false });
   sawUpdate(q.data);
-  return <Dialog status={statusOf(q)} onUpdate={() => q.data?.install()} onClose={onClose} />;
+  return (
+    <Dialog
+      status={statusOf(q)}
+      onUpdate={() => {
+        q.data?.install();
+        onClose();
+      }}
+      onClose={onClose}
+    />
+  );
 }
 
 /** At start-up (and coming back to the front), in the background: an update found asks once. */

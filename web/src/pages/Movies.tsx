@@ -187,7 +187,7 @@ export default function Movies({ library }: { library?: Library } = {}) {
                 </thead>
                 <tbody>
                   {list.map((m) => (
-                    <tr key={m.id} onClick={() => navigate(`/movies/${m.id}`)} className={m.monitored ? "" : "dim"}>
+                    <tr key={m.id} tabIndex={0} onClick={() => navigate(`/movies/${m.id}`)} className={m.monitored ? "" : "dim"}>
                       <td>
                         <Link to={`/movies/${m.id}`} className="strong-link">
                           {m.title}

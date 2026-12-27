@@ -155,7 +155,7 @@ export default function Authors({ library }: { library: Library }) {
                 </thead>
                 <tbody>
                   {shown.map((a) => (
-                    <tr key={a.id} onClick={() => navigate(`/books/author/${a.id}`)} className={a.monitored ? "" : "dim"}>
+                    <tr key={a.id} tabIndex={0} onClick={() => navigate(`/books/author/${a.id}`)} className={a.monitored ? "" : "dim"}>
                       <td>
                         <Link to={`/books/author/${a.id}`} className="strong-link">
                           {a.name}

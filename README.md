@@ -25,6 +25,8 @@ Rust, with a React web app.
 - **Tidy files:** imports and renames to your naming formats, finds duplicates, scans the
   folders, and tells Plex and Audiobookshelf when something new arrives.
 - **Network shares:** mounts NFS and SMB shares itself.
+- **On a TV:** an Android TV / Google TV app, driven with the remote, that updates itself
+  ([apps/blofish-androidtv](apps/blofish-androidtv/README.md)).
 
 ## Run it
 
@@ -104,9 +106,11 @@ cargo test --workspace
 apps/blofish-server     Blofish: web app and API (SQLite; migrations in migrations/)
 apps/blofish-torrent    the BitTorrent client (librqbit)
 apps/blofish-mount      mounts NFS and SMB shares for Blofish
+apps/blofish-androidtv  the Android TV and Google TV app
 crates/torrent-api      the torrent client's API (types and client)
 web/src                 the web app (React + TypeScript); web/mock: sample data for it
 deploy/unraid           deploying to an Unraid server
+web/tests               browser tests with a TV remote (npm test, on the sample data)
 libfish/                submodule: the code shared with Playfish (the library's data model,
                         picture cache, shared web pieces)
 docs/                   architecture, the HTTP API, screenshots

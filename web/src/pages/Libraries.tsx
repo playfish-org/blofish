@@ -519,7 +519,7 @@ export function LibrariesTab() {
                     {rows.map((l) => {
                       const off = l.root_folders.length === 0;
                       return (
-                        <tr key={l.id} className={off ? "dim" : undefined} onClick={() => setEditing(l)} title="Edit">
+                        <tr key={l.id} className={off ? "dim" : undefined} tabIndex={0} onClick={() => setEditing(l)} title="Edit">
                           <td>
                             <span className="library-name">
                               <span className="library-icon">{icon(l.icon)}</span>
