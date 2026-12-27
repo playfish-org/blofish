@@ -11,12 +11,14 @@ import { api } from "../api/client";
 import { useAuth } from "../lib/auth";
 import { libraryPath, useLibraries, visibleLibraries } from "../lib/libraries";
 import { Icons, BlofishMark } from "@libfish/web/components/icons";
+import About, { LaunchUpdate } from "./About";
 
 interface NavItem { to: string; label: string; icon: ReactNode; admin?: boolean; count?: number }
 
 export default function Layout() {
   const { user, isAdmin, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [about, setAbout] = useState(false);
 
   const pending = useQuery({
     queryKey: ["requests", "pending"],
@@ -117,6 +119,9 @@ export default function Layout() {
               <div className="muted small">{user.role}</div>
             </div>
           </div>
+          <button className="icon-btn" onClick={() => setAbout(true)} title="About Blofish" aria-label="About Blofish">
+            {Icons.info}
+          </button>
           <button className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out">
             {Icons.logout}
           </button>
@@ -125,6 +130,7 @@ export default function Layout() {
       <main className="content">
         <Outlet />
       </main>
+      {about ? <About onClose={() => setAbout(false)} /> : <LaunchUpdate />}
     </div>
   );
 }

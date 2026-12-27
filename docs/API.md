@@ -344,6 +344,7 @@ type TrendingRange = "week" | "month" | "year" | "all_time";
 ### Auth
 | Method | Path | Body | Response |
 |---|---|---|---|
+| GET | /api/about **[public]** | | `{ name: "Blofish"; version: string; build: string }` (build: the deploy's, `dev` otherwise; the About compares it with the page's) |
 | GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null; plex_sign_in: boolean }` |
 | POST | /api/auth/setup **[public]** | `{username,password}` | `User` (only when no users exist; logs in) |
 | POST | /api/auth/login **[public]** | `{username,password}` | `User` |

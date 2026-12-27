@@ -536,6 +536,7 @@ async function route(req, res, url) {
   await sleep(120 + Math.random() * 180);
 
   // public
+  if (path === "/about") return send(res, 200, { name: "Blofish", version: "0.1.0", build: process.env.FISH_BUILD || "dev" });
   if (path === "/auth/status") return send(res, 200, { setup_required: state.users.length === 0, user: sessionUser(req) && pub(sessionUser(req)), plex_sign_in: state.settings.plex_sign_in });
   // Sign in with Plex: the mock "signs in" as the Plex user io on the third poll.
   if (path === "/auth/plex/start" && method === "POST") {

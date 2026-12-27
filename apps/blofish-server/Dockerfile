@@ -14,9 +14,14 @@ WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# The version (from Cargo.toml) and the build (from the deploy), for the About.
+COPY Cargo.toml /app/Cargo.toml
+ARG FISH_BUILD=dev
 RUN npm run build
 
 FROM rust:1-trixie AS build
+# The build (from the deploy): /api/about reports it.
+ARG FISH_BUILD=dev
 # Optional TMDB key compiled into the binary (see tmdb.rs). Passed by docker-compose from .env.
 ARG BLOFISH_TMDB_API_KEY=""
 ENV BLOFISH_TMDB_API_KEY=${BLOFISH_TMDB_API_KEY}

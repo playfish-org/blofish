@@ -63,6 +63,17 @@ hardlink (instant, no extra space, and seeding carries on).
 `docker compose up --build` and it's compiled into Blofish, so nobody has to enter one. A key
 entered in Settings still wins. Keep `.env` out of git (it is).
 
+## Deploy to Unraid
+
+```sh
+echo root@<server> > deploy/unraid/host   # once (git-ignored)
+deploy/unraid/deploy.sh
+```
+
+It sends this working tree to the server, builds the images there and recreates each container
+whose image changed from its Unraid template. The TMDB key built in stays on the server, in
+`blofish-server.args`. See [libfish/deploy/unraid](libfish/deploy/unraid/README.md).
+
 ## Develop
 
 ```sh
@@ -95,6 +106,7 @@ apps/blofish-torrent    the BitTorrent client (librqbit)
 apps/blofish-mount      mounts NFS and SMB shares for Blofish
 crates/torrent-api      the torrent client's API (types and client)
 web/src                 the web app (React + TypeScript); web/mock: sample data for it
+deploy/unraid           deploying to an Unraid server
 libfish/                submodule: the code shared with Playfish (the library's data model,
                         picture cache, shared web pieces)
 docs/                   architecture, the HTTP API, screenshots

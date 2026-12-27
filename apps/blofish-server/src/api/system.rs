@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/system/status", get(status))
+        .route("/about", get(about))
         .route("/system/image-cache", get(image_cache).delete(clear_image_cache))
         .route("/img", get(image))
         .route("/system/tasks/{name}/run", post(run_task))
@@ -28,6 +29,19 @@ pub fn routes() -> Router<AppState> {
 struct HunterStats {
     searches_last_hour: i64,
     last_run: Option<String>,
+}
+
+/// What's running, for the web app's About (anyone may ask): the version, and the build (set by
+/// the deploy as FISH_BUILD), which the page compares with its own to see that a newer Blofish is here.
+#[derive(Serialize)]
+struct About {
+    name: &'static str,
+    version: &'static str,
+    build: &'static str,
+}
+
+async fn about() -> Json<About> {
+    Json(About { name: "Blofish", version: env!("CARGO_PKG_VERSION"), build: option_env!("FISH_BUILD").unwrap_or("dev") })
 }
 
 #[derive(Serialize)]

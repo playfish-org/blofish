@@ -8,6 +8,14 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+
+// The version (Cargo.toml's) and the build (the deploy sets FISH_BUILD), for the About.
+const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+const about = {
+  "import.meta.env.FISH_VERSION": JSON.stringify(/^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1] ?? "0.0.0"),
+  "import.meta.env.FISH_BUILD": JSON.stringify(process.env.FISH_BUILD || "dev"),
+};
 
 // `npm run dev:mock` (vite --mode mock) serves a fake backend from mock/api.mjs
 // instead of proxying to the Rust server.
@@ -26,6 +34,7 @@ function mockApi(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === "mock" ? [mockApi()] : [])],
+  define: about,
   // @libfish/web is linked from the submodule (file:../libfish/web): kept at its node_modules path
   // so its imports of React and the rest find this app's copies.
   resolve: { preserveSymlinks: true },
