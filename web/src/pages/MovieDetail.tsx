@@ -67,23 +67,32 @@ function MovieView({ m }: { m: Movie }) {
                 IMDb
               </a>
             )}
-            <a href={`https://www.themoviedb.org/movie/${m.tmdb_id}`} target="_blank" rel="noreferrer">
-              TMDB
-            </a>
+            {m.tmdb_id != null ? (
+              <a href={`https://www.themoviedb.org/movie/${m.tmdb_id}`} target="_blank" rel="noreferrer">
+                TMDB
+              </a>
+            ) : (
+              <span title="Added from disk as it is: the picture is a frame from the video">Not on TMDB</span>
+            )}
             <span>Added {formatDate(m.added_at)}</span>
           </>
         }
         actions={
           <>
-            <Button variant="primary" icon={Icons.bolt} loading={search.isPending} onClick={() => search.mutate()}>
-              Automatic search
-            </Button>
-            <Button icon={Icons.search} onClick={() => setInteractive(true)}>
-              Interactive search
-            </Button>
-            <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename the folder and files to the naming formats">
-              Rename
-            </Button>
+            {/* (A video that isn't on TMDB: nothing to search for, and it keeps its name.) */}
+            {m.tmdb_id != null && (
+              <>
+                <Button variant="primary" icon={Icons.bolt} loading={search.isPending} onClick={() => search.mutate()}>
+                  Automatic search
+                </Button>
+                <Button icon={Icons.search} onClick={() => setInteractive(true)}>
+                  Interactive search
+                </Button>
+                <Button icon={Icons.edit} onClick={() => setRenaming(true)} title="Rename the folder and files to the naming formats">
+                  Rename
+                </Button>
+              </>
+            )}
             <Button variant="ghost" icon={Icons.trash} onClick={() => setDeleting(true)}>
               Delete
             </Button>
@@ -112,7 +121,11 @@ function MovieView({ m }: { m: Movie }) {
                 ))}
               </select>
               <span>Library</span>
-              <LibraryPicker mediaType="movie" id={m.id} rootFolderId={m.root_folder_id} />
+              {m.tmdb_id != null ? (
+                <LibraryPicker mediaType="movie" id={m.id} rootFolderId={m.root_folder_id} />
+              ) : (
+                <span className="muted">Its root folder's</span>
+              )}
               <span>Root folder</span>
               <code>{folder?.path ?? `#${m.root_folder_id}`}</code>
               <span>Path</span>

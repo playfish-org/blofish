@@ -216,7 +216,8 @@ pub fn join(root: &str, name: &str) -> String {
 #[allow(dead_code)] // full DB row
 pub struct MovieRow {
     pub id: i64,
-    pub tmdb_id: i64,
+    /// None: a video on disk that isn't on TMDB (the scan added it as it is).
+    pub tmdb_id: Option<i64>,
     pub imdb_id: Option<String>,
     pub title: String,
     pub year: Option<i64>,
@@ -329,7 +330,7 @@ pub async fn add_movie(state: &AppState, o: &AddOptions) -> AppResult<MovieRow> 
     let path = match &o.path {
         Some(p) => p.clone(),
         None => {
-            let m = naming::Movie { title: &d.title, year, imdb_id: d.imdb_id.as_deref(), tmdb_id: d.id };
+            let m = naming::Movie { title: &d.title, year, imdb_id: d.imdb_id.as_deref(), tmdb_id: Some(d.id) };
             join(&root.path, &naming::movie_folder(&state.settings().await, &m))
         }
     };

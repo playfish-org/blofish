@@ -102,6 +102,7 @@ pub fn allowed(method: &axum::http::Method, path: &str) -> bool {
             r"(?:movies|series|artists|authors|libraries)",
             r"|(?:movies|series|episodes|artists|albums|authors|books)/\d+",
             r"|(?:albums|books)/\d+/cover",
+            r"|movies/\d+/frame",
             r"|(?:movies|series)/\d+/trailer",
             r"|sync|events|img",
             r")/?$"
@@ -141,6 +142,7 @@ mod tests {
             "/albums/4/cover",
             "/authors/2",
             "/books/7/cover",
+            "/movies/12/frame",
             "/libraries",
             "/sync",
             "/events",

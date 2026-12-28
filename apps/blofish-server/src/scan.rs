@@ -41,6 +41,8 @@ const RETRY_UNMATCHED: Duration = Duration::from_secs(24 * 3600);
 /// How deep to look for video files inside a movie / series folder.
 const MOVIE_DEPTH: usize = 3;
 const SERIES_DEPTH: usize = 4;
+/// How deep to look in a folder of videos that aren't on TMDB (collections nest).
+const LOCAL_DEPTH: usize = 8;
 
 /// Folder path → (when it last failed to match, why).
 /// When a path failed to match, why, and the library entry it copies (if it's a duplicate).
@@ -263,9 +265,15 @@ pub(crate) async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
 
 /// Video files under `dir` (up to `depth` levels), without samples, trailers and extras.
 async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
+    videos_under(dir, depth, false).await
+}
+
+/// Video files under `dir` (up to `depth` levels), without samples; with what looks like an extra
+/// when `all` (in a folder of videos that aren't on TMDB, "Scenes/…" is the videos themselves).
+async fn videos_under(dir: &Path, depth: usize, all: bool) -> Vec<Video> {
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        fn walk(dir: &Path, depth: usize, out: &mut Vec<Video>) {
+        fn walk(dir: &Path, depth: usize, all: bool, out: &mut Vec<Video>) {
             let Ok(rd) = std::fs::read_dir(dir) else { return };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
@@ -275,21 +283,21 @@ async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
                 let p = e.path();
                 let Ok(meta) = std::fs::metadata(&p) else { continue };
                 if meta.is_dir() {
-                    if depth > 0 && !is_extras_dir(&name) {
-                        walk(&p, depth - 1, out);
+                    if depth > 0 && (all || !is_extras_dir(&name)) {
+                        walk(&p, depth - 1, all, out);
                     }
                 } else if is_video(&p) {
                     let lower = name.to_lowercase();
                     let extra = lower.contains("sample") || lower.contains("trailer");
                     let plex_extra = EXTRAS_SUFFIXES.iter().any(|x| p.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().ends_with(x)));
-                    if !(extra && meta.len() < SAMPLE_MAX) && !plex_extra {
+                    if !(extra && meta.len() < SAMPLE_MAX) && (all || !plex_extra) {
                         out.push(Video { path: p, size: meta.len() });
                     }
                 }
             }
         }
         let mut out = Vec::new();
-        walk(&dir, depth, &mut out);
+        walk(&dir, depth, all, &mut out);
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out
     })
@@ -501,7 +509,7 @@ async fn forget_if_gone(
     root: &RootFolder,
     media_type: &str,
     id: i64,
-    tmdb_id: i64,
+    tmdb_id: Option<i64>,
     title: &str,
     path: &str,
     files: &[&str],
@@ -569,18 +577,27 @@ async fn scan_movies(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     }
     let known_dirs: HashSet<String> = all.iter().map(|m| norm(&m.path)).collect();
     let known_files: HashSet<&str> = all.iter().filter_map(|m| m.file_path.as_deref()).collect();
+    // Folders here holding videos that aren't on TMDB: new videos in them are added the same way.
+    let local_dirs: HashSet<String> =
+        all.iter().filter(|m| m.tmdb_id.is_none()).filter_map(|m| m.file_path.as_deref()).filter_map(|f| top_entry(&root.path, f)).collect();
     for e in entries {
         let key = e.path.to_string_lossy().into_owned();
         if known_dirs.contains(&norm(&key)) || known_files.contains(key.as_str()) || (!e.is_dir && !is_video(&e.path)) {
+            continue;
+        }
+        if e.is_dir && local_dirs.contains(&norm(&key)) {
+            match add_local(state, root, e, &known_files).await {
+                Ok(n) => r.added += n,
+                Err(err) => r.problems.push(format!("{key} ({err:#})")),
+            }
             continue;
         }
         if let Some((why, duplicate_of)) = recently_unmatched(&key) {
             r.unmatched.push(Unmatched { path: key, name: e.name.clone(), media_type: "movie".into(), reason: why, duplicate_of });
             continue;
         }
-        match add_movie_from_disk(state, root, e).await {
-            Ok(true) => r.added += 1,
-            Ok(false) => {}
+        match add_movie_from_disk(state, root, e, &known_files).await {
+            Ok(n) => r.added += n,
             Err(err) => {
                 let why = format!("{err:#}");
                 let duplicate_of = err.downcast_ref::<AnotherCopy>().map(|c| c.id);
@@ -692,17 +709,22 @@ async fn match_movie(state: &AppState, folder: &str, video: &Path) -> anyhow::Re
     Ok(None)
 }
 
-/// Ok(false): nothing to add here (no video files). Err: could not be matched or added.
-async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) -> anyhow::Result<bool> {
+/// How many movies it added: none when there are no video files; one for a movie on TMDB; each
+/// video when they aren't on TMDB. Err: could not be added.
+async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry, known: &HashSet<&str>) -> anyhow::Result<usize> {
     let (name, best) = if e.is_dir {
-        let Some(best) = videos_in(&e.path, MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size) else { return Ok(false) };
+        let Some(best) = videos_in(&e.path, MOVIE_DEPTH).await.into_iter().max_by_key(|v| v.size) else {
+            // (Only extras-looking videos, e.g. "Scenes/…": those may be videos not on TMDB.)
+            return add_local(state, root, e, known).await;
+        };
         (e.name.clone(), best)
     } else {
         let size = tokio::fs::metadata(&e.path).await.map(|m| m.len()).unwrap_or(0);
         let stem = e.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         (stem, Video { path: e.path.clone(), size })
     };
-    let tmdb_id = match_movie(state, &name, &best.path).await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
+    // (A failed search is an error, tried again later; only "not on TMDB" adds it as it is.)
+    let Some(tmdb_id) = match_movie(state, &name, &best.path).await? else { return add_local(state, root, e, known).await };
     if let Some((id, path)) =
         sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await?
     {
@@ -720,7 +742,54 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry) 
     let m = library::add_movie(state, &opts).await.map_err(|e| anyhow!("{e}"))?;
     library::set_source(&state.db, "movie", m.id, "scan").await.map_err(|e| anyhow!("{e}"))?;
     attach_movie(state, &m, &best).await?;
-    Ok(true)
+    Ok(1)
+}
+
+/// The folder or file directly in `root` that `file` is in (or is), normalised.
+fn top_entry(root: &str, file: &str) -> Option<String> {
+    let first = Path::new(file).strip_prefix(root).ok()?.components().next()?;
+    Some(norm(&Path::new(root).join(first).to_string_lossy()))
+}
+
+/// Videos that aren't on TMDB, added as they are (named after their file, or after their folder
+/// when it holds just the one; a frame from the video is the poster): a loose file, or each video
+/// in a folder that isn't in the library yet. Unmonitored: there's nothing to search for.
+async fn add_local(state: &AppState, root: &RootFolder, e: &DirEntry, known: &HashSet<&str>) -> anyhow::Result<usize> {
+    let videos = if e.is_dir {
+        videos_under(&e.path, LOCAL_DEPTH, true).await
+    } else {
+        let size = tokio::fs::metadata(&e.path).await.map(|m| m.len()).unwrap_or(0);
+        vec![Video { path: e.path.clone(), size }]
+    };
+    let one_in_folder = e.is_dir && videos.len() == 1;
+    let profile = default_profile(state).await?;
+    let mut added = 0;
+    for v in videos.iter().filter(|v| !known.contains(v.path.to_string_lossy().as_ref())) {
+        let name = if one_in_folder { e.name.clone() } else { v.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() };
+        let g = identify(&name);
+        let title = if g.title.is_empty() { name.trim().to_string() } else { g.title };
+        let path = v.path.to_string_lossy().into_owned();
+        let id = sqlx::query(
+            "INSERT INTO movies (tmdb_id, title, year, overview, monitored, quality_profile_id, root_folder_id, path, added_at, source)
+             VALUES (NULL, ?, ?, '', 0, ?, ?, ?, ?, 'scan')",
+        )
+        .bind(&title)
+        .bind(g.year)
+        .bind(profile)
+        .bind(root.id)
+        .bind(&path)
+        .bind(db::now())
+        .execute(&state.db)
+        .await?
+        .last_insert_rowid();
+        // Its picture: a frame from the video (images::frame), made when it's first shown.
+        let frame = format!("/api/movies/{id}/frame");
+        sqlx::query("UPDATE movies SET poster_url = ?, backdrop_url = ? WHERE id = ?").bind(&frame).bind(&frame).bind(id).execute(&state.db).await?;
+        let m = library::movie_row(&state.db, id).await.map_err(|e| anyhow!("{e}"))?;
+        attach_movie(state, &m, v).await?;
+        added += 1;
+    }
+    Ok(added)
 }
 
 // ------------------------------------------------------------------ series
@@ -746,7 +815,7 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
                 .fetch_all(&state.db)
                 .await?;
             let files: Vec<&str> = files.iter().map(String::as_str).collect();
-            if forget_if_gone(state, root, "tv", s.id, s.tmdb_id, &s.title, &s.path, &files).await? {
+            if forget_if_gone(state, root, "tv", s.id, Some(s.tmdb_id), &s.title, &s.path, &files).await? {
                 r.removed += 1;
                 continue;
             }

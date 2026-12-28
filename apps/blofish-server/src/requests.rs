@@ -346,7 +346,9 @@ pub async fn in_library(state: &AppState, media_type: &str, tmdb_id: i64, season
 }
 
 /// Mark approved requests "available" once the library has the files.
-pub async fn refresh_availability(state: &AppState, media_type: &str, tmdb_id: i64) {
+pub async fn refresh_availability(state: &AppState, media_type: &str, tmdb_id: impl Into<Option<i64>>) {
+    // (A movie that isn't on TMDB was never requested.)
+    let Some(tmdb_id) = tmdb_id.into() else { return };
     if let Err(e) = refresh_inner(state, media_type, tmdb_id).await {
         tracing::warn!("request availability: {e}");
     }

@@ -117,7 +117,8 @@ struct Status {
 }
 
 async fn status(state: &AppState) -> AppResult<Status> {
-    let movies: Vec<(i64, i64, bool, bool)> = sqlx::query_as("SELECT tmdb_id, id, file_path IS NOT NULL, monitored FROM movies").fetch_all(&state.db).await?;
+    let movies: Vec<(i64, i64, bool, bool)> =
+        sqlx::query_as("SELECT tmdb_id, id, file_path IS NOT NULL, monitored FROM movies WHERE tmdb_id IS NOT NULL").fetch_all(&state.db).await?;
     let series: Vec<(i64, i64, bool, bool)> = sqlx::query_as(
         "SELECT s.tmdb_id, s.id, (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id AND e.season > 0 AND e.file_path IS NOT NULL) > 0, s.monitored FROM series s",
     )

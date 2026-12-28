@@ -72,6 +72,10 @@ pub struct Failure {
 pub async fn plan_movie(state: &AppState, m: &MovieRow) -> anyhow::Result<Plan> {
     let set = state.settings().await;
     let mut plan = Plan { media_type: "movie", id: m.id, title: m.display(), path: m.path.clone(), new_path: m.path.clone(), files: vec![], problems: vec![] };
+    // A video that isn't on TMDB keeps the name it came with.
+    if m.tmdb_id.is_none() {
+        return Ok(plan);
+    }
     let parent = Path::new(&m.path).parent().map(Path::to_path_buf).unwrap_or_default();
     let nm = naming::Movie { title: &m.title, year: m.year, imdb_id: m.imdb_id.as_deref(), tmdb_id: m.tmdb_id };
     let wanted = parent.join(naming::movie_folder(&set, &nm)).to_string_lossy().into_owned();

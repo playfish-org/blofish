@@ -283,7 +283,7 @@ mod tests {
     fn movie(file: Option<&str>) -> MovieRow {
         MovieRow {
             id: 1,
-            tmdb_id: 603,
+            tmdb_id: Some(603),
             imdb_id: None,
             title: "The Matrix".into(),
             year: Some(1999),

@@ -48,7 +48,7 @@ pub struct Movie<'a> {
     pub title: &'a str,
     pub year: Option<i64>,
     pub imdb_id: Option<&'a str>,
-    pub tmdb_id: i64,
+    pub tmdb_id: Option<i64>,
 }
 
 pub struct Series<'a> {
@@ -275,7 +275,7 @@ fn movie_value(m: &Movie, quality: Option<&str>, t: &str) -> Option<String> {
         "release year" => m.year.map(|y| y.to_string()),
         "quality full" | "quality title" => quality.map(String::from),
         "imdbid" => m.imdb_id.map(String::from),
-        "tmdbid" => Some(m.tmdb_id.to_string()),
+        "tmdbid" => m.tmdb_id.map(|t| t.to_string()),
         _ => None,
     }
 }
@@ -505,7 +505,7 @@ pub struct Examples {
 
 /// The formats applied to made-up titles with awkward characters, for the settings page.
 pub fn examples(s: &Settings) -> Examples {
-    let movie = Movie { title: "The Movie: Title", year: Some(2010), imdb_id: Some("tt0066921"), tmdb_id: 345691 };
+    let movie = Movie { title: "The Movie: Title", year: Some(2010), imdb_id: Some("tt0066921"), tmdb_id: Some(345691) };
     let series = Series { title: "The Series Title's!", year: Some(2010), imdb_id: Some("tt12345"), tvdb_id: Some(12345), tmdb_id: 54321 };
     let eps = [
         Episode { episode: 1, absolute: Some(1), title: "Episode Title (1)", air_date: Some("2013-10-30") },
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn colons_and_illegal_characters() {
         let mut s = settings();
-        let m = Movie { title: "Mission: Impossible / Fallout?", year: Some(2018), imdb_id: None, tmdb_id: 1 };
+        let m = Movie { title: "Mission: Impossible / Fallout?", year: Some(2018), imdb_id: None, tmdb_id: Some(1) };
         s.movie_file_format = "{Movie Title}".into();
         assert_eq!(movie_file(&s, &m, "x"), "Mission - Impossible + Fallout!");
         s.colon_replacement = ColonReplacement::Delete;
@@ -613,10 +613,10 @@ mod tests {
     #[test]
     fn separators_padding_and_empty_values() {
         let s = Settings { movie_file_format: "{Movie.Title}.{Release.Year} [imdbid-{ImdbId}] ({TmdbId})".into(), ..settings() };
-        let m = Movie { title: "The Matrix", year: Some(1999), imdb_id: None, tmdb_id: 603 };
+        let m = Movie { title: "The Matrix", year: Some(1999), imdb_id: None, tmdb_id: Some(603) };
         assert_eq!(movie_file(&s, &m, "x"), "The.Matrix.1999 [imdbid-] (603)");
         let s = Settings { movie_file_format: "{Movie TitleThe} ({Release Year}) [{ImdbId}]".into(), ..settings() };
-        let m = Movie { title: "The Matrix", year: None, imdb_id: None, tmdb_id: 603 };
+        let m = Movie { title: "The Matrix", year: None, imdb_id: None, tmdb_id: Some(603) };
         assert_eq!(movie_file(&s, &m, "x"), "Matrix, The");
         let s = Settings { season_folder_format: "S{season:000}".into(), ..settings() };
         assert_eq!(season_folder(&s, 7), "S007");

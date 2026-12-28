@@ -468,6 +468,7 @@ GET /api/movies → `Movie[]` · GET /api/movies/{id} → `Movie`
 POST /api/movies `{ tmdb_id, quality_profile_id, root_folder_id, monitored, search_now }` → `Movie`
 PUT /api/movies/{id} `{ monitored?, quality_profile_id? }` → `Movie`
 DELETE /api/movies/{id}?delete_files=bool → 204
+GET /api/movies/{id}/frame?w= → JPEG: a frame from the movie's video, a fifth of the way in (made with ffmpeg when first asked for, kept in `<config>/cache/frames`; 404 when ffmpeg can't read it). The poster and backdrop of a movie that isn't on TMDB: the library scan adds videos TMDB doesn't know as they are (`tmdb_id` null, named after the file, or the folder when it holds only that video; unmonitored; never renamed or searched for), each video of such a folder on its own.
 POST /api/movies/{id}/search → `{ grabbed: Release | null; message: string }` (automatic: grabs best approved)
 GET /api/movies/{id}/releases → `Release[]` (interactive; includes approved/rejections, best first)
 

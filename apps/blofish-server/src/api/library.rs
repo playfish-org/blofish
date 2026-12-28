@@ -7,7 +7,7 @@
 //! Movies, series, episodes and wanted lists.
 
 use super::{Page, PageQuery};
-use crate::auth::Admin;
+use crate::auth::{Admin, CurrentUser};
 use crate::error::{AppError, AppResult, bad};
 use crate::history;
 use crate::indexers::Release;
@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/movies", get(list_movies).post(add_movie))
         .route("/movies/{id}", get(get_movie).put(update_movie).delete(delete_movie))
         .route("/movies/{id}/trailer", get(movie_trailer))
+        .route("/movies/{id}/frame", get(movie_frame))
         .route("/movies/{id}/search", post(search_movie))
         .route("/movies/{id}/releases", get(movie_releases))
         .route("/series", get(list_series).post(add_series))
@@ -80,10 +81,24 @@ async fn list_movies(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec
     Ok(Json(rows.into_iter().map(|r| library::movie_api(r, &dl)).collect()))
 }
 
+/// A frame from a movie's video, as its picture when it isn't on TMDB (images::frame_response).
+async fn movie_frame(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<i64>,
+    Query(q): Query<crate::images::WidthQ>,
+) -> AppResult<axum::response::Response> {
+    let m = library::movie_row(&s.db, id).await?;
+    let file = m.file_path.ok_or(AppError::NotFound)?;
+    let key = format!("movie-{id}-{}", m.file_size.unwrap_or(0));
+    let w = s.settings().await.caches_images("movie").then_some(q.w);
+    crate::images::frame_response(&key, std::path::PathBuf::from(file), w).await
+}
+
 /// The best trailer TMDB has for a movie (404: none).
 async fn movie_trailer(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::tmdb::Trailer>> {
     let m = library::movie_row(&s.db, id).await?;
-    s.tmdb().await.trailer("movie", m.tmdb_id).await.map_err(AppError::Internal)?.map(Json).ok_or(AppError::NotFound)
+    s.tmdb().await.trailer("movie", m.tmdb_id.ok_or(AppError::NotFound)?).await.map_err(AppError::Internal)?.map(Json).ok_or(AppError::NotFound)
 }
 
 async fn series_trailer(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::tmdb::Trailer>> {

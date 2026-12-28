@@ -176,7 +176,9 @@ pub async fn fill_facts(state: &AppState) -> anyhow::Result<String> {
     let mut failed = 0;
     for (kind, table) in [("movie", "movies"), ("tv", "series")] {
         let todo: Vec<(i64, i64)> =
-            sqlx::query_as(&format!("SELECT id, tmdb_id FROM {table} WHERE facts IS NULL ORDER BY id LIMIT 5000")).fetch_all(&state.db).await?;
+            sqlx::query_as(&format!("SELECT id, tmdb_id FROM {table} WHERE facts IS NULL AND tmdb_id IS NOT NULL ORDER BY id LIMIT 5000"))
+                .fetch_all(&state.db)
+                .await?;
         let results: Vec<(i64, anyhow::Result<Facts>)> =
             stream::iter(todo).map(|(id, tmdb_id)| async move { (id, facts_for(state, kind, tmdb_id).await) }).buffer_unordered(8).collect().await;
         for (id, r) in results {

@@ -20,7 +20,7 @@ use anyhow::{Context, anyhow, bail};
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
-pub(crate) const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg"];
+pub(crate) const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg", "flv"];
 pub(crate) const SAMPLE_MAX: u64 = 300 * 1024 * 1024;
 
 /// Does this path have a video file extension? Hidden files never count: macOS writes "._name.mp4"

@@ -91,7 +91,7 @@ pub async fn movie_releases(state: &AppState, movie_id: i64, source: Source) -> 
             None => query_title(&m.title),
         }),
         imdb_id: m.imdb_id.clone(),
-        tmdb_id: Some(m.tmdb_id),
+        tmdb_id: m.tmdb_id,
         ..Default::default()
     };
     log_search(state, source).await;
