@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "blofish-mount"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "blofish-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "blofish-torrent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2024,7 +2024,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libfish-images"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "libfish-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "sqlx",
@@ -4468,7 +4468,7 @@ dependencies = [
 
 [[package]]
 name = "torrent-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
