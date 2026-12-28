@@ -1,0 +1,158 @@
+# .github/workflows/release.yml
+# Blofish: https://playfish.org
+# Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
+#
+# On a version tag (v1.2.3): Blofish's Docker images for x86 and ARM on GHCR, and the release.
+
+# Make a release:  set the version in Cargo.toml ([workspace.package]), commit, push, then
+#   git tag v1.2.3 && git push origin v1.2.3
+# The images (blofish-server, blofish-torrent, blofish-mount) are built on GitHub's own x86 and ARM
+# machines, published as ghcr.io/playfish-org/<image>:1.2.3 and :latest, and the release for the
+# tag lists them. blofish-server has a TMDB key built in, from the repository's secret
+# BLOFISH_TMDB_API_KEY (a key entered in Settings still wins). (The Android TV app has its own
+# releases, blofish-tv-<version>: apps/blofish-androidtv/release.sh.)
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A version tag to build again (v1.2.3)"
+        required: true
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  REGISTRY: ghcr.io/playfish-org
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - id: v
+        name: The tag is Cargo.toml's version
+        run: |
+          version="${TAG#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "$version" != "$cargo" ]; then
+            echo "::error::$TAG isn't Cargo.toml's version ($cargo)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: check
+    strategy:
+      matrix:
+        image: [blofish-server, blofish-torrent, blofish-mount]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          submodules: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ matrix.image }}/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          # (The key only for blofish-server. A secret: masked in the logs, and with provenance off
+          # it isn't written into the image's build record.)
+          build-args: |
+            FISH_BUILD=${{ needs.check.outputs.build }}
+            ${{ matrix.image == 'blofish-server' && format('BLOFISH_TMDB_API_KEY={0}', secrets.BLOFISH_TMDB_API_KEY) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.description=Blofish, the self-hosted media manager (${{ matrix.image }})
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+          provenance: false
+      - name: Keep the digest
+        run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  publish:
+    needs: [check, image]
+    strategy:
+      matrix:
+        image: [blofish-server, blofish-torrent, blofish-mount]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-${{ matrix.image }}-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One image for both machines, tagged with the version and latest
+        working-directory: digests
+        run: |
+          # shellcheck disable=SC2046 # (each digest a separate word)
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+
+  release:
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: The release lists the images
+        run: |
+          images="## Docker images
+
+          \`\`\`sh
+          docker pull $REGISTRY/blofish-server:$VERSION
+          docker pull $REGISTRY/blofish-torrent:$VERSION
+          docker pull $REGISTRY/blofish-mount:$VERSION
+          \`\`\`
+
+          For x86 (amd64) and ARM (arm64). blofish-server has a TMDB key built in (one entered in
+          Settings → General still wins). See the README's \"Run it\"."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            notes=$(gh release view "$TAG" --json body --jq .body)
+            case "$notes" in *"$REGISTRY/blofish-server"*) ;; *) gh release edit "$TAG" --notes "$notes"$'\n\n'"$images" ;; esac
+          else
+            gh release create "$TAG" --verify-tag --title "Blofish $VERSION" --notes "$images"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}

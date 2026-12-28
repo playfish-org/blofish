@@ -61,9 +61,15 @@ then set Playfish up from its own repository.
 **Volumes:** Blofish and the torrent client mount the same share at `/data`, so imports can
 hardlink (instant, no extra space, and seeding carries on).
 
-**Built-in TMDB key:** put `BLOFISH_TMDB_API_KEY=<your key>` in `.env` before
-`docker compose up --build` and it's compiled into Blofish, so nobody has to enter one. A key
-entered in Settings still wins. Keep `.env` out of git (it is).
+**Built-in TMDB key:** the released images have one. Building your own, put
+`BLOFISH_TMDB_API_KEY=<your key>` in `.env` before `docker compose up --build` and it's compiled
+into Blofish, so nobody has to enter one. A key entered in Settings still wins. Keep `.env` out of
+git (it is).
+
+**Released images:** instead of building, use the images from the
+[releases](https://github.com/playfish-org/blofish/releases), for x86 and ARM:
+`ghcr.io/playfish-org/blofish-server`, `blofish-torrent` and `blofish-mount` (`:latest` or a
+version).
 
 ## Deploy to Unraid
 
@@ -75,6 +81,19 @@ deploy/unraid/deploy.sh
 It sends this working tree to the server, builds the images there and recreates each container
 whose image changed from its Unraid template. The TMDB key built in stays on the server, in
 `blofish-server.args`. See [libfish/deploy/unraid](libfish/deploy/unraid/README.md).
+
+## Release
+
+Set the version in `Cargo.toml` (`[workspace.package]`), commit and push, then tag it:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+GitHub Actions (`.github/workflows/release.yml`) builds the three images for x86 and ARM, publishes
+them to `ghcr.io/playfish-org/…` as `1.2.3` and `latest`, and makes the release for the tag. The
+TMDB key built into `blofish-server` comes from the repository's secret `BLOFISH_TMDB_API_KEY`.
+The Android TV app has its own releases (`blofish-tv-…`, see its README).
 
 ## Develop
 
