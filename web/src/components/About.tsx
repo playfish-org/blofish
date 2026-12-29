@@ -15,8 +15,9 @@ import { bridge } from "../lib/tv";
  * app install it), else a newer Blofish on the server than this page (deployed since it was
  * opened: UPDATE reloads). The server itself is updated by its deploy.
  */
-async function findUpdate(): Promise<UpdateOffer | null> {
-  return (await newerTvApp({ tv: bridge(), repo: "playfish-org/blofish", tag: "blofish-tv-", name: "Blofish" })) ?? newerWebBuild("Blofish");
+/** (`fresh`: GitHub is asked now, as About does, not at most every half hour.) */
+async function findUpdate(fresh = false): Promise<UpdateOffer | null> {
+  return (await newerTvApp({ tv: bridge(), repo: "playfish-org/blofish", tag: "blofish-tv-", name: "Blofish", fresh })) ?? newerWebBuild("Blofish");
 }
 
 function Dialog({ status, onUpdate, onClose, closeLabel }: { status: AboutStatus; onUpdate: () => void; onClose: () => void; closeLabel?: string }) {
@@ -51,7 +52,7 @@ function Dialog({ status, onUpdate, onClose, closeLabel }: { status: AboutStatus
 
 /** The About dialog: the versions, and an update when there is one (looked for as it opens). */
 export default function About({ onClose }: { onClose: () => void }) {
-  const q = useQuery({ queryKey: ["update"], queryFn: findUpdate, staleTime: 0, gcTime: 0, retry: false });
+  const q = useQuery({ queryKey: ["update"], queryFn: () => findUpdate(true), staleTime: 0, gcTime: 0, retry: false });
   sawUpdate(q.data);
   return (
     <Dialog
