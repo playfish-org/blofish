@@ -102,8 +102,16 @@ impl FromRequestParts<AppState> for CurrentUser {
             return user_for_token(state, &token).await?.map(CurrentUser).ok_or(AppError::Unauthorized);
         }
         let key = api_key(parts).ok_or(AppError::Unauthorized)?;
-        let user = crate::api_keys::user_for_key(&state.db, &key).await?.ok_or(AppError::Unauthorized)?;
+        let found = crate::api_keys::find(&state.db, &key).await?.ok_or(AppError::Unauthorized)?;
         // Checked after the key, so a wrong key is always 401 and a right one learns what it may do.
+        if let Some(acting) = crate::api_keys::acting_from(&parts.headers).map_err(|e| AppError::BadRequest(e.into()))? {
+            if found.kind != "service" {
+                return Err(AppError::BadRequest("this API key only reads the library: acting for people needs a service key".into()));
+            }
+            // Any route, as that person (admin routes check their role).
+            return Ok(CurrentUser(crate::api_keys::acting_user(&state.db, &acting).await?));
+        }
+        let user = found.user;
         let path = parts.extensions.get::<axum::extract::OriginalUri>().map_or(parts.uri.path(), |u| u.0.path());
         if !crate::api_keys::allowed(&parts.method, path) {
             return Err(AppError::Forbidden);

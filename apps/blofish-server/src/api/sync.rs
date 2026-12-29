@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/keys", get(list_keys).post(create_key))
         .route("/keys/{id}", delete(delete_key))
+        .route("/key", get(this_key))
         .route("/sync", get(sync))
         .route("/events", get(events))
 }
@@ -41,6 +42,9 @@ async fn list_keys(State(s): State<AppState>, _a: Admin) -> AppResult<Json<Vec<A
 #[derive(Deserialize)]
 struct NewKey {
     name: String,
+    /// "read" (the default) or "service".
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -56,12 +60,25 @@ async fn create_key(State(s): State<AppState>, Admin(user): Admin, Json(b): Json
     if name.is_empty() {
         return Err(bad("give the key a name, e.g. the app that will use it"));
     }
-    let (key, api_key) = api_keys::create(&s.db, user.id, name).await?;
+    let kind = match b.kind.as_deref().map(str::trim) {
+        None | Some("") | Some("read") => "read",
+        Some("service") => "service",
+        Some(_) => return Err(bad("a key is a read key or a service key")),
+    };
+    let (key, api_key) = api_keys::create(&s.db, user.id, name, kind).await?;
     Ok(Json(CreatedKey { key, api_key }))
 }
 
 async fn delete_key(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<StatusCode> {
     if api_keys::delete(&s.db, id).await? { Ok(StatusCode::NO_CONTENT) } else { Err(AppError::NotFound) }
+}
+
+/// What the key a call came with is (its kind and name), so an app can tell what it may do.
+async fn this_key(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<libfish_model::KeyInfo>> {
+    let h = |name| headers.get(name).and_then(|v: &axum::http::HeaderValue| v.to_str().ok()).map(str::trim);
+    let key = h("x-api-key").or_else(|| h("authorization").and_then(|v| v.strip_prefix("Bearer "))).ok_or(AppError::Unauthorized)?;
+    let found = api_keys::find(&s.db, key).await?.ok_or(AppError::Unauthorized)?;
+    Ok(Json(libfish_model::KeyInfo { kind: found.kind, name: found.name }))
 }
 
 #[derive(Deserialize)]

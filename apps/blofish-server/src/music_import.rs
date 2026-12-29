@@ -23,9 +23,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
+pub use libfish_scan::music::{FileInfo, is_audio, read_file};
 #[cfg(test)]
 use libfish_scan::music::{file_quality, numbers_from_name};
-pub use libfish_scan::music::{FileInfo, is_audio, read_file};
 
 const IMAGE_EXT: &[&str] = &["jpg", "jpeg", "png"];
 

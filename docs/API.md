@@ -6,7 +6,8 @@ Errors: non-2xx status with body `{ "error": string }`. 401 = not logged in, 403
 Timestamps are ISO-8601 strings (UTC). IDs are integers.
 
 Other apps (Playfish) use an **API key** instead: `X-Api-Key: <key>` or `Authorization: Bearer <key>`.
-A key acts as the admin who made it, but only for reading the library (see "API keys and sync").
+A read key acts as the admin who made it, but only for reading the library; a service key also acts
+for a person the app names (see "API keys and sync").
 
 Roles: `admin` can do everything; `user` can only use Discover and their own Requests
 (endpoints marked **[user]**). Everything else is admin-only.
@@ -530,12 +531,26 @@ POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_s
 Keys are made by an admin (Settings → Users → API keys); only a SHA-256 of each is stored, and the key is
 returned once, by POST. A key may only GET: `/movies`, `/series`, `/artists`, `/authors`, `/libraries`,
 `/{movies,series,episodes,artists,albums,authors,books}/{id}`, `/{albums,books}/{id}/cover`, `/img`,
-`/sync` and `/events`. Anything else is 403; an unknown key is 401.
+`/sync`, `/events` and `/key`. Anything else is 403; an unknown key is 401.
 
-GET /api/keys → `ApiKey[]` · POST /api/keys `{name}` → `ApiKey & {key}` · DELETE /api/keys/{id} → 204 (admin, not by key)
+A **service key** (kind `service`) may also act for a person, named in three headers (constants and the
+name's encoding in libfish-model's `acting`):
+
+- `X-Acting-User`: their account id in the app (Playfish's account id)
+- `X-Acting-Username`: their username, percent-encoded (UTF-8)
+- `X-Acting-Role`: `admin` or `user`
+
+The call then goes to any route, as that person, with that role. The first call for an account ties it to
+a Blofish user (`users.playfish_id`): the one with the same username (any case) that isn't tied yet, or a
+new user who can't sign in to Blofish (named `<name> (Playfish)` if the name is taken). Later calls find
+them by the id, whatever their name becomes. Acting headers with a read key are 400.
+
+GET /api/keys → `ApiKey[]` · POST /api/keys `{name, kind?}` (`read` by default, or `service`) → `ApiKey & {key}`
+· DELETE /api/keys/{id} → 204 (admin, not by key)
+GET /api/key → `{kind, name}`: the key the call came with (any key)
 
 ```ts
-interface ApiKey { id: number; name: string; prefix: string; username: string; created_at: string; last_used_at: string | null }
+interface ApiKey { id: number; name: string; prefix: string; username: string; kind: "read" | "service"; created_at: string; last_used_at: string | null }
 ```
 
 The **change log** holds the latest change of every movie, series, episode, artist, album, track, author,

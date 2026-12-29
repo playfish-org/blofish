@@ -55,8 +55,9 @@ docker compose up -d --build
 6. Optional: **Settings → Media servers** with Plex's address and token, so Plex refreshes after
    each import.
 
-**Playfish** plays the library: in Blofish, make a key for it under Settings → Users → API keys,
-then set Playfish up from its own repository.
+**Playfish** plays the library: in Blofish, make a service key for it under Settings → Users → API keys,
+then set Playfish up from its own repository. (A read key works too, but only to play the library: a
+service key lets Playfish act for its people in Blofish.)
 
 **Volumes:** Blofish and the torrent client mount the same share at `/data`, so imports can
 hardlink (instant, no extra space, and seeding carries on).

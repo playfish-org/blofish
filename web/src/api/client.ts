@@ -252,7 +252,7 @@ export const api = {
   },
   keys: {
     list: () => get<T.ApiKey[]>("/keys"),
-    create: (name: string) => post<T.CreatedApiKey>("/keys", { name }),
+    create: (name: string, kind: T.ApiKeyKind) => post<T.CreatedApiKey>("/keys", { name, kind }),
     remove: (id: number) => del(`/keys/${id}`),
   },
   system: {

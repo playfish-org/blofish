@@ -8,7 +8,7 @@ import { useDeferredValue, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { ApiKey, ColonReplacement, CreatedApiKey, LibraryKind, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "@libfish/web/api/types";
+import type { ApiKey, ApiKeyKind, ColonReplacement, CreatedApiKey, LibraryKind, MultiEpisodeStyle, Quality, QualityProfile, Role, Settings, TestResult, TestTarget, UserItem } from "@libfish/web/api/types";
 import { Icons } from "@libfish/web/components/icons";
 import { Badge, Button, Checkbox, ConfirmDialog, EmptyState, Field, Modal, PageHeader, QueryView, Tabs, Toggle } from "@libfish/web/components/ui";
 import { AUTH_KEY, useAuth } from "../lib/auth";
@@ -1085,7 +1085,7 @@ function UsersPanel() {
   );
 }
 
-/** Keys for other apps (Playfish) to read the library with. */
+/** Keys for other apps (Playfish): to read the library with, or to act for their people. */
 function ApiKeysPanel() {
   const q = useQuery({ queryKey: ["api-keys"], queryFn: api.keys.list });
   const [creating, setCreating] = useState(false);
@@ -1104,8 +1104,9 @@ function ApiKeysPanel() {
         </Button>
       </div>
       <p className="muted small">
-        For other apps, such as a media player, to read your library and follow its changes. A key can only read: titles, episodes, music, books,
-        pictures and the change feed. It can't change anything, search indexers or see settings.
+        For other apps, such as a media player. A read key can only read the library: titles, episodes, music, books, pictures and the change feed. It
+        can't change anything, search indexers or see settings. A service key also lets Playfish act for the people signed in to it: each Playfish account
+        gets a Blofish user (the one with the same username, or a new one), and may do what its role in Playfish allows.
       </p>
       <QueryView query={q}>
         {(keys) =>
@@ -1118,6 +1119,7 @@ function ApiKeysPanel() {
                   <tr>
                     <th>Name</th>
                     <th>Key</th>
+                    <th>Kind</th>
                     <th className="hide-sm">Made by</th>
                     <th className="hide-sm">Created</th>
                     <th>Last used</th>
@@ -1131,6 +1133,7 @@ function ApiKeysPanel() {
                       <td>
                         <code>{k.prefix}…</code>
                       </td>
+                      <td>{k.kind === "service" ? <Badge tone="accent">service</Badge> : <Badge>read</Badge>}</td>
                       <td className="hide-sm">{k.username}</td>
                       <td className="hide-sm">{formatDate(k.created_at)}</td>
                       <td>{k.last_used_at ? formatRelative(k.last_used_at) : <span className="muted">never</span>}</td>
@@ -1164,9 +1167,10 @@ function ApiKeysPanel() {
 
 function NewKeyDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("Playfish");
+  const [kind, setKind] = useState<ApiKeyKind>("service");
   const [made, setMade] = useState<CreatedApiKey | null>(null);
   const [copied, setCopied] = useState(false);
-  const create = useApiMutation((n: string) => api.keys.create(n), { invalidate: [["api-keys"]], onSuccess: setMade });
+  const create = useApiMutation((n: string) => api.keys.create(n, kind), { invalidate: [["api-keys"]], onSuccess: setMade });
   const copy = () => {
     if (!made) return;
     void navigator.clipboard?.writeText(made.key).then(() => setCopied(true));
@@ -1202,6 +1206,19 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
     >
       <Field label="Name" hint="Which app will use it">
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && create.mutate(name.trim())} />
+      </Field>
+      <Field
+        label="Kind"
+        hint={
+          kind === "service"
+            ? "For Playfish: reads the library, and acts for Playfish's people (requests, downloads, admin pages). Keep it as safe as an admin password."
+            : "Only reads the library and its pictures."
+        }
+      >
+        <select value={kind} onChange={(e) => setKind(e.target.value as ApiKeyKind)}>
+          <option value="service">Service key (Playfish)</option>
+          <option value="read">Read key</option>
+        </select>
       </Field>
     </Modal>
   );
