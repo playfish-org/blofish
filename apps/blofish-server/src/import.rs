@@ -20,15 +20,7 @@ use anyhow::{Context, anyhow, bail};
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
-pub(crate) const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "wmv", "mov", "webm", "mpg", "mpeg", "flv"];
-pub(crate) const SAMPLE_MAX: u64 = 300 * 1024 * 1024;
-
-/// Does this path have a video file extension? Hidden files never count: macOS writes "._name.mp4"
-/// metadata files next to videos on network shares, and partial copies are hidden too.
-pub(crate) fn is_video(p: &Path) -> bool {
-    !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
-        && p.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
-}
+pub(crate) use libfish_scan::disk::{SAMPLE_MAX, VIDEO_EXT, is_video};
 
 #[derive(Debug, Clone)]
 struct VideoFile {

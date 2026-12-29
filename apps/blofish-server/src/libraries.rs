@@ -12,7 +12,7 @@
 use crate::error::{AppError, AppResult, bad};
 use crate::library::RootFolder;
 use crate::state::AppState;
-use crate::tmdb_details::Facts;
+use crate::tmdb_details::{Details, Facts};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 

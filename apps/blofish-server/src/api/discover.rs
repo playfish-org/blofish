@@ -11,6 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::requests::{self, Request, RequestRow};
 use crate::state::AppState;
 use crate::tmdb::{self, SearchItem};
+use crate::tmdb_details::Details;
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};

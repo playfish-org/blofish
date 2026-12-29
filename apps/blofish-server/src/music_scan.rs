@@ -38,8 +38,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How deep audio files may sit inside an album folder ("Album/CD1/01.flac").
-const ALBUM_DEPTH: usize = 3;
 /// Files of one folder whose tags are read at the same time (network shares answer faster in
 /// parallel).
 const READ_AT_ONCE: usize = 8;
@@ -47,121 +45,8 @@ const READ_AT_ONCE: usize = 8;
 /// Held while files are attached to tracks, and while music is renamed (rename.rs).
 pub static ATTACH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// An audio file on disk: path, size, modification time (unix seconds).
-type DiskFile = (PathBuf, u64, i64);
-
-/// Audio files that belong together: one album folder (or the loose files of an artist folder).
-struct Group {
-    dir: PathBuf,
-    #[cfg_attr(not(test), allow(dead_code))] // the tests check it
-    name: String,
-    files: Vec<DiskFile>,
-}
-
-/// Audio files under `dir`, `depth` levels down at most.
-fn audio_files(dir: &Path, depth: usize) -> Vec<DiskFile> {
-    fn walk(dir: &Path, depth: usize, out: &mut Vec<DiskFile>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if scan::skip_name(&name) {
-                continue;
-            }
-            let p = e.path();
-            let Ok(meta) = std::fs::metadata(&p) else { continue };
-            if meta.is_dir() {
-                if depth > 0 {
-                    walk(&p, depth - 1, out);
-                }
-            } else if music_import::is_audio(&p) {
-                let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
-                out.push((p, meta.len(), mtime));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, depth, &mut out);
-    out.sort();
-    out
-}
-
-/// How a top-level folder of a music root is laid out.
-enum Layout {
-    /// "Artist/Album/…": its subfolders are albums (loose files: one more group).
-    Artist(Vec<Group>),
-    /// "Artist - Album/…": audio files right inside, or only disc folders: one album.
-    Album(Group),
-}
-
-fn layout(dir: &Path) -> Layout {
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    if is_album_folder(dir) {
-        return Layout::Album(Group { dir: dir.to_path_buf(), name, files: audio_files(dir, ALBUM_DEPTH) });
-    }
-    let mut groups = Vec::new();
-    album_groups(dir, true, 2, &mut groups);
-    groups.sort_by(|a, b| a.dir.cmp(&b.dir));
-    Layout::Artist(groups)
-}
-
-/// Subfolders that hold audio (a folder of scans or artwork doesn't count).
-fn music_subdirs(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| scan::skip_name(&n.to_string_lossy())))
-                .filter(|p| !audio_files(p, ALBUM_DEPTH).is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// One album: audio files with at most disc folders ("CD1", "Disc 2") below them.
-fn is_album_folder(dir: &Path) -> bool {
-    let subdirs = music_subdirs(dir);
-    let all_discs = subdirs.iter().all(|d| d.file_name().is_some_and(|n| is_disc_folder(&n.to_string_lossy())));
-    all_discs && (!audio_files(dir, 0).is_empty() || !subdirs.is_empty())
-}
-
-/// The album folders under an artist's folder: its subfolders, and the subfolders of category
-/// folders ("Bob Dylan/Albums/…", "…/Bootleg Series/…", "…/Singles/…"), `depth` levels deep.
-/// Loose files in a folder are one more group (named after nothing at the artist's level).
-fn album_groups(dir: &Path, artist_level: bool, depth: usize, out: &mut Vec<Group>) {
-    let loose = audio_files(dir, 0);
-    if !loose.is_empty() {
-        let name = if artist_level { String::new() } else { dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
-        out.push(Group { dir: dir.to_path_buf(), name, files: loose });
-    }
-    for d in music_subdirs(dir) {
-        if depth > 1 && !is_album_folder(&d) {
-            album_groups(&d, false, depth - 1, out);
-        } else {
-            out.push(Group { name: d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), files: audio_files(&d, ALBUM_DEPTH), dir: d });
-        }
-    }
-}
-
-fn is_disc_folder(name: &str) -> bool {
-    let n = name.trim().to_lowercase();
-    ["cd", "disc", "disk", "dvd"]
-        .iter()
-        .any(|p| n.strip_prefix(p).is_some_and(|rest| rest.trim_start_matches([' ', '-', '_', '.']).chars().next().is_some_and(|c| c.is_ascii_digit())))
-}
-
-/// The value most of the files agree on.
-fn most_common(values: impl Iterator<Item = Option<String>>) -> Option<String> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for v in values.flatten() {
-        *counts.entry(v).or_default() += 1;
-    }
-    counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(v, _)| v)
-}
-
-fn same_name(a: &str, b: &str) -> bool {
-    let (x, y) = (music_release::words(a).concat(), music_release::words(b).concat());
-    !x.is_empty() && x == y
-}
+use libfish_scan::music::{DiskFile, Layout, layout, most_common, same_name};
+pub use libfish_scan::music::{album_from_folder, is_local, local_id};
 
 fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
@@ -450,16 +335,6 @@ fn is_busy(e: &impl std::fmt::Display) -> bool {
     e.to_string().contains(crate::musicbrainz::BUSY)
 }
 
-/// Ids for artists and albums found on disk that MusicBrainz hasn't been asked about yet (or
-/// doesn't know): "local:" and a key from the name.
-pub fn local_id(parts: &[&str]) -> String {
-    format!("local:{}", parts.iter().map(|p| music_release::words(p).concat()).collect::<Vec<_>>().join("/"))
-}
-
-pub fn is_local(mbid: &str) -> bool {
-    mbid.starts_with("local:")
-}
-
 #[derive(sqlx::FromRow, Clone)]
 struct FileRow {
     path: String,
@@ -495,42 +370,9 @@ impl FileRow {
             bit_depth: self.bit_depth,
             sample_rate: self.sample_rate,
             quality: self.quality.as_deref().map(quality::by_id).filter(|q| q.kind == "audio"),
+            duration_ms: None,
         }
     }
-}
-
-static YEAR_PREFIX: once_cell::sync::Lazy<regex::Regex> =
-    once_cell::sync::Lazy::new(|| regex::Regex::new(r"^\s*[\(\[]?((?:19|20)\d{2})[\)\]]?\s*(?:-\s*)?").unwrap());
-static YEAR_SUFFIX: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$").unwrap());
-static TRAILING_TAGS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(\s*\[[^\]]*\])+\s*$").unwrap());
-
-/// An album's title and year from its folder's name: "(1974) Aerosmith - Get Your Wings
-/// [24Bit-96kHz]" → ("Get Your Wings", 1974).
-pub fn album_from_folder(name: &str, artist: &str) -> (String, Option<i64>) {
-    let mut rest = name.trim().to_string();
-    let mut year = None;
-    if let Some(c) = YEAR_PREFIX.captures(&rest) {
-        year = c[1].parse().ok();
-        rest = rest[c.get(0).map_or(0, |m| m.end())..].to_string();
-    }
-    rest = TRAILING_TAGS.replace(&rest, "").trim().to_string();
-    if let Some((a, b)) = rest.split_once(" - ")
-        && same_name(a, artist)
-        && !b.trim().is_empty()
-    {
-        rest = b.trim().to_string();
-    }
-    if year.is_none()
-        && let Some(c) = YEAR_PREFIX.captures(&rest)
-    {
-        year = c[1].parse().ok();
-        rest = rest[c.get(0).map_or(0, |m| m.end())..].trim().to_string();
-    }
-    if let Some(c) = YEAR_SUFFIX.captures(&rest) {
-        year = year.or(c[1].parse().ok());
-        rest = rest[..c.get(0).map_or(rest.len(), |m| m.start())].trim().to_string();
-    }
-    (if rest.is_empty() { name.trim().to_string() } else { rest }, year)
 }
 
 /// Put the catalog's new files in the library from what they say themselves, without asking
@@ -1147,68 +989,4 @@ pub async fn unmatched(state: &AppState) -> anyhow::Result<Vec<Unmatched>> {
             duplicate_of: None,
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn layouts() {
-        let dir = std::env::temp_dir().join(format!("blofish-music-scan-{}", std::process::id()));
-        let mk = |p: &str| {
-            let p = dir.join(p);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, b"x").unwrap();
-        };
-        mk("Radiohead/OK Computer (1997)/01 - Airbag.flac");
-        mk("Radiohead/OK Computer (1997)/cover.jpg");
-        mk("Radiohead/Kid A/01.mp3");
-        mk("Radiohead/Creep.mp3");
-        mk("Björk - Homogenic/01.flac");
-        mk("Pink Floyd - The Wall/CD1/01.flac");
-        mk("Pink Floyd - The Wall/CD2/01.flac");
-        mk("Bob Dylan/Albums/(1963) Bob Dylan - Freewheelin/01.flac");
-        mk("Bob Dylan/Albums/(1965) Bob Dylan - Highway 61 Revisited/CD1/01.flac");
-        mk("Bob Dylan/Singles/Like a Rolling Stone.flac");
-        mk("Bob Dylan/Blonde on Blonde/Scans/front.jpg");
-        mk("Bob Dylan/Blonde on Blonde/01.flac");
-        match layout(&dir.join("Radiohead")) {
-            Layout::Artist(g) => {
-                let names: Vec<(&str, usize)> = g.iter().map(|g| (g.name.as_str(), g.files.len())).collect();
-                assert_eq!(names, vec![("", 1), ("Kid A", 1), ("OK Computer (1997)", 1)]);
-            }
-            Layout::Album(_) => panic!("an artist folder"),
-        }
-        match layout(&dir.join("Bob Dylan")) {
-            Layout::Artist(g) => {
-                let names: Vec<&str> = g.iter().map(|g| g.name.as_str()).collect();
-                assert_eq!(names, vec!["(1963) Bob Dylan - Freewheelin", "(1965) Bob Dylan - Highway 61 Revisited", "Blonde on Blonde", "Singles"]);
-            }
-            Layout::Album(_) => panic!("an artist folder with category folders"),
-        }
-        assert!(matches!(layout(&dir.join("Björk - Homogenic")), Layout::Album(g) if g.files.len() == 1));
-        assert!(matches!(layout(&dir.join("Pink Floyd - The Wall")), Layout::Album(g) if g.files.len() == 2));
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn albums_from_folder_names() {
-        assert_eq!(album_from_folder("(1974) Aerosmith - Get Your Wings [24Bit-96kHz]", "Aerosmith"), ("Get Your Wings".into(), Some(1974)));
-        assert_eq!(album_from_folder(" (1967) Al Green - Back Up Train [FLAC 16 bit-44100Hz]", "Al Green"), ("Back Up Train".into(), Some(1967)));
-        assert_eq!(album_from_folder("(1973) Aerosmith - Aerosmith [24Bit-96kHz]", "Aerosmith"), ("Aerosmith".into(), Some(1973)));
-        assert_eq!(album_from_folder("OK Computer (1997)", "Radiohead"), ("OK Computer".into(), Some(1997)));
-        assert_eq!(album_from_folder("1997 - OK Computer", "Radiohead"), ("OK Computer".into(), Some(1997)));
-        assert_eq!(album_from_folder("[1995] Adrenaline", "Deftones"), ("Adrenaline".into(), Some(1995)));
-        assert_eq!(album_from_folder("Kid A", "Radiohead"), ("Kid A".into(), None));
-        assert_eq!(local_id(&["Elvis PresleY"]), "local:elvispresley");
-        assert!(is_local("local:x") && !is_local("a74b1b7f-71a5-4011-9441-d0b5e4122711"));
-    }
-
-    #[test]
-    fn helpers() {
-        assert!(is_disc_folder("CD1") && is_disc_folder("Disc 2") && is_disc_folder("disk-3") && !is_disc_folder("Discovery"));
-        assert_eq!(most_common([Some("a".into()), Some("b".into()), Some("b".into()), None].into_iter()), Some("b".into()));
-        assert!(same_name("The Beatles", "Beatles") && same_name("AC/DC", "ACDC") && !same_name("Radiohead", "Radioheads"));
-    }
 }

@@ -19,96 +19,18 @@ use crate::quality::{self, Quality};
 use crate::settings::ImportMode;
 use crate::state::AppState;
 use anyhow::{anyhow, bail};
-use once_cell::sync::Lazy;
-use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use torrent_api::TorrentInfo;
 
-pub(crate) const AUDIO_EXT: &[&str] = &["flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "ape", "wv", "dsf"];
-const IMAGE_EXT: &[&str] = &["jpg", "jpeg", "png"];
+#[cfg(test)]
+use libfish_scan::music::{file_quality, numbers_from_name};
+pub use libfish_scan::music::{FileInfo, is_audio, read_file};
 
-pub(crate) fn is_audio(p: &Path) -> bool {
-    !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) && ext(p).is_some_and(|e| AUDIO_EXT.contains(&e.as_str()))
-}
+const IMAGE_EXT: &[&str] = &["jpg", "jpeg", "png"];
 
 fn ext(p: &Path) -> Option<String> {
     p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
-}
-
-/// What an audio file says about itself.
-#[derive(Debug, Clone, Default)]
-pub struct FileInfo {
-    pub path: PathBuf,
-    pub size: u64,
-    pub disc: Option<i64>,
-    pub number: Option<i64>,
-    pub title: Option<String>,
-    /// For the library scan: which album and artist the tags say it's from.
-    pub album: Option<String>,
-    pub album_artist: Option<String>,
-    pub release_group_mbid: Option<String>,
-    pub artist_mbid: Option<String>,
-    pub bit_depth: Option<i64>,
-    pub sample_rate: Option<i64>,
-    /// From the file itself (codec, bit depth, bitrate); None when it can't be read.
-    pub quality: Option<Quality>,
-}
-
-/// Tags and audio properties (blocking: run it off the async threads).
-pub(crate) fn read_file(path: &Path, size: u64) -> FileInfo {
-    use lofty::prelude::*;
-    let mut info = FileInfo { path: path.to_path_buf(), size, ..Default::default() };
-    // Embedded cover art is the biggest thing in a file's header, and isn't needed here.
-    let opts = lofty::config::ParseOptions::new().read_cover_art(false);
-    match lofty::probe::Probe::open(path).and_then(|p| p.options(opts).read()) {
-        Ok(f) => {
-            let props = f.properties();
-            info.quality = Some(file_quality(f.file_type(), props.bit_depth(), props.audio_bitrate()));
-            info.bit_depth = props.bit_depth().map(i64::from);
-            info.sample_rate = props.sample_rate().map(i64::from).filter(|r| *r > 0);
-            if let Some(tag) = f.primary_tag().or_else(|| f.first_tag()) {
-                info.number = tag.track().map(i64::from).filter(|n| *n > 0);
-                info.disc = tag.disk().map(i64::from).filter(|n| *n > 0);
-                info.title = tag.title().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-                let text = |k: ItemKey| tag.get_string(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-                info.album = text(ItemKey::AlbumTitle);
-                info.album_artist = text(ItemKey::AlbumArtist).or_else(|| text(ItemKey::TrackArtist));
-                info.release_group_mbid = text(ItemKey::MusicBrainzReleaseGroupId);
-                info.artist_mbid = text(ItemKey::MusicBrainzReleaseArtistId)
-                    .or_else(|| text(ItemKey::MusicBrainzArtistId))
-                    .map(|v| v.split(['/', ';']).next().unwrap_or(&v).trim().to_string());
-            }
-        }
-        Err(e) => tracing::debug!("can't read tags of {}: {e}", path.display()),
-    }
-    let (disc, number) = numbers_from_name(path);
-    info.number = info.number.or(number);
-    info.disc = info.disc.or(disc);
-    info
-}
-
-fn file_quality(kind: lofty::file::FileType, bit_depth: Option<u8>, kbps: Option<u32>) -> Quality {
-    use lofty::file::FileType;
-    let id = match kind {
-        FileType::Flac if bit_depth.is_some_and(|b| b >= 24) => "flac-24",
-        FileType::Flac | FileType::Ape | FileType::WavPack | FileType::Dsf | FileType::Dff => "flac",
-        FileType::Wav | FileType::Aiff => "wav",
-        // ALAC carries a bit depth; AAC doesn't.
-        FileType::Mp4 if bit_depth.is_some() => "alac",
-        FileType::Mp4 | FileType::Aac => "aac",
-        FileType::Vorbis | FileType::Opus | FileType::Speex => "ogg",
-        FileType::Mpeg => match kbps.unwrap_or(0) {
-            300.. => "mp3-320",
-            // a V0 averages 220-260 and can't be told from a 256 by its bitrate alone
-            220.. => "mp3-256",
-            170.. => "mp3-192",
-            1.. => "mp3-128",
-            0 => "mp3",
-        },
-        _ => "audio-unknown",
-    };
-    quality::by_id(id)
 }
 
 /// The album's audio details for naming: the most common among its files.
@@ -148,31 +70,6 @@ pub(crate) fn pick_quality(release: Quality, file: Option<Quality>) -> Quality {
         _ if release.kind == "audio" => release,
         _ => quality::by_id("audio-unknown"),
     }
-}
-
-static DISC_DIR: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:cd|disc|disk|dvd)\s*[-_.]?\s*(\d{1,2})\b").unwrap());
-static LEADING_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*(?:(\d)[-.](\d{1,2})|(\d{1,3}))(?:[\s._)\]-]|$)").unwrap());
-static DASHED_NUMBER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s-\s(\d{1,2})\s?[-.]\s").unwrap());
-
-/// Disc and track numbers from a file's name and folder: "CD2/03 Title.flac", "2-03 - Title.flac",
-/// "Artist - Album - 03 - Title.mp3".
-pub fn numbers_from_name(p: &Path) -> (Option<i64>, Option<i64>) {
-    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let disc_dir = p.parent().and_then(|d| d.file_name()).and_then(|d| DISC_DIR.captures(&d.to_string_lossy()).and_then(|c| c[1].parse().ok()));
-    if let Some(c) = LEADING_NUMBER.captures(&stem) {
-        if let (Some(d), Some(n)) = (c.get(1), c.get(2)) {
-            return (disc_dir.or(d.as_str().parse().ok()), n.as_str().parse().ok());
-        }
-        if let Some(n) = c.get(3).and_then(|n| n.as_str().parse::<i64>().ok()) {
-            // "203" is disc 2, track 3 (only from names: tags say it plainly)
-            if n >= 100 && disc_dir.is_none() {
-                return (Some(n / 100), Some(n % 100));
-            }
-            return (disc_dir, Some(n));
-        }
-    }
-    let n = DASHED_NUMBER.captures(&stem).and_then(|c| c[1].parse().ok());
-    (disc_dir, n)
 }
 
 fn same_title(a: &str, b: &str) -> bool {

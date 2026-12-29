@@ -428,6 +428,7 @@ dependencies = [
  "futures",
  "libfish-images",
  "libfish-model",
+ "libfish-scan",
  "lofty",
  "mime_guess",
  "once_cell",
@@ -2044,6 +2045,24 @@ dependencies = [
  "serde",
  "sqlx",
  "ts-rs",
+]
+
+[[package]]
+name = "libfish-scan"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "libfish-model",
+ "lofty",
+ "once_cell",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]

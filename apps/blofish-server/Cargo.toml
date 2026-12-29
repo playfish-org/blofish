@@ -15,6 +15,7 @@ publish.workspace = true
 torrent-api.workspace = true
 libfish-model = { workspace = true, features = ["sqlx"] }
 libfish-images = { workspace = true, features = ["axum"] }
+libfish-scan.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

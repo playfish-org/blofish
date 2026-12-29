@@ -156,17 +156,7 @@ pub fn detect_quality(title: &str) -> Quality {
     quality::by_id(id)
 }
 
-/// Lowercase words of a name, for comparing: accents folded, "&" read as "and", apostrophes
-/// dropped ("Collector's" → "collectors"), and the little words (the, a, an, and) left out.
-pub fn words(s: &str) -> Vec<String> {
-    let s = s.to_lowercase().replace('&', " and ").replace(['\'', '’', '`'], "");
-    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(fold).filter(|w| !matches!(w.as_str(), "the" | "a" | "an" | "and")).collect()
-}
-
-fn fold(w: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    w.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect::<String>().replace('ø', "o").replace('æ', "ae").replace('ß', "ss")
-}
+pub use libfish_scan::music::words;
 
 /// How many of `have`'s first words spell `want` (words may be split or joined differently:
 /// "AC/DC" against "ACDC").

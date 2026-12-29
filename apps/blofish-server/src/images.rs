@@ -18,8 +18,6 @@ pub use libfish_images::{Miss, Stats, allowed, key, response, snap};
 static CACHE: OnceCell<ImageCache> = OnceCell::new();
 /// Frames from videos that aren't on TMDB (their posters): `<config>/cache/frames`.
 static FRAMES: OnceCell<PathBuf> = OnceCell::new();
-/// ffmpegs at once making frames (a page of new posters shouldn't take the server's CPUs).
-static FFMPEG: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// Cached pictures the library no longer uses go after this long unseen.
 const KEEP_UNUSED: Duration = Duration::from_secs(60 * 24 * 3600);
 
@@ -35,59 +33,9 @@ pub fn init(config_dir: &Path) {
 pub async fn frame_response(key: &str, video: PathBuf, width: Option<u32>) -> crate::error::AppResult<axum::response::Response> {
     use crate::error::AppError;
     let dir = FRAMES.get().ok_or(AppError::NotFound)?;
-    let jpg = dir.join(format!("{key}.jpg"));
-    let none = dir.join(format!("{key}.none"));
-    if !jpg.exists() {
-        if none.exists() {
-            return Err(AppError::NotFound);
-        }
-        let _turn = FFMPEG.acquire().await.map_err(|e| AppError::Internal(e.into()))?;
-        // (Another request may have made it while this one waited.)
-        if !jpg.exists()
-            && let Err(e) = make_frame(&video, &jpg).await
-        {
-            tracing::debug!("no frame from {}: {e:#}", video.display());
-            let _ = tokio::fs::write(&none, format!("{e:#}")).await;
-            return Err(AppError::NotFound);
-        }
-    }
+    let jpg = libfish_scan::frame::frame(dir, key, &video).await.map_err(AppError::Internal)?.ok_or(AppError::NotFound)?;
     let bytes = cache().map_err(AppError::Internal)?.local(&jpg, width.and_then(snap)).await.map_err(|_| AppError::NotFound)?;
     Ok(response(bytes, 86400))
-}
-
-async fn make_frame(video: &Path, jpg: &Path) -> anyhow::Result<()> {
-    use tokio::process::Command;
-    tokio::fs::create_dir_all(jpg.parent().unwrap_or(Path::new("."))).await?;
-    let probe =
-        Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]).arg(video).kill_on_drop(true).output();
-    let length = match tokio::time::timeout(Duration::from_secs(30), probe).await {
-        Ok(Ok(o)) => String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok(),
-        _ => None,
-    };
-    // A fifth of the way in is past the opening titles; the start when the length isn't known.
-    let at = length.map(|l| (l * 0.2).min(600.0)).unwrap_or(0.0);
-    let part = jpg.with_extension("part.jpg");
-    for start in [at, 0.0] {
-        let run = Command::new("ffmpeg")
-            .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", &format!("{start:.2}"), "-i"])
-            .arg(video)
-            .args(["-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", "-f", "image2"])
-            .arg(&part)
-            .kill_on_drop(true)
-            .output();
-        if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(120), run).await
-            && o.status.success()
-            && tokio::fs::metadata(&part).await.is_ok_and(|m| m.len() > 0)
-        {
-            tokio::fs::rename(&part, jpg).await?;
-            return Ok(());
-        }
-        if start == 0.0 {
-            break;
-        }
-    }
-    let _ = tokio::fs::remove_file(&part).await;
-    anyhow::bail!("ffmpeg made no frame")
 }
 
 fn cache() -> anyhow::Result<&'static ImageCache> {

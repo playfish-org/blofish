@@ -29,6 +29,7 @@ chrono = { version = "0.4", features = ["serde"] }
 torrent-api = { path = "crates/torrent-api" }
 libfish-model = { path = "libfish/crates/libfish-model" }
 libfish-images = { path = "libfish/crates/libfish-images" }
+libfish-scan = { path = "libfish/crates/libfish-scan" }
 
 [profile.release]
 lto = "thin"

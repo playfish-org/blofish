@@ -20,19 +20,16 @@
 
 use crate::db;
 use crate::history;
-use crate::import::{SAMPLE_MAX, is_video};
 use crate::library::{self, AddOptions, AddSeriesOptions, EpisodeRow, MonitorMode, MovieRow, RootFolder, SeriesRow};
 use crate::parser;
-use crate::quality::{self, Quality};
 use crate::requests;
 use crate::state::AppState;
-use crate::tmdb::{self, SearchItem};
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
+use libfish_scan::names::{self, Guess, identify};
 use once_cell::sync::Lazy;
-use regex::Regex;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -207,144 +204,14 @@ async fn has_new_music(state: &AppState) -> bool {
 
 // ------------------------------------------------------------------ disk
 
-#[derive(Debug, Clone)]
-pub(crate) struct DirEntry {
-    pub name: String,
-    pub path: PathBuf,
-    pub is_dir: bool,
-}
-
-#[derive(Debug, Clone)]
-struct Video {
-    path: PathBuf,
-    size: u64,
-}
-
-pub(crate) fn skip_name(name: &str) -> bool {
-    name.starts_with('.') || name.starts_with('@') || name.starts_with("#recycle") || name.eq_ignore_ascii_case("lost+found")
-}
-
-/// Plex's folders for a title's extras ("Featurettes/Bourne Orientation.mkv"): never the title itself.
-const EXTRAS_DIRS: &[&str] =
-    &["behind the scenes", "deleted scenes", "featurettes", "interviews", "scenes", "shorts", "trailers", "other", "extras", "bonus", "bonus features"];
-/// Plex's name endings for extras next to the video ("Alien-featurette.mkv").
-const EXTRAS_SUFFIXES: &[&str] = &["-behindthescenes", "-deleted", "-featurette", "-interview", "-scene", "-short", "-trailer", "-other"];
-
-pub(crate) fn is_extras_dir(name: &str) -> bool {
-    EXTRAS_DIRS.contains(&name.to_lowercase().as_str())
-}
-
-/// Is this video an extra: in an extras folder below `title_dir`, or named like one.
-pub(crate) fn is_extra(title_dir: &str, video: &str) -> bool {
-    let rel = video.strip_prefix(title_dir).unwrap_or(video);
-    let p = Path::new(rel);
-    let in_dir = p.parent().is_some_and(|d| d.components().any(|c| is_extras_dir(&c.as_os_str().to_string_lossy())));
-    let stem = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-    in_dir || EXTRAS_SUFFIXES.iter().any(|x| stem.ends_with(x))
-}
-
-pub(crate) async fn list_dir(path: &str) -> anyhow::Result<Vec<DirEntry>> {
-    let path = PathBuf::from(path);
-    tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<DirEntry>> {
-        let mut out = Vec::new();
-        for e in std::fs::read_dir(&path).with_context(|| "cannot read the folder".to_string())? {
-            let e = e?;
-            let name = e.file_name().to_string_lossy().into_owned();
-            if skip_name(&name) {
-                continue;
-            }
-            // Follow symlinks: a folder may link elsewhere on the share.
-            let is_dir = std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false);
-            out.push(DirEntry { name, path: e.path(), is_dir });
-        }
-        out.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(out)
-    })
-    .await?
-}
-
-/// Video files under `dir` (up to `depth` levels), without samples, trailers and extras.
-async fn videos_in(dir: &Path, depth: usize) -> Vec<Video> {
-    videos_under(dir, depth, false).await
-}
-
-/// Video files under `dir` (up to `depth` levels), without samples; with what looks like an extra
-/// when `all` (in a folder of videos that aren't on TMDB, "Scenes/…" is the videos themselves).
-async fn videos_under(dir: &Path, depth: usize, all: bool) -> Vec<Video> {
-    let dir = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        fn walk(dir: &Path, depth: usize, all: bool, out: &mut Vec<Video>) {
-            let Ok(rd) = std::fs::read_dir(dir) else { return };
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if skip_name(&name) {
-                    continue;
-                }
-                let p = e.path();
-                let Ok(meta) = std::fs::metadata(&p) else { continue };
-                if meta.is_dir() {
-                    if depth > 0 && (all || !is_extras_dir(&name)) {
-                        walk(&p, depth - 1, all, out);
-                    }
-                } else if is_video(&p) {
-                    let lower = name.to_lowercase();
-                    let extra = lower.contains("sample") || lower.contains("trailer");
-                    let plex_extra = EXTRAS_SUFFIXES.iter().any(|x| p.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().ends_with(x)));
-                    if !(extra && meta.len() < SAMPLE_MAX) && (all || !plex_extra) {
-                        out.push(Video { path: p, size: meta.len() });
-                    }
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&dir, depth, all, &mut out);
-        out.sort_by(|a, b| a.path.cmp(&b.path));
-        out
-    })
-    .await
-    .unwrap_or_default()
-}
-
-/// Is `p` really gone? Only when the system says it doesn't exist. Any other error (a stale NFS
-/// handle, a timeout, a share that's half there) means "can't tell", and the library keeps it:
-/// treating those as gone once dropped the files of hundreds of titles while a share hiccuped.
-pub(crate) async fn gone(p: &str) -> bool {
-    match tokio::fs::metadata(p).await {
-        Ok(_) => false,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-        Err(e) => {
-            tracing::warn!("can't tell whether {p} is still there ({e}); keeping it");
-            false
-        }
-    }
-}
+pub(crate) use libfish_scan::disk::{
+    DirEntry, Video, file_name, gone, is_extra, is_video, list_dir, norm, quality_of, skip_name, top_entry, under, videos_in, videos_under,
+};
 
 /// Is the root folder still there and not empty? Checked again right before forgetting files,
 /// in case the share dropped out during the scan.
 pub(crate) async fn root_ok(root: &RootFolder) -> bool {
-    list_dir(&root.path).await.is_ok_and(|e| !e.is_empty())
-}
-
-pub(crate) fn norm(p: &str) -> String {
-    p.trim_end_matches('/').to_string()
-}
-
-pub(crate) fn under(path: &str, root: &str) -> bool {
-    let root = norm(root);
-    path.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/'))
-}
-
-fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-/// Quality from the file name, or else from its folder's name.
-fn quality_of(p: &Path) -> Quality {
-    let q = parser::parse(&file_name(p)).quality;
-    if q.id != "unknown" {
-        return q;
-    }
-    p.parent().map(|d| parser::parse(&file_name(d)).quality).unwrap_or(quality::UNKNOWN)
+    libfish_scan::disk::folder_ok(&root.path).await
 }
 
 fn log_found(media_type: &'static str, movie_id: Option<i64>, series_id: Option<i64>, title: String, message: String) -> history::Entry<'static> {
@@ -353,132 +220,8 @@ fn log_found(media_type: &'static str, movie_id: Option<i64>, series_id: Option<
 
 // ------------------------------------------------------------------ names → TMDB
 
-#[derive(Debug, PartialEq)]
-struct Guess {
-    title: String,
-    year: Option<i64>,
-    tmdb_id: Option<i64>,
-}
-
-static TMDB_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)[\[{(]\s*tmdb(?:id)?\s*[-=: ]\s*(\d+)\s*[\]})]").unwrap());
-static OTHER_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)[\[{(]\s*(?:imdb|tvdb)(?:id)?\s*[-=: ][^\]})]*[\]})]").unwrap());
-static PLEX_STYLE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(.+?)\s*\(((?:19|20)\d{2})\)").unwrap());
-/// Edition and version words that are not part of the title.
-static EDITION: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:extended(?: (?:cut|edition))?|unrated|uncut|remastered|imax|theatrical(?: cut)?|director'?s'? ?cut|dc|special edition|super duper cut|upscaled|repack|v\d)\b").unwrap()
-});
-static BARE_YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(?:19|20)\d{2}\b").unwrap());
-/// Empty brackets, and country tags that tell remakes apart ("(US)") but aren't in TMDB's title.
-static EMPTY_PARENS: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\(\s*(?:us|uk|au|ca|nz)?\s*\)|\[\s*\]").unwrap());
-
-/// A title without edition words and the separators they leave behind.
-fn tidy(title: &str) -> String {
-    let t = EDITION.replace_all(title, " ");
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    t.trim_matches(|c: char| c == '-' || c == '.' || c == '_' || c == ',' || c.is_whitespace()).to_string()
-}
-
-/// Read a title, year and maybe a TMDB id out of a folder or file name.
-fn identify(name: &str) -> Guess {
-    let tmdb_id = TMDB_TAG.captures(name).and_then(|c| c[1].parse().ok());
-    let without_ids = TMDB_TAG.replace_all(name, "").into_owned();
-    let without_ids = OTHER_TAG.replace_all(&without_ids, "").into_owned();
-    let rest = EMPTY_PARENS.replace_all(&without_ids, "").trim().to_string();
-    if let Some(c) = PLEX_STYLE.captures(&rest) {
-        return Guess { title: tidy(&c[1]), year: c[2].parse().ok(), tmdb_id };
-    }
-    // "Title 2009 (1080p …)", "Title.2009.1080p…": the first plausible year after some title.
-    let latest = chrono::Datelike::year(&chrono::Utc::now()) as i64 + 2;
-    for m in BARE_YEAR.find_iter(&rest) {
-        let year: i64 = m.as_str().parse().unwrap_or(0);
-        let title = tidy(&rest[..m.start()].replace(['.', '_'], " "));
-        if year <= latest && !title.is_empty() {
-            return Guess { title, year: Some(year), tmdb_id };
-        }
-    }
-    let p = parser::parse(&rest);
-    let title = if p.title.trim().is_empty() { rest.clone() } else { p.title.clone() };
-    Guess { title: tidy(&title), year: p.year.map(i64::from), tmdb_id }
-}
-
-/// Titles to try on TMDB, best first: the whole title, then each side of a " - "
-/// ("Sinbad the Sailor - Fantasy", "Star Wars Episode VII - The Force Awakens").
-fn candidates(g: &Guess) -> Vec<Guess> {
-    let mut out = vec![Guess { title: g.title.clone(), year: g.year, tmdb_id: None }];
-    if g.year.is_some()
-        && let Some((left, right)) = g.title.split_once(" - ")
-    {
-        for part in [left, right] {
-            let part = tidy(part);
-            if part.len() >= 3 && !out.iter().any(|c| c.title == part) {
-                out.push(Guess { title: part, year: g.year, tmdb_id: None });
-            }
-        }
-    }
-    out
-}
-
-/// The search result that is clearly this title, if one is.
-fn pick(results: &[SearchItem], g: &Guess, year_slack: i64) -> Option<i64> {
-    let want = parser::clean_title(&g.title);
-    let year_ok = |r: &SearchItem| match g.year {
-        None => true,
-        Some(y) => tmdb::year_of(&r.release_date).is_some_and(|ry| (ry - y).abs() <= year_slack),
-    };
-    let same_title = |r: &SearchItem| [&r.title, &r.original_title].iter().any(|t| t.as_deref().is_some_and(|t| parser::clean_title(t) == want));
-    // Of the results with this exact title, the one closest to the year (remakes share titles).
-    let distance = |r: &SearchItem| match (g.year, tmdb::year_of(&r.release_date)) {
-        (Some(y), Some(ry)) => (ry - y).abs(),
-        _ => 0,
-    };
-    if let Some(r) = results.iter().filter(|r| same_title(r) && year_ok(r)).min_by_key(|r| distance(r)) {
-        return Some(r.id);
-    }
-    // A folder named in another language: trust TMDB's top hit when the year agrees exactly.
-    // Not when the hit's title holds every word of ours: then it's a longer title about the same
-    // thing ("James Bond Spectre" → "James Bond's Spectre with Jonathan Ross", a TV special).
-    match (results.first(), g.year) {
-        (Some(r), Some(y)) if tmdb::year_of(&r.release_date) == Some(y) && !extends(r.title.as_deref().unwrap_or(""), &g.title) => Some(r.id),
-        _ => None,
-    }
-}
-
-/// Every word of `ours` is in `theirs`.
-fn extends(theirs: &str, ours: &str) -> bool {
-    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<HashSet<_>>();
-    let (theirs, ours) = (words(theirs), words(ours));
-    !ours.is_empty() && ours.is_subset(&theirs)
-}
-
 async fn find_on_tmdb(state: &AppState, g: &Guess, media_type: &str) -> anyhow::Result<Option<i64>> {
-    if let Some(id) = g.tmdb_id {
-        return Ok(Some(id));
-    }
-    if g.title.is_empty() {
-        return Ok(None);
-    }
-    let tmdb = state.tmdb().await;
-    let search = |title: String, year| {
-        let tmdb = tmdb.clone();
-        let media_type = media_type.to_string();
-        async move { if media_type == "movie" { tmdb.search_movie(&title, year).await } else { tmdb.search_tv(&title, year).await } }
-    };
-    for (i, c) in candidates(g).iter().enumerate() {
-        if c.year.is_some()
-            && let Some(id) = pick(&search(c.title.clone(), c.year).await?, c, 0)
-        {
-            return Ok(Some(id));
-        }
-        // Years in folder names are often off: festival or home-country premiere vs. TMDB's
-        // release date (The Evil Dead: 1981 vs. 1983). Only for the whole title: half a title
-        // needs the exact year to be trusted.
-        if i == 0
-            && let Some(id) = pick(&search(c.title.clone(), None).await?, c, 2)
-        {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
+    names::find_on_tmdb(&state.tmdb().await, g, media_type).await
 }
 
 /// Skip a folder that recently failed to match; returns the remembered reason.
@@ -683,30 +426,8 @@ async fn attach_movie(state: &AppState, m: &MovieRow, v: &Video) -> anyhow::Resu
     Ok(())
 }
 
-/// The names to identify a movie by, best first. A video file named "Title (Year)" wins over its
-/// folder: folders are often named before release ("Spider-Man 4 ()") or reused for another
-/// movie, while the file is what Radarr (or Blofish) last renamed. Plex goes by the file too.
-fn movie_guesses(folder: &str, video: &Path) -> Vec<Guess> {
-    let from_folder = identify(folder);
-    let stem = video.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let from_file = identify(&stem);
-    let mut out = Vec::new();
-    if from_file.year.is_some() || from_file.tmdb_id.is_some() {
-        out.push(from_file);
-    }
-    if !out.iter().any(|g| g.title == from_folder.title && g.year == from_folder.year) {
-        out.push(from_folder);
-    }
-    out
-}
-
 async fn match_movie(state: &AppState, folder: &str, video: &Path) -> anyhow::Result<Option<i64>> {
-    for g in movie_guesses(folder, video) {
-        if let Some(id) = find_on_tmdb(state, &g, "movie").await? {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
+    names::match_movie(&state.tmdb().await, folder, video).await
 }
 
 /// How many movies it added: none when there are no video files; one for a movie on TMDB; each
@@ -743,12 +464,6 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry, 
     library::set_source(&state.db, "movie", m.id, "scan").await.map_err(|e| anyhow!("{e}"))?;
     attach_movie(state, &m, &best).await?;
     Ok(1)
-}
-
-/// The folder or file directly in `root` that `file` is in (or is), normalised.
-fn top_entry(root: &str, file: &str) -> Option<String> {
-    let first = Path::new(file).strip_prefix(root).ok()?.components().next()?;
-    Some(norm(&Path::new(root).join(first).to_string_lossy()))
 }
 
 /// Videos that aren't on TMDB, added as they are (named after their file, or after their folder
@@ -851,7 +566,7 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
 
 async fn add_series_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry, r: &mut Report) -> anyhow::Result<bool> {
     let videos = videos_in(&e.path, SERIES_DEPTH).await;
-    if !videos.iter().any(|v| parser::parse(&file_name(&v.path)).season.is_some()) {
+    if !names::looks_like_series(&videos) {
         return Ok(false);
     }
     let guess = identify(&e.name);
@@ -877,24 +592,6 @@ async fn add_series_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry,
     library::set_source(&state.db, "tv", s.id, "scan").await.map_err(|e| anyhow!("{e}"))?;
     sync_series(state, root, &s, r).await?;
     Ok(true)
-}
-
-/// Episode numbers in a file name: "S01E02", "1x02", or "E02" inside a "Season 1" folder.
-fn episode_of(path: &Path) -> Option<(i64, Vec<i64>)> {
-    static SEASON_DIR: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:season|series|s)[ ._-]*(\d{1,3})$").unwrap());
-    static BARE_EP: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)(?:^|[ ._-])e(?:p(?:isode)?)?[ ._-]?(\d{1,3})(?:[ ._-]|$)").unwrap());
-    let name = file_name(path);
-    let p = parser::parse(&name);
-    if let Some(season) = p.season
-        && !p.episodes.is_empty()
-    {
-        return Some((season as i64, p.episodes.iter().map(|&e| e as i64).collect()));
-    }
-    let dir = path.parent().map(file_name).unwrap_or_default();
-    let season = if dir.eq_ignore_ascii_case("specials") { Some(0) } else { SEASON_DIR.captures(&dir).and_then(|c| c[1].parse().ok()) }?;
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ep = BARE_EP.captures(&stem).and_then(|c| c[1].parse().ok())?;
-    Some((season, vec![ep]))
 }
 
 async fn sync_series(state: &AppState, root: &RootFolder, s: &SeriesRow, r: &mut Report) -> anyhow::Result<()> {
@@ -951,7 +648,7 @@ async fn sync_series(state: &AppState, root: &RootFolder, s: &SeriesRow, r: &mut
             let p = parser::parse(&file_name(&v.path));
             library::map_absolute(&eps, &p.absolute).map(|(s, e)| (s as i64, e.into_iter().map(i64::from).collect::<Vec<_>>()))
         };
-        let Some((season, numbers)) = episode_of(&v.path).or_else(anime) else { continue };
+        let Some((season, numbers)) = names::episode_of(&v.path).or_else(anime) else { continue };
         let q = quality_of(&v.path);
         for e in eps.iter_mut().filter(|e| e.season == season && numbers.contains(&e.episode) && e.file_path.is_none()) {
             sqlx::query("UPDATE episodes SET file_path = ?, file_size = ?, file_quality = ?, file_imported_at = ? WHERE id = ?")
@@ -976,104 +673,4 @@ async fn sync_series(state: &AppState, root: &RootFolder, s: &SeriesRow, r: &mut
         requests::refresh_availability(state, "tv", s.tmdb_id).await;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extras() {
-        let d = "/m/The Bourne Identity (2002)";
-        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Featurettes/Bourne Orientation.mkv"));
-        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Behind The Scenes/x.mkv"));
-        assert!(is_extra(d, "/m/The Bourne Identity (2002)/Alien-featurette.mkv"));
-        assert!(!is_extra(d, "/m/The Bourne Identity (2002)/The Bourne Identity (2002) Bluray-2160p.mkv"));
-        assert!(!is_extra("/m/Other People (2016)", "/m/Other People (2016)/Other People (2016).mkv"));
-    }
-
-    fn item(id: i64, title: &str, date: &str) -> SearchItem {
-        serde_json::from_value(serde_json::json!({ "id": id, "title": title, "release_date": date })).unwrap()
-    }
-
-    #[test]
-    fn reads_folder_names() {
-        assert_eq!(identify("The Matrix (1999)"), Guess { title: "The Matrix".into(), year: Some(1999), tmdb_id: None });
-        assert_eq!(identify("1917 (2019)"), Guess { title: "1917".into(), year: Some(2019), tmdb_id: None });
-        assert_eq!(identify("Blade Runner 2049 (2017) {tmdb-335984}"), Guess { title: "Blade Runner 2049".into(), year: Some(2017), tmdb_id: Some(335984) });
-        assert_eq!(identify("Alien (1979) [imdbid-tt0078748] [tmdbid-348]").tmdb_id, Some(348));
-        assert_eq!(identify("Alien (1979) [imdbid-tt0078748]").title, "Alien");
-        let g = identify("The.Matrix.1999.1080p.BluRay.x264-GRP");
-        assert_eq!((g.title.as_str(), g.year), ("The Matrix", Some(1999)));
-        assert_eq!(identify("Breaking Bad"), Guess { title: "Breaking Bad".into(), year: None, tmdb_id: None });
-        let t = |n: &str| {
-            let g = identify(n);
-            (g.title, g.year)
-        };
-        assert_eq!(t("Alien EXTENDED (1979) 2160p H265 10 bit ita eng AC3 5.1 sub ita eng Licdom"), ("Alien".into(), Some(1979)));
-        assert_eq!(t("Inception - Directors Cut (2010)"), ("Inception".into(), Some(2010)));
-        assert_eq!(t("Interstellar IMAX (2014) 2160p"), ("Interstellar".into(), Some(2014)));
-        assert_eq!(t("Spider-Man Across the Spider-Verse v2 (2023)"), ("Spider-Man Across the Spider-Verse".into(), Some(2023)));
-        assert_eq!(t("28 Years Later Part 2- The Bone Temple ()"), ("28 Years Later Part 2- The Bone Temple".into(), None));
-        assert_eq!(t("Stargate (1994) DIRECTORS CUT 1080p BluRay"), ("Stargate".into(), Some(1994)));
-        assert_eq!(t("Zombieland 2009  (1080p x265 q22 S78 Joy)"), ("Zombieland".into(), Some(2009)));
-        assert_eq!(t("Whose Line Is It Anyway! (US)"), ("Whose Line Is It Anyway!".into(), None));
-        assert_eq!(t("Blade.Runner.2049.2017.1080p.BluRay"), ("Blade Runner 2049".into(), Some(2017)));
-        assert_eq!(t("1917.2019.1080p"), ("1917".into(), Some(2019)));
-        assert_eq!(t("Captain America - The Winter Soldier 2014  (2160p x265 10bit S91 Joy)"), ("Captain America - The Winter Soldier".into(), Some(2014)));
-        assert_eq!(t("Beverly.Hills.Cop.1984.REMASTERED.1080p.BluRay.H264.AAC-RBG"), ("Beverly Hills Cop".into(), Some(1984)));
-        let sinbad = identify("Sinbad The Sailor - Fantasy 1947 Eng Rus Multi Subs [H264-mp4]");
-        assert_eq!(sinbad.year, Some(1947));
-        assert!(candidates(&sinbad).iter().any(|c| c.title == "Sinbad The Sailor"), "{:?}", candidates(&sinbad));
-    }
-
-    #[test]
-    fn picks_only_clear_matches() {
-        let g = identify("The Matrix (1999)");
-        let res = vec![item(1, "The Matrix Reloaded", "2003-05-15"), item(603, "The Matrix", "1999-03-30")];
-        assert_eq!(pick(&res, &g, 0), Some(603));
-        // Off by a year: only with slack.
-        let g = identify("The Matrix (2000)");
-        assert_eq!(pick(&res[1..], &g, 0), None);
-        assert_eq!(pick(&res[1..], &g, 1), Some(603));
-        // No year and a different title: no guess.
-        assert_eq!(pick(&[item(5, "Something Else", "2001-01-01")], &identify("Mystery"), 1), None);
-        // Same title, several years: the closest one.
-        let res = vec![item(10, "Dracula", "2025-07-30"), item(11, "Dracula", "1931-02-12"), item(12, "Dracula", "1992-11-13")];
-        assert_eq!(pick(&res, &identify("Dracula (1992)"), 2), Some(12));
-        // Top hit of the same year: trusted for another language, not for a longer title on ours.
-        let res = vec![item(20, "James Bond's Spectre with Jonathan Ross", "2015-10-25")];
-        assert_eq!(pick(&res, &identify("James.Bond.Spectre 2015 1080p BluRay x264 DTS-JYK"), 0), None);
-        let res = vec![item(21, "The Intouchables", "2011-11-02")];
-        assert_eq!(pick(&res, &identify("Intouchables (2011)"), 0), Some(21));
-    }
-
-    #[test]
-    fn prefers_the_file_name() {
-        let g = movie_guesses("Spider-Man 4 ()", Path::new("/m/Spider-Man 4 ()/Spider-Man- Brand New Day (2026) Remux-2160p.mkv"));
-        assert_eq!((g[0].title.as_str(), g[0].year), ("Spider-Man- Brand New Day", Some(2026)));
-        assert_eq!(g[1].title, "Spider-Man 4");
-        // A file with no year in its name falls back to the folder alone.
-        let g = movie_guesses("Heat (1995)", Path::new("/m/Heat (1995)/movie.mkv"));
-        assert_eq!(g.len(), 1);
-        assert_eq!((g[0].title.as_str(), g[0].year), ("Heat", Some(1995)));
-        // Same name on both: asked once.
-        assert_eq!(movie_guesses("Heat (1995)", Path::new("/m/Heat (1995)/Heat (1995) Bluray-1080p.mkv")).len(), 1);
-    }
-
-    #[test]
-    fn finds_episode_numbers() {
-        assert_eq!(episode_of(Path::new("/tv/Show/Season 01/Show - S01E02 - Pilot.mkv")), Some((1, vec![2])));
-        assert_eq!(episode_of(Path::new("/tv/Show/Season 1/show.1x03.mkv")), Some((1, vec![3])));
-        assert_eq!(episode_of(Path::new("/tv/Show/Season 2/Episode 04.mkv")), Some((2, vec![4])));
-        assert_eq!(episode_of(Path::new("/tv/Show/Specials/E01.mkv")), Some((0, vec![1])));
-        assert_eq!(episode_of(Path::new("/tv/Show/S01E01E02.mkv")), Some((1, vec![1, 2])));
-        assert_eq!(episode_of(Path::new("/tv/Show/extras/behind the scenes.mkv")), None);
-    }
-
-    #[test]
-    fn root_prefix() {
-        assert!(under("/media/movies/Alien (1979)", "/media/movies/"));
-        assert!(!under("/media/movies2/Alien", "/media/movies"));
-    }
 }

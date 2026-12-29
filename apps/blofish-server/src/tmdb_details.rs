@@ -8,7 +8,8 @@
 //! (`append_to_response`): credits, keywords, recommendations, similar titles, age ratings,
 //! release dates and where to watch.
 
-use crate::tmdb::{Genre, Paged, SearchItem, Tmdb};
+use crate::tmdb::{ContentRatings, Genre, Paged, ReleaseDates, SearchItem, Tmdb};
+pub use libfish_scan::tmdb::Facts;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -92,44 +93,6 @@ struct Keywords {
     /// movies call the list "keywords", series "results"
     #[serde(default, alias = "results")]
     keywords: Vec<Named>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ReleaseDates {
-    #[serde(default)]
-    results: Vec<CountryReleases>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct CountryReleases {
-    #[serde(default)]
-    iso_3166_1: String,
-    #[serde(default)]
-    release_dates: Vec<ReleaseDate>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ReleaseDate {
-    #[serde(default)]
-    certification: String,
-    #[serde(default)]
-    release_date: String,
-    #[serde(rename = "type", default)]
-    kind: i64,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ContentRatings {
-    #[serde(default)]
-    results: Vec<ContentRating>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct ContentRating {
-    #[serde(default)]
-    iso_3166_1: String,
-    #[serde(default)]
-    rating: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -255,12 +218,18 @@ pub struct RawDetails {
     external_ids: ExternalIds,
 }
 
-impl Tmdb {
-    pub async fn movie_details(&self, id: i64) -> anyhow::Result<RawDetails> {
+/// Blofish's own TMDB requests: everything about a title.
+pub trait Details {
+    fn movie_details(&self, id: i64) -> impl Future<Output = anyhow::Result<RawDetails>> + Send;
+    fn tv_details(&self, id: i64) -> impl Future<Output = anyhow::Result<RawDetails>> + Send;
+}
+
+impl Details for Tmdb {
+    async fn movie_details(&self, id: i64) -> anyhow::Result<RawDetails> {
         self.get_json(&format!("/movie/{id}"), &[("append_to_response", "credits,keywords,recommendations,similar,release_dates,watch/providers")]).await
     }
 
-    pub async fn tv_details(&self, id: i64) -> anyhow::Result<RawDetails> {
+    async fn tv_details(&self, id: i64) -> anyhow::Result<RawDetails> {
         self.get_json(
             &format!("/tv/{id}"),
             &[("append_to_response", "credits,aggregate_credits,keywords,recommendations,similar,content_ratings,watch/providers,external_ids")],
@@ -367,45 +336,15 @@ fn non_empty(s: Option<String>) -> Option<String> {
     s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
-/// What library routing looks at (see libraries.rs). Genre and keyword names are TMDB's English
-/// ones; the language is the ISO 639-1 code of the original language.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct Facts {
-    #[serde(default)]
-    pub genres: Vec<String>,
-    #[serde(default)]
-    pub language: Option<String>,
-    #[serde(default)]
-    pub keywords: Vec<String>,
-    #[serde(default)]
-    pub certification: Option<String>,
-}
-
 impl RawDetails {
     pub fn facts(&self, media_type: &str, region: &str) -> Facts {
         Facts {
             genres: self.genres.iter().map(|g| g.name.clone()).collect(),
             language: non_empty(self.original_language.clone()),
             keywords: self.keywords.keywords.iter().map(|k| k.name.clone()).filter(|n| !n.is_empty()).collect(),
-            certification: certification_of(self, media_type == "tv", &region.trim().to_ascii_uppercase()),
+            certification: libfish_scan::tmdb::certification(&self.release_dates, &self.content_ratings, media_type == "tv", region),
         }
     }
-}
-
-/// The age rating for the region, falling back to the US one; movies prefer the theatrical rating.
-fn certification_of(raw: &RawDetails, tv: bool, region: &str) -> Option<String> {
-    if tv {
-        let pick = |cc: &str| raw.content_ratings.results.iter().find(|r| r.iso_3166_1 == cc && !r.rating.is_empty()).map(|r| r.rating.clone());
-        return pick(region).or_else(|| pick("US"));
-    }
-    let cert_in = |cc: &str| {
-        raw.release_dates.results.iter().find(|r| r.iso_3166_1 == cc).and_then(|r| {
-            let mut ds: Vec<&ReleaseDate> = r.release_dates.iter().filter(|d| !d.certification.trim().is_empty()).collect();
-            ds.sort_by_key(|d| if d.kind == 3 { 0 } else { 1 });
-            ds.first().map(|d| d.certification.trim().to_string())
-        })
-    };
-    cert_in(region).or_else(|| cert_in("US"))
 }
 
 pub fn extend(raw: RawDetails, media_type: &str, region: &str) -> Extended {
