@@ -27,8 +27,7 @@ interface Settings {
   torrent_api_key: string;           // "" = use the key blofish-torrent created (read from its config folder)
   plex_url: string;                  // "" = disabled
   plex_token: string;
-  plex_sign_in: boolean;   // allow "Sign in with Plex" for anyone who owns or shares the Plex server (default false)
-  plex_client_id: string;  // read-only in practice: how Blofish names itself to plex.tv, made once
+  playfish_url: string;    // where people open Playfish ("" = not set): Blofish's own page links there
   flaresolverr_url: string;          // FlareSolverr for sites behind Cloudflare/DDoS-Guard bot checks; "" = off
   region: string;                    // ISO 3166-1 country for age ratings, release dates and streaming, e.g. "US"
   library_scan_interval_minutes: number; // scan root folders for files added/removed outside Blofish; 0 = never (default 30)
@@ -346,13 +345,11 @@ type TrendingRange = "week" | "month" | "year" | "all_time";
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | /api/about **[public]** | | `{ name: "Blofish"; version: string; build: string }` (build: the deploy's, `dev` otherwise; the About compares it with the page's) |
-| GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null; plex_sign_in: boolean }` |
+| GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null; playfish_url: string \| null }` (`playfish_url`: signed in, and set) |
 | GET | /api/me **[user]** | | `User`: who the call is for (with a service key: the person it acts for, with the role it gives them) |
 | POST | /api/auth/setup **[public]** | `{username,password}` | `User` (only when no users exist; logs in) |
 | POST | /api/auth/login **[public]** | `{username,password}` | `User` |
 | POST | /api/auth/logout **[user]** | | 204 |
-| POST | /api/auth/plex/start **[public]** | | `{ id, auth_url }`: a plex.tv PIN, held by Blofish under `id`; open `auth_url` (app.plex.tv) for the person to sign in to Plex. 400 when `plex_sign_in` is off. |
-| POST | /api/auth/plex/finish **[public]** | `{id}` | `{status:"pending"}` until they've signed in to Plex; then `{status:"ok", user}` and the session cookie. 400 if the Plex account can't reach this Plex server or the sign-in expired (15 min). The first sign-in makes an account (role user; the server owner links to the first admin). |
 
 ### Users
 GET /api/users → `UserItem[]` · POST /api/users `{username,password,role,auto_approve?}` → `UserItem` · PUT /api/users/{id} `{password?, role?, auto_approve?}` → `UserItem` · DELETE /api/users/{id} → 204

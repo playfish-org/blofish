@@ -61,7 +61,7 @@ struct UserItem {
     playfish_id: Option<i64>,
 }
 
-const USER_ITEMS: &str = "SELECT u.id, u.username, u.role, u.created_at, u.plex_username, u.auto_approve, u.playfish_id,
+const USER_ITEMS: &str = "SELECT u.id, u.username, u.role, u.created_at, u.auto_approve, u.playfish_id,
         (SELECT COUNT(*) FROM requests r WHERE r.user_id = u.id) AS requests,
         (SELECT COUNT(*) FROM requests r WHERE r.user_id = u.id AND r.status = 'pending') AS pending_requests
     FROM users u";
@@ -158,9 +158,6 @@ async fn get_settings(State(s): State<AppState>, _a: Admin) -> Json<SettingsView
 }
 
 async fn put_settings(State(s): State<AppState>, _a: Admin, Json(mut new): Json<Settings>) -> AppResult<Json<SettingsView>> {
-    if new.plex_client_id.is_empty() {
-        new.plex_client_id = s.settings().await.plex_client_id;
-    }
     if new.hunter_interval_minutes < 5 {
         return Err(bad("hunter interval must be at least 5 minutes"));
     }
@@ -170,6 +167,10 @@ async fn put_settings(State(s): State<AppState>, _a: Admin, Json(mut new): Json<
     new.download_folder = new.download_folder.trim().trim_end_matches('/').to_string();
     if !new.download_folder.is_empty() && !new.download_folder.starts_with('/') {
         return Err(bad("the download folder must be a full path, e.g. /shares/media/torrents"));
+    }
+    new.playfish_url = new.playfish_url.trim().trim_end_matches('/').to_string();
+    if !new.playfish_url.is_empty() && !(new.playfish_url.starts_with("http://") || new.playfish_url.starts_with("https://")) {
+        return Err(bad("Playfish's address starts with http:// or https://"));
     }
     new.image_cache_kinds.retain(|k| crate::libraries::KINDS.contains(&k.as_str()));
     new.image_cache_kinds.sort();

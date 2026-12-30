@@ -20,8 +20,6 @@ struct Container {
     directories: Vec<Section>,
     #[serde(default)]
     version: Option<String>,
-    #[serde(rename = "machineIdentifier", default)]
-    machine_identifier: Option<String>,
 }
 #[derive(Deserialize)]
 struct Section {
@@ -75,12 +73,6 @@ pub async fn test(http: &reqwest::Client, base: &str, token: &str) -> anyhow::Re
     let sections: Root = get_json(http, base, token, "/library/sections", &[]).await?;
     let version = identity.container.version.map(|v| format!(" {}", v.split('-').next().unwrap_or(&v))).unwrap_or_default();
     Ok(format!("Connected to Plex{version} — libraries: {}", sections.container.directories.iter().map(|s| s.title.as_str()).collect::<Vec<_>>().join(", ")))
-}
-
-/// The server's machine identifier: how plex.tv names it in an account's server list.
-pub async fn machine_id(http: &reqwest::Client, base: &str, token: &str) -> anyhow::Result<String> {
-    let identity: Root = get_json(http, base, token, "/identity", &[]).await?;
-    identity.container.machine_identifier.filter(|m| !m.is_empty()).ok_or_else(|| anyhow!("Plex didn't say which server it is"))
 }
 
 /// Refresh the Plex sections of `media_type` ("movie" | "tv" | "music"). If a section's location contains

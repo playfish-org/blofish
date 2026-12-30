@@ -9,8 +9,7 @@
 # The images (blofish-server, blofish-torrent, blofish-mount) are built on GitHub's own x86 and ARM
 # machines, published as ghcr.io/playfish-org/<image>:1.2.3 and :latest, and the release for the
 # tag lists them. blofish-server has a TMDB key built in, from the repository's secret
-# BLOFISH_TMDB_API_KEY (a key entered in Settings still wins). (The Android TV app has its own
-# releases, blofish-tv-<version>: apps/blofish-androidtv/release.sh.)
+# BLOFISH_TMDB_API_KEY (a key entered in Settings still wins).
 name: Release
 
 on:

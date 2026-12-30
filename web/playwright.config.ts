@@ -6,8 +6,8 @@
 
 import { defineConfig } from "@playwright/test";
 
-// Blofish with a TV remote, against the dev server's sample data (npm run dev:mock), so no
-// Blofish server is needed:  npm test
+// Blofish's own page (first setup, sign-in, the way to Playfish), against the dev server's sample
+// data (npm run dev:mock), so no Blofish server is needed:  npm test
 export default defineConfig({
   testDir: "tests",
   fullyParallel: false,
@@ -15,17 +15,14 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: "http://localhost:5176",
-    // What the Android TV app looks like: its web view's size and the user agent it adds to.
-    viewport: { width: 960, height: 540 },
-    deviceScaleFactor: 2,
+    viewport: { width: 1280, height: 800 },
     colorScheme: "dark",
-    userAgent: "Mozilla/5.0 (Linux; Android 14; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 BlofishTV/0.1.0",
   },
   webServer: {
     command: "npm run dev:mock -- --port 5176 --strictPort",
     url: "http://localhost:5176",
     reuseExistingServer: true,
-    // The page's build, for the About (a server with another one has a newer Blofish).
+    // The page's build, shown under the page.
     env: { FISH_BUILD: "test-build" },
   },
 });

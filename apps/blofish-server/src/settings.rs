@@ -15,11 +15,8 @@ pub struct Settings {
     pub torrent_api_key: String,
     pub plex_url: String,
     pub plex_token: String,
-    /// Let people sign in with their Plex account: anyone who owns or shares this Plex server.
-    /// New accounts get the User role (the server owner: Admin).
-    pub plex_sign_in: bool,
-    /// How Blofish names itself to plex.tv; made once per install.
-    pub plex_client_id: String,
+    /// Where people open Playfish (e.g. "http://nas:7980"): Blofish's own page links there.
+    pub playfish_url: String,
     /// Audiobookshelf (books and audiobooks): rescanned after imports. Empty URL = off.
     pub audiobookshelf_url: String,
     pub audiobookshelf_token: String,
@@ -131,8 +128,7 @@ impl Default for Settings {
             torrent_api_key: crate::env("TORRENT_API_KEY").unwrap_or_default(),
             plex_url: String::new(),
             plex_token: String::new(),
-            plex_sign_in: false,
-            plex_client_id: String::new(),
+            playfish_url: String::new(),
             audiobookshelf_url: String::new(),
             audiobookshelf_token: String::new(),
             import_mode: ImportMode::Copy,
@@ -183,25 +179,15 @@ pub async fn load(db: &SqlitePool) -> anyhow::Result<Settings> {
         Some((data,)) => serde_json::from_str(data).unwrap_or_default(),
         None => Settings::default(),
     };
-    if s.plex_client_id.is_empty() {
-        s.plex_client_id = new_client_id();
-    }
     // The torrent client's container was argus-torrent before the rename.
     let renamed = s.torrent_url.contains("//argus-torrent:");
     if renamed {
         s.torrent_url = s.torrent_url.replace("//argus-torrent:", "//blofish-torrent:");
     }
-    if renamed || row.is_none() || row.is_some_and(|(d,)| !d.contains(&s.plex_client_id)) {
+    if renamed || row.is_none() {
         save(db, &s).await?;
     }
     Ok(s)
-}
-
-fn new_client_id() -> String {
-    use rand::RngCore;
-    let mut b = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut b);
-    format!("blofish-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
 pub async fn save(db: &SqlitePool, s: &Settings) -> anyhow::Result<()> {

@@ -97,8 +97,7 @@ pub async fn find(db: &SqlitePool, key: &str) -> sqlx::Result<Option<Found>> {
             .bind(&h)
             .fetch_optional(db)
             .await?;
-    let found =
-        row.map(|(id, username, role, created_at, kind, name)| Found { user: User { id, username, role, created_at, plex_username: None }, kind, name });
+    let found = row.map(|(id, username, role, created_at, kind, name)| Found { user: User { id, username, role, created_at }, kind, name });
     if found.is_some() {
         let minute_ago = db::from_now(chrono::Duration::minutes(-1));
         sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE key_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)")

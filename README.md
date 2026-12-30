@@ -2,13 +2,16 @@
 
 One self-hosted app for your media library, from [playfish.org](https://playfish.org): it finds,
 downloads and organises films, series, music and books, in place of Seerr, Prowlarr, Radarr,
-Sonarr, Lidarr, Newtarr and qBittorrent. Its companion, [Playfish](https://playfish.org), plays
-the library (in the browser, on Android TV and Google TV, and on Apple TV).
+Sonarr, Lidarr, Newtarr and qBittorrent. It works behind its companion,
+[Playfish](https://playfish.org), which plays the library (in the browser, on Android TV and Google
+TV, and on Apple TV) and shows Blofish's pages: Discover and requests for everyone it lets, and
+Blofish's library, activity, indexers and settings for its admins. Blofish's own web page is only
+first setup, sign-in, Playfish's key and a link to Playfish.
 
 It runs as Docker containers (built for Unraid, fine anywhere Docker runs) and is written in
 Rust, with a React web app.
 
-![Blofish's Movies library](docs/screenshots/blofish-movies.png)
+![Blofish's Movies library (in Playfish)](docs/screenshots/blofish-movies.png)
 
 | Discover | Activity |
 |---|---|
@@ -25,8 +28,6 @@ Rust, with a React web app.
 - **Tidy files:** imports and renames to your naming formats, finds duplicates, scans the
   folders, and tells Plex and Audiobookshelf when something new arrives.
 - **Network shares:** mounts NFS and SMB shares itself.
-- **On a TV:** an Android TV / Google TV app, driven with the remote, that updates itself
-  ([apps/blofish-androidtv](apps/blofish-androidtv/README.md)).
 
 ## Run it
 
@@ -46,18 +47,21 @@ docker compose up -d --build
 **Blofish** at `http://<server>:7979`:
 
 1. Create the admin account.
-2. **Settings → General**: paste a TMDB API key (free at themoviedb.org → Settings → API), unless
-   one is built in (below).
-3. **Settings → Torrent client**: press Test. The address is preset and the key is picked up by
-   itself.
-4. **Settings → Libraries**: add libraries and their folders, for example `/data/media/movies`.
-5. **Indexers → Add indexer**: pick sites from the built-in list, or add a Torznab feed.
-6. Optional: **Settings → Media servers** with Plex's address and token, so Plex refreshes after
-   each import.
+2. **New key** (a service key) under Connecting Playfish, and Playfish's address for the link.
+3. Set Playfish up from its own repository with Blofish's address and that key. (A read key works
+   too, but only to play the library: a service key lets Playfish act for its people in Blofish
+   and show Blofish's pages.)
 
-**Playfish** plays the library: in Blofish, make a service key for it under Settings → Users → API keys,
-then set Playfish up from its own repository. (A read key works too, but only to play the library: a
-service key lets Playfish act for its people in Blofish.)
+Then, in **Playfish**, under its Admin's **Blofish** heading:
+
+1. **Blofish settings → General**: a TMDB API key (free at themoviedb.org → Settings → API), unless
+   one is built in (below).
+2. **Blofish settings → Torrent client**: press Test. The address is preset and the key is picked
+   up by itself.
+3. **Blofish settings → Libraries**: libraries and their folders, for example `/data/media/movies`.
+4. **Indexers → Add indexer**: sites from the built-in list, or a Torznab feed.
+5. Optional: **Blofish settings → Media servers** with Plex's address and token, so Plex refreshes
+   after each import.
 
 **Volumes:** Blofish and the torrent client mount the same share at `/data`, so imports can
 hardlink (instant, no extra space, and seeding carries on).
@@ -94,7 +98,6 @@ git tag v1.2.3 && git push origin v1.2.3
 GitHub Actions (`.github/workflows/release.yml`) builds the three images for x86 and ARM, publishes
 them to `ghcr.io/playfish-org/…` as `1.2.3` and `latest`, and makes the release for the tag. The
 TMDB key built into `blofish-server` comes from the repository's secret `BLOFISH_TMDB_API_KEY`.
-The Android TV app has its own releases (`blofish-tv-…`, see its README).
 
 ## Develop
 
@@ -126,12 +129,12 @@ cargo test --workspace
 apps/blofish-server     Blofish: web app and API (SQLite; migrations in migrations/)
 apps/blofish-torrent    the BitTorrent client (librqbit)
 apps/blofish-mount      mounts NFS and SMB shares for Blofish
-apps/blofish-androidtv  the Android TV and Google TV app
 crates/torrent-api      the torrent client's API (types and client)
-web/src                 the web app's shell (React + TypeScript): sign-in, menu, About; its pages are in
-                        libfish/web/blofish (shared with Playfish). web/mock: sample data for it
+web/src                 Blofish's own web page (React + TypeScript): first setup, sign-in, Playfish's
+                        key and address. Blofish's pages are in libfish/web/blofish, shown by
+                        Playfish. web/mock: sample data for them
 deploy/unraid           deploying to an Unraid server
-web/tests               browser tests with a TV remote (npm test, on the sample data)
+web/tests               browser tests of that page (npm test, on the sample data)
 libfish/                submodule: the code shared with Playfish (the library's data model,
                         picture cache, shared web pieces)
 docs/                   architecture, the HTTP API, screenshots

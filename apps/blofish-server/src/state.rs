@@ -25,7 +25,6 @@ pub struct Inner {
     /// Plex sign-ins in progress: the browser's secret → (plex.tv PIN id, when it started).
     /// Searches running now and the last few that finished (Activity → Queue).
     pub searches: crate::searches::Searches,
-    pub plex_pins: std::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>,
 }
 
 impl std::ops::Deref for AppState {
@@ -49,7 +48,6 @@ impl AppState {
             tasks: Tasks::new(),
             import_lock: tokio::sync::Mutex::new(()),
             searches: Default::default(),
-            plex_pins: Default::default(),
         }))
     }
 

@@ -130,13 +130,13 @@ const state = {
   users: process.env.MOCK_SETUP ? [] : [
     { id: 1, username: "blofish", role: "admin", created_at: ago(60 * 24 * 90), password: "eyes" },
     { id: 2, username: "hera", role: "user", created_at: ago(60 * 24 * 12), password: "peacock" },
-    { id: 3, username: "io", role: "user", created_at: ago(60 * 24 * 3), plex_id: 4242, plex_username: "io" },
+    { id: 3, username: "io", role: "user", created_at: ago(60 * 24 * 3), playfish_id: 3 },
   ],
-  plexPins: new Map(),
+  keys: [{ id: 1, name: "Playfish", prefix: "bfk_3f9a0c1d", username: "blofish", kind: "service", created_at: ago(60 * 24 * 30), last_used_at: ago(2) }],
   sessions: new Map(),
   settings: {
     tmdb_api_key: "", tmdb_built_in_key: true, torrent_url: "http://blofish-torrent:9091", torrent_api_key: "secret",
-    plex_url: "http://192.168.1.10:32400", plex_token: "", plex_sign_in: true, plex_client_id: "blofish-mock", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
+    plex_url: "http://192.168.1.10:32400", plex_token: "", playfish_url: "http://localhost:5174", flaresolverr_url: "http://flaresolverr:8191", import_mode: "copy", seed_ratio_limit: 2, seed_time_limit_hours: 168, seed_upload_limit_gb: null, rss_interval_minutes: 15,
     hunter_enabled: true, hunter_interval_minutes: 30, hunter_missing_per_run: 3, hunter_upgrades_per_run: 1,
     hunter_max_searches_per_hour: 20, auto_approve_admin_requests: true, min_seeders: 1, download_folder: "/shares/media/torrents", region: "US",
     library_scan_interval_minutes: 30, library_scan_add_new: true,
@@ -455,7 +455,7 @@ function sessionUser(req) {
   const uid = m ? state.sessions.get(m[1]) : undefined;
   return state.users.find((u) => u.id === uid) ?? null;
 }
-const pub = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at, plex_username: u.plex_username ?? null });
+const pub = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at });
 const userItem = (u) => {
   const mine = state.requests.filter((r) => r.user.id === u.id);
   return { ...pub(u), auto_approve: !!u.auto_approve, requests: mine.length, pending_requests: mine.filter((r) => r.status === "pending").length };
@@ -537,23 +537,9 @@ async function route(req, res, url) {
 
   // public
   if (path === "/about") return send(res, 200, { name: "Blofish", version: "0.1.0", build: process.env.FISH_BUILD || "dev" });
-  if (path === "/auth/status") return send(res, 200, { setup_required: state.users.length === 0, user: sessionUser(req) && pub(sessionUser(req)), plex_sign_in: state.settings.plex_sign_in });
-  // Sign in with Plex: the mock "signs in" as the Plex user io on the third poll.
-  if (path === "/auth/plex/start" && method === "POST") {
-    if (!state.settings.plex_sign_in) return fail(res, 400, "Plex sign-in is turned off");
-    const pid = Math.random().toString(36).slice(2);
-    state.plexPins.set(pid, 0);
-    return send(res, 200, { id: pid, auth_url: "about:blank" });
-  }
-  if (path === "/auth/plex/finish" && method === "POST") {
-    if (!state.plexPins.has(body.id)) return fail(res, 400, "This Plex sign-in has expired: start again");
-    const n = state.plexPins.get(body.id) + 1;
-    state.plexPins.set(body.id, n);
-    if (n < 3) return send(res, 200, { status: "pending" });
-    state.plexPins.delete(body.id);
-    const u = state.users.find((x) => x.plex_id === 4242);
-    login(res, u);
-    return send(res, 200, { status: "ok", user: pub(u) });
+  if (path === "/auth/status") {
+    const u = sessionUser(req);
+    return send(res, 200, { setup_required: state.users.length === 0, user: u && pub(u), playfish_url: u && state.settings.playfish_url ? state.settings.playfish_url : null });
   }
   if (path === "/auth/setup" && method === "POST") {
     if (state.users.length) return fail(res, 409, "Setup already done");
@@ -578,6 +564,20 @@ async function route(req, res, url) {
   }
   const isAdmin = me.role === "admin";
   const userAllowed = parts[0] === "discover" || parts[0] === "requests";
+  // API keys (Playfish's service key).
+  if (path === "/keys" && isAdmin) {
+    if (method === "POST") {
+      const key = `bfk_${Math.random().toString(16).slice(2).padEnd(64, "0").slice(0, 64)}`;
+      const k = { id: id(), name: body.name, prefix: key.slice(0, 12), username: me.username, kind: body.kind ?? "read", created_at: now(), last_used_at: null };
+      state.keys.push(k);
+      return send(res, 200, { ...k, key });
+    }
+    return send(res, 200, state.keys);
+  }
+  if (parts[0] === "keys" && parts[1] && method === "DELETE" && isAdmin) {
+    state.keys = state.keys.filter((k) => k.id !== Number(parts[1]));
+    return send(res, 204);
+  }
   if (!isAdmin && !userAllowed) return fail(res, 403, "Admins only");
 
   // discover

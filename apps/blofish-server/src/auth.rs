@@ -31,9 +31,6 @@ pub struct User {
     pub username: String,
     pub role: String,
     pub created_at: String,
-    /// The Plex account this user signs in with, if any (only filled where a query selects it).
-    #[sqlx(default)]
-    pub plex_username: Option<String>,
 }
 
 impl User {

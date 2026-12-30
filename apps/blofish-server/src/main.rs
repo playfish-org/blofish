@@ -38,7 +38,6 @@ mod naming;
 mod openlibrary;
 mod parser;
 mod plex;
-mod plex_auth;
 mod quality;
 mod rename;
 mod requests;

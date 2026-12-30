@@ -71,6 +71,6 @@ only touches torrents Blofish grabbed and imported, never files inside a root fo
 
 ## Roadmap
 1. **M1 (done):** torrent daemon, Torznab indexers, movies and TV, requests, hunter, Plex refresh.
-2. **M2 (now):** music (MusicBrainz): artists, albums, search, import, library scan, renaming, requests (done). Then books (OpenLibrary/Hardcover), built-in indexers for sites that need a login, FlareSolverr (Cloudflare), Plex sign-in for users, notifications.
+2. **M2 (now):** music (MusicBrainz): artists, albums, search, import, library scan, renaming, requests (done). Then books (OpenLibrary/Hardcover), built-in indexers for sites that need a login, FlareSolverr (Cloudflare), notifications. (Plex sign-in was dropped: people sign in to Playfish.)
 
 Built-in indexers for public sites shipped early (M1.5).

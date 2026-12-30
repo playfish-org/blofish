@@ -2,13 +2,11 @@
 // Blofish: https://playfish.org
 // Copyright (c) 2026 Michael Mattsson <michael@playfish.org>. All rights reserved.
 //
-// API routes for sign-in, sign-out, first-run setup and Plex login.
+// API routes for sign-in, sign-out and first-run setup.
 
 use crate::auth::{self, COOKIE, CurrentUser, User};
 use crate::db;
 use crate::error::{AppError, AppResult, bad};
-use crate::plex_auth::{self, Access};
-use crate::settings::Settings;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -25,8 +23,6 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/setup", post(setup))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
-        .route("/auth/plex/start", post(plex_start))
-        .route("/auth/plex/finish", post(plex_finish))
 }
 
 #[derive(Deserialize)]
@@ -46,7 +42,7 @@ async fn status(State(state): State<AppState>, jar: CookieJar) -> AppResult<Json
     };
     let s = state.settings().await;
     Ok(Json(
-        json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s), "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() }),
+        json!({ "setup_required": user_count(&state).await? == 0, "playfish_url": user.as_ref().map(|_| s.playfish_url.clone()).filter(|u| !u.is_empty()), "user": user, "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() }),
     ))
 }
 
@@ -117,114 +113,4 @@ async fn logout(State(state): State<AppState>, _u: CurrentUser, jar: CookieJar) 
     }
     let jar = jar.remove(Cookie::build(COOKIE).path("/")).remove(Cookie::build(auth::OLD_COOKIE).path("/"));
     Ok((jar, StatusCode::NO_CONTENT))
-}
-
-// ------------------------------------------------------------------ sign in with Plex
-
-/// How long a Plex sign-in may take before it has to be started again.
-const PLEX_PIN_LIFETIME: std::time::Duration = std::time::Duration::from_secs(15 * 60);
-
-fn plex_enabled(s: &Settings) -> bool {
-    s.plex_sign_in && !s.plex_url.is_empty() && !s.plex_token.is_empty()
-}
-
-/// Start a Plex sign-in: a plex.tv PIN, kept here under a secret only this browser gets, and the
-/// Plex page to sign in on.
-async fn plex_start(State(state): State<AppState>) -> AppResult<Json<Value>> {
-    let s = state.settings().await;
-    if !plex_enabled(&s) {
-        return Err(bad("Plex sign-in is turned off"));
-    }
-    let pin = plex_auth::create_pin(&state.http, &s.plex_client_id).await.map_err(|e| AppError::Upstream(e.to_string()))?;
-    let secret = random_hex();
-    {
-        let mut pins = state.plex_pins.lock().unwrap();
-        pins.retain(|_, (_, at)| at.elapsed() < PLEX_PIN_LIFETIME);
-        pins.insert(secret.clone(), (pin.id, std::time::Instant::now()));
-    }
-    Ok(Json(json!({ "id": secret, "auth_url": plex_auth::auth_url(&s.plex_client_id, &pin.code) })))
-}
-
-#[derive(Deserialize)]
-struct PlexFinish {
-    id: String,
-}
-
-/// Poll a Plex sign-in. `{"status":"pending"}` until the person has signed in to Plex; then the
-/// account's access to this Plex server is checked and they're signed in to Blofish.
-async fn plex_finish(State(state): State<AppState>, jar: CookieJar, Json(b): Json<PlexFinish>) -> AppResult<(CookieJar, Json<Value>)> {
-    let s = state.settings().await;
-    if !plex_enabled(&s) {
-        return Err(bad("Plex sign-in is turned off"));
-    }
-    let pin_id = match state.plex_pins.lock().unwrap().get(&b.id) {
-        Some((id, at)) if at.elapsed() < PLEX_PIN_LIFETIME => *id,
-        _ => return Err(bad("This Plex sign-in has expired: start again")),
-    };
-    let upstream = |e: anyhow::Error| AppError::Upstream(e.to_string());
-    let pin = plex_auth::check_pin(&state.http, &s.plex_client_id, pin_id).await.map_err(upstream)?;
-    let Some(token) = pin.auth_token.filter(|t| !t.is_empty()) else {
-        return Ok((jar, Json(json!({ "status": "pending" }))));
-    };
-    state.plex_pins.lock().unwrap().remove(&b.id);
-
-    let account = plex_auth::account(&state.http, &s.plex_client_id, &token).await.map_err(upstream)?;
-    let machine = crate::plex::machine_id(&state.http, &s.plex_url, &s.plex_token).await.map_err(upstream)?;
-    let access = plex_auth::access(&state.http, &s.plex_client_id, &token, &machine).await.map_err(upstream)?;
-    if access == Access::None {
-        tracing::info!(plex_user = account.name(), "Plex sign-in refused: no access to this Plex server");
-        return Err(bad(format!("The Plex account {} doesn't have access to this Plex server", account.name())));
-    }
-    let id = plex_user(&state, &account, access == Access::Owner).await?;
-    sqlx::query("DELETE FROM sessions WHERE expires_at < ?").bind(db::now()).execute(&state.db).await?;
-    let cookie = auth::create_session(&state, id).await?;
-    let user: User = sqlx::query_as("SELECT id, username, role, created_at, plex_username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
-    Ok((jar.add(cookie), Json(json!({ "status": "ok", "user": user }))))
-}
-
-/// The Blofish user for a Plex account: the one already linked to it; for the server's owner, the
-/// first admin not yet linked to a Plex account (the person who set Blofish up); otherwise a new
-/// account (role User, or Admin for the owner).
-async fn plex_user(state: &AppState, account: &plex_auth::PlexAccount, owner: bool) -> AppResult<i64> {
-    let name = account.name().to_string();
-    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE plex_id = ?").bind(account.id).fetch_optional(&state.db).await? {
-        sqlx::query("UPDATE users SET plex_username = ? WHERE id = ?").bind(&name).bind(id).execute(&state.db).await?;
-        return Ok(id);
-    }
-    if owner
-        && let Some(id) =
-            sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE role = 'admin' AND plex_id IS NULL ORDER BY id LIMIT 1").fetch_optional(&state.db).await?
-    {
-        sqlx::query("UPDATE users SET plex_id = ?, plex_username = ? WHERE id = ?").bind(account.id).bind(&name).bind(id).execute(&state.db).await?;
-        tracing::info!(plex_user = %name, user_id = id, "Plex account of the server owner linked to the admin");
-        return Ok(id);
-    }
-    let base = if name.is_empty() { format!("plex-{}", account.id) } else { name.clone() };
-    let role = if owner { "admin" } else { "user" };
-    for n in 1..100 {
-        let username = if n == 1 { base.clone() } else { format!("{base} {n}") };
-        let r = sqlx::query(
-            "INSERT INTO users (username, password_hash, role, created_at, plex_id, plex_username) VALUES (?, '!', ?, ?, ?, ?)
-             ON CONFLICT(username) DO NOTHING",
-        )
-        .bind(&username)
-        .bind(role)
-        .bind(db::now())
-        .bind(account.id)
-        .bind(&name)
-        .execute(&state.db)
-        .await?;
-        if r.rows_affected() == 1 {
-            tracing::info!(plex_user = %name, %username, role, "new account from a Plex sign-in");
-            return Ok(r.last_insert_rowid());
-        }
-    }
-    Err(AppError::Conflict(format!("no free username for {base}")))
-}
-
-fn random_hex() -> String {
-    use rand::RngCore;
-    let mut b = [0u8; 24];
-    rand::rngs::OsRng.fill_bytes(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }

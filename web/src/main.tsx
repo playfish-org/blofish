@@ -12,12 +12,7 @@ import { ApiError } from "@libfish/web/blofish/api/client";
 import { ToastProvider } from "@libfish/web/blofish/lib/toast";
 import App from "./App";
 import "@libfish/web/styles.css";
-import "@libfish/web/remote.css";
-import { startMotion, startTv } from "./lib/tv";
-
-// On a TV (or in the Android TV app): the TV layout and the remote.
-startTv();
-startMotion();
+import "./blofish.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
