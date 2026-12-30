@@ -318,6 +318,8 @@ async fn scan_movies(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     if !add_new {
         return Ok(());
     }
+    let again = rematch_local(state, root, &mine).await?;
+    let all: Vec<&MovieRow> = all.iter().filter(|m| !again.contains(&m.id)).collect();
     let known_dirs: HashSet<String> = all.iter().map(|m| norm(&m.path)).collect();
     let known_files: HashSet<&str> = all.iter().filter_map(|m| m.file_path.as_deref()).collect();
     // Folders here holding videos that aren't on TMDB: new videos in them are added the same way.
@@ -350,6 +352,54 @@ async fn scan_movies(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
         }
     }
     Ok(())
+}
+
+/// Videos added as not on TMDB already looked up again since Blofish started.
+static RECHECKED: Lazy<Mutex<HashSet<i64>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+
+/// Videos the scan added as not on TMDB whose name has a year, looked up on TMDB again once each
+/// time Blofish starts (the matching learns to forgive more, TMDB gains titles: "Avatar - 1he Way
+/// of Water (2022)" didn't match at first). One that matches now is taken out of the library, so
+/// the scan adds it again as that movie, or lists it as another copy of the one already there.
+/// Only a video that is all of what's on disk there (a loose file, or the one video in its
+/// folder): a folder of several is a collection of its own. The ids taken out.
+async fn rematch_local(state: &AppState, root: &RootFolder, mine: &[&MovieRow]) -> anyhow::Result<HashSet<i64>> {
+    let mut out = HashSet::new();
+    let top_of = |m: &MovieRow| m.file_path.as_deref().and_then(|f| top_entry(&root.path, f));
+    for m in mine.iter().filter(|m| m.tmdb_id.is_none() && m.year.is_some() && m.source == "scan") {
+        let (Some(file), Some(top)) = (m.file_path.as_deref(), top_of(m)) else { continue };
+        if mine.iter().any(|o| o.id != m.id && top_of(o).as_deref() == Some(top.as_str())) || !RECHECKED.lock().unwrap().insert(m.id) {
+            continue;
+        }
+        let loose = norm(file) == top;
+        let name = if loose { Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() } else { file_name(Path::new(&top)) };
+        match match_movie(state, &name, Path::new(file)).await {
+            Ok(Some(_)) => {
+                sqlx::query("DELETE FROM movies WHERE id = ?").bind(m.id).execute(&state.db).await?;
+                history::add(
+                    &state.db,
+                    history::Entry {
+                        event: "deleted",
+                        media_type: Some("movie"),
+                        movie_id: None,
+                        series_id: None,
+                        episode_id: None,
+                        title: m.display(),
+                        message: format!("{file} is on TMDB after all: added again as that movie"),
+                    },
+                )
+                .await;
+                out.insert(m.id);
+            }
+            Ok(None) => {}
+            // (Tried again next scan.)
+            Err(e) => {
+                RECHECKED.lock().unwrap().remove(&m.id);
+                tracing::warn!("{file}: can't look it up on TMDB again: {e:#}");
+            }
+        }
+    }
+    Ok(out)
 }
 
 async fn check_movie(state: &AppState, root: &RootFolder, m: &MovieRow, r: &mut Report) -> anyhow::Result<()> {
