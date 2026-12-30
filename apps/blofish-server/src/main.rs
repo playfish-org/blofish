@@ -46,6 +46,7 @@ mod scan;
 mod search;
 mod searches;
 mod seeding;
+mod service_from;
 mod settings;
 mod sorting;
 mod state;
@@ -91,7 +92,8 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
     tracing::info!("blofish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
     let _ = STARTED_AT.set(db::now());
-    axum::serve(listener, app)
+    // (With each call's address: service keys are taken only from Playfish's, service_from.rs.)
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let ctrl_c = tokio::signal::ctrl_c();
             #[cfg(unix)]

@@ -74,10 +74,14 @@ async fn delete_key(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -
 }
 
 /// What the key a call came with is (its kind and name), so an app can tell what it may do.
-async fn this_key(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<libfish_model::KeyInfo>> {
+async fn this_key(State(s): State<AppState>, parts: axum::http::request::Parts) -> AppResult<Json<libfish_model::KeyInfo>> {
+    let headers = &parts.headers;
     let h = |name| headers.get(name).and_then(|v: &axum::http::HeaderValue| v.to_str().ok()).map(str::trim);
     let key = h("x-api-key").or_else(|| h("authorization").and_then(|v| v.strip_prefix("Bearer "))).ok_or(AppError::Unauthorized)?;
     let found = api_keys::find(&s.db, key).await?.ok_or(AppError::Unauthorized)?;
+    if found.kind == "service" {
+        crate::service_from::check(&s, crate::auth::peer(&parts)).await.map_err(AppError::Refused)?;
+    }
     Ok(Json(libfish_model::KeyInfo { kind: found.kind, name: found.name }))
 }
 

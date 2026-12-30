@@ -95,7 +95,7 @@ function PlayfishAddress({ current }: { current: string }) {
         void save();
       }}
     >
-      <Field label="Playfish's address" hint="Where people open Playfish, e.g. http://nas:7980">
+      <Field label="Playfish's address" hint="Where people open Playfish, e.g. http://nas:7980. Blofish takes Playfish's service key only from this address.">
         <div className="input-row">
           <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" placeholder="http://nas:7980" />
           <Button type="submit" loading={busy} disabled={!settings.data || url.trim() === current}>

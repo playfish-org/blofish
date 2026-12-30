@@ -91,6 +91,11 @@ fn api_key(parts: &Parts) -> Option<String> {
     h("x-api-key").or_else(|| h("authorization").and_then(|v| v.strip_prefix("Bearer "))).map(str::to_string)
 }
 
+/// The address a call came from.
+pub fn peer(parts: &Parts) -> Option<std::net::IpAddr> {
+    parts.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip())
+}
+
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
@@ -100,6 +105,9 @@ impl FromRequestParts<AppState> for CurrentUser {
         }
         let key = api_key(parts).ok_or(AppError::Unauthorized)?;
         let found = crate::api_keys::find(&state.db, &key).await?.ok_or(AppError::Unauthorized)?;
+        if found.kind == "service" {
+            crate::service_from::check(state, peer(parts)).await.map_err(AppError::Refused)?;
+        }
         // Checked after the key, so a wrong key is always 401 and a right one learns what it may do.
         if let Some(acting) = crate::api_keys::acting_from(&parts.headers).map_err(|e| AppError::BadRequest(e.into()))? {
             if found.kind != "service" {

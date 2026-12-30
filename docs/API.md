@@ -558,6 +558,12 @@ a Blofish user (`users.playfish_id`): the one with the same username (any case) 
 new user who can't sign in to Blofish (named `<name> (Playfish)` if the name is taken). Later calls find
 them by the id, whatever their name becomes. Acting headers with a read key are 400.
 
+Blofish takes a service key (on any route, acting or not) only from the addresses the host of Playfish's
+address (setting `playfish_url`) points to, looked up at most once a minute; from anywhere else, or with no
+address set, it's 403 with the reason. `BLOFISH_SERVICE_KEY_FROM` (addresses or host names, separated by
+commas; `*` = anywhere) replaces that list, for a Playfish that reaches Blofish from another address than
+people open it at (behind a reverse proxy, say).
+
 GET /api/keys → `ApiKey[]` · POST /api/keys `{name, kind?}` (`read` by default, or `service`) → `ApiKey & {key}`
 · DELETE /api/keys/{id} → 204 (admin, not by key)
 GET /api/key → `{kind, name}`: the key the call came with (any key)
