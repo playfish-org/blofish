@@ -12,11 +12,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/requests", get(list).post(create))
+        .route("/requests/downloads", get(downloads))
         .route("/requests/{id}", delete(remove))
         .route("/requests/{id}/approve", post(approve))
         .route("/requests/{id}/decline", post(decline))
@@ -39,6 +40,86 @@ async fn list(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): 
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         out.push(requests::to_api(&s, r).await?);
+    }
+    Ok(Json(out))
+}
+
+/// A request with how it's getting on: the title in the library once it's there, and its
+/// downloads while they run.
+#[derive(Serialize)]
+struct RequestProgress {
+    #[serde(flatten)]
+    request: Request,
+    /// The movie, series or artist in the library (its id), once it's there.
+    movie_id: Option<i64>,
+    series_id: Option<i64>,
+    artist_id: Option<i64>,
+    /// Its downloads that are queued, running, importing or failed (newest first).
+    downloads: Vec<Download>,
+}
+
+#[derive(Serialize)]
+struct Download {
+    /// "The Matrix (1999)", "Severance S02E03"…
+    media_title: String,
+    /// queued | downloading | importing | failed
+    status: String,
+    /// 0..1
+    progress: f64,
+    /// Bytes a second.
+    download_rate: u64,
+    /// Seconds left, if the torrent client knows.
+    eta: Option<u64>,
+    size: i64,
+    quality: String,
+    error: Option<String>,
+}
+
+/// Requests (users: their own; admins: everyone's, or one user's) with their titles in the
+/// library and their downloads' progress: what a player shows as "Downloads".
+async fn downloads(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<ListQ>) -> AppResult<Json<Vec<RequestProgress>>> {
+    let Json(list) = list(State(s.clone()), CurrentUser(u), Query(q)).await?;
+    let active: Vec<crate::downloads::DownloadRow> =
+        sqlx::query_as("SELECT * FROM downloads WHERE status IN ('queued','downloading','importing','failed') ORDER BY id DESC").fetch_all(&s.db).await?;
+    // (Without the torrent client there's no progress, but the list still shows.)
+    let torrents = if active.is_empty() { vec![] } else { s.torrent().await.list(None).await.unwrap_or_default() };
+    let mut out = Vec::with_capacity(list.len());
+    for request in list {
+        let id = |table: &str, col: &str, v: String| {
+            let sql = format!("SELECT id FROM {table} WHERE {col} = ?");
+            let db = s.db.clone();
+            async move { sqlx::query_scalar::<_, i64>(&sql).bind(v).fetch_optional(&db).await }
+        };
+        let (movie_id, series_id, artist_id) = match request.media_type.as_str() {
+            "movie" => (id("movies", "tmdb_id", request.tmdb_id.to_string()).await?, None, None),
+            "tv" => (None, id("series", "tmdb_id", request.tmdb_id.to_string()).await?, None),
+            "music" => match request.mbid.clone() {
+                Some(m) => (None, None, id("artists", "mbid", m).await?),
+                None => (None, None, None),
+            },
+            _ => (None, None, None),
+        };
+        let mut downloads = vec![];
+        for dl in active.iter().filter(|d| {
+            (movie_id.is_some() && d.movie_id == movie_id)
+                || (series_id.is_some() && d.series_id == series_id)
+                || (artist_id.is_some() && d.artist_id == artist_id)
+        }) {
+            let t = torrents.iter().find(|t| t.info_hash == dl.info_hash);
+            let title = crate::downloads::media_title(&s, dl).await;
+            let i = crate::downloads::queue_item(dl.clone(), t, title);
+            downloads.push(Download {
+                media_title: i.media_title,
+                status: i.status,
+                progress: i.progress,
+                download_rate: i.download_rate,
+                eta: i.eta,
+                size: i.size,
+                quality: i.quality.name.to_string(),
+                error: i.error,
+            });
+        }
+        out.push(RequestProgress { request, movie_id, series_id, artist_id, downloads });
     }
     Ok(Json(out))
 }

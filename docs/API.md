@@ -347,6 +347,7 @@ type TrendingRange = "week" | "month" | "year" | "all_time";
 |---|---|---|---|
 | GET | /api/about **[public]** | | `{ name: "Blofish"; version: string; build: string }` (build: the deploy's, `dev` otherwise; the About compares it with the page's) |
 | GET | /api/auth/status **[public]** | | `{ setup_required: boolean; user: User \| null; plex_sign_in: boolean }` |
+| GET | /api/me **[user]** | | `User`: who the call is for (with a service key: the person it acts for, with the role it gives them) |
 | POST | /api/auth/setup **[public]** | `{username,password}` | `User` (only when no users exist; logs in) |
 | POST | /api/auth/login **[public]** | `{username,password}` | `User` |
 | POST | /api/auth/logout **[user]** | | 204 |
@@ -456,6 +457,9 @@ GET /api/discover/trending?media_type=movie|tv|all&page=1 → `DiscoverPage`
 GET /api/discover/search?q=&page=1 → `DiscoverPage`
 (`DiscoverPage = { results: DiscoverItem[]; page: number; total_pages: number }`; TMDB pages hold 20 items, at most 500 pages)
 GET /api/discover/movie/{tmdb_id} → `DiscoverDetail` · GET /api/discover/tv/{tmdb_id} → `DiscoverDetail`
+`&ratings=1` on any of these: each item (and a detail's recommendations and similar titles) gets
+`certification: string | null`, its age rating for Settings.region (null: TMDB has none), for players
+that leave out what someone may not watch. Looked up on TMDB a few at a time and kept for a week.
 
 ### Requests **[user]**
 GET /api/requests?status=&user_id= → `Request[]` (users see only their own; `user_id` lets admins see one user's)
@@ -463,6 +467,10 @@ POST /api/requests `{ media_type, tmdb_id, seasons?: number[], library_id?: numb
 POST /api/requests/{id}/approve `{ quality_profile_id?, root_folder_id?, library_id? }` → `Request` (admin) — adds to library and searches. Without a root folder: the given library, else the request's, else the one its rules route it to; without a profile: that library's profile, else the first profile.
 POST /api/requests/{id}/decline → `Request` (admin)
 DELETE /api/requests/{id} → 204 (own pending request, or admin)
+GET /api/requests/downloads?status=&user_id= → `RequestProgress[]`: the same requests, each with its title
+in the library once there (`movie_id`, `series_id`, `artist_id`) and its queued, running, importing or failed
+`downloads` (`{ media_title, status, progress, download_rate, eta, size, quality, error }`): a player's
+"Downloads"
 
 ### Movies
 GET /api/movies → `Movie[]` · GET /api/movies/{id} → `Movie`

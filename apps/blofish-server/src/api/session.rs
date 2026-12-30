@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/status", get(status))
+        .route("/me", get(me))
         .route("/auth/setup", post(setup))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
@@ -47,6 +48,12 @@ async fn status(State(state): State<AppState>, jar: CookieJar) -> AppResult<Json
     Ok(Json(
         json!({ "setup_required": user_count(&state).await? == 0, "user": user, "plex_sign_in": plex_enabled(&s), "uncached_image_kinds": crate::libraries::KINDS.iter().filter(|k| !s.caches_images(k)).collect::<Vec<_>>() }),
     ))
+}
+
+/// Who the call is for: the signed-in user, or the person a service key acts for (with the role
+/// it gives them).
+async fn me(auth::CurrentUser(u): auth::CurrentUser) -> Json<User> {
+    Json(u)
 }
 
 async fn setup(State(state): State<AppState>, jar: CookieJar, Json(c): Json<Credentials>) -> AppResult<(CookieJar, Json<User>)> {

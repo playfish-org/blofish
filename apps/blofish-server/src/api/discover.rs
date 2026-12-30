@@ -41,6 +41,10 @@ struct DiscoverItem {
     /// In the library and monitored: Blofish is already looking for it.
     monitored: bool,
     request: Option<Request>,
+    /// Its age rating for Settings.region, when the call asked for them (`?ratings=1`): null when
+    /// TMDB has none. (Players with age limits leave out what someone may not see.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    certification: Option<Option<String>>,
 }
 
 #[derive(Serialize)]
@@ -154,7 +158,52 @@ async fn item(state: &AppState, st: &Status, s: SearchItem) -> AppResult<Discove
         monitored: lib.is_some_and(|l| l.2),
         request,
         media_type,
+        certification: None,
     })
+}
+
+/// Age ratings found on TMDB: (media type, TMDB id) → (rating, when looked up).
+type Ratings = HashMap<(String, i64), (Option<String>, std::time::Instant)>;
+static RATINGS: std::sync::Mutex<Option<Ratings>> = std::sync::Mutex::new(None);
+/// How long a rating is kept before it's looked up again.
+const RATING_KEPT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+/// Fills in each item's age rating: from the ones kept, the rest looked up on TMDB (a few at a
+/// time). One that can't be looked up stays unknown (null), like a title with no rating.
+async fn add_ratings(s: &AppState, items: &mut [DiscoverItem]) {
+    use futures::stream::{self, StreamExt};
+    let kept = |t: &str, id: i64| -> Option<Option<String>> {
+        let r = RATINGS.lock().unwrap();
+        r.as_ref()?.get(&(t.to_string(), id)).filter(|(_, at)| at.elapsed() < RATING_KEPT).map(|(c, _)| c.clone())
+    };
+    let missing: Vec<(String, i64)> = items.iter().filter(|i| kept(&i.media_type, i.tmdb_id).is_none()).map(|i| (i.media_type.clone(), i.tmdb_id)).collect();
+    if !missing.is_empty() {
+        let tmdb = s.tmdb().await;
+        let region = s.settings().await.region;
+        let found: Vec<((String, i64), Option<String>)> = stream::iter(missing)
+            .map(|(t, id)| {
+                let tmdb = tmdb.clone();
+                let region = region.clone();
+                async move {
+                    let tv = t == "tv";
+                    let d = if tv { tmdb.tv_summary(id).await } else { tmdb.movie_summary(id).await };
+                    d.ok().map(|d| ((t, id), d.facts(tv, &region).certification))
+                }
+            })
+            .buffer_unordered(6)
+            .filter_map(|x| async move { x })
+            .collect()
+            .await;
+        let mut r = RATINGS.lock().unwrap();
+        let r = r.get_or_insert_with(HashMap::new);
+        let now = std::time::Instant::now();
+        for (k, c) in found {
+            r.insert(k, (c, now));
+        }
+    }
+    for i in items {
+        i.certification = Some(kept(&i.media_type, i.tmdb_id).flatten());
+    }
 }
 
 async fn items(state: &AppState, list: Vec<SearchItem>) -> AppResult<Vec<DiscoverItem>> {
@@ -182,17 +231,27 @@ async fn page_of(state: &AppState, p: tmdb::Paged<SearchItem>) -> AppResult<Disc
 struct TrendingQ {
     media_type: Option<String>,
     page: Option<u32>,
+    /// With each item's age rating.
+    #[serde(default)]
+    ratings: bool,
 }
 
 async fn trending(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<TrendingQ>) -> AppResult<Json<DiscoverPage>> {
     let p = s.tmdb().await.trending(q.media_type.as_deref().unwrap_or("all"), q.page.unwrap_or(1)).await.map_err(up)?;
-    Ok(Json(page_of(&s, p).await?))
+    let mut page = page_of(&s, p).await?;
+    if q.ratings {
+        add_ratings(&s, &mut page.results).await;
+    }
+    Ok(Json(page))
 }
 
 #[derive(Deserialize)]
 struct SearchQ {
     q: String,
     page: Option<u32>,
+    /// With each item's age rating.
+    #[serde(default)]
+    ratings: bool,
 }
 
 async fn search(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<SearchQ>) -> AppResult<Json<DiscoverPage>> {
@@ -200,24 +259,35 @@ async fn search(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<Sear
         return Ok(Json(DiscoverPage { results: vec![], page: 1, total_pages: 0 }));
     }
     let p = s.tmdb().await.search(q.q.trim(), q.page.unwrap_or(1)).await.map_err(up)?;
-    Ok(Json(page_of(&s, p).await?))
+    let mut page = page_of(&s, p).await?;
+    if q.ratings {
+        add_ratings(&s, &mut page.results).await;
+    }
+    Ok(Json(page))
 }
 
 fn up(e: anyhow::Error) -> AppError {
     AppError::Upstream(format!("{e:#}"))
 }
 
-async fn movie(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<DiscoverDetail>> {
+#[derive(Deserialize)]
+struct DetailQ {
+    /// With the age ratings of its recommendations and similar titles (its own is always there).
+    #[serde(default)]
+    ratings: bool,
+}
+
+async fn movie(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<DetailQ>) -> AppResult<Json<DiscoverDetail>> {
     let raw = s.tmdb().await.movie_details(id).await.map_err(up)?;
-    detail(&s, raw, "movie").await
+    detail(&s, raw, "movie", q.ratings).await
 }
 
-async fn tv(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<DiscoverDetail>> {
+async fn tv(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Query(q): Query<DetailQ>) -> AppResult<Json<DiscoverDetail>> {
     let raw = s.tmdb().await.tv_details(id).await.map_err(up)?;
-    detail(&s, raw, "tv").await
+    detail(&s, raw, "tv", q.ratings).await
 }
 
-async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: &str) -> AppResult<Json<DiscoverDetail>> {
+async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: &str, ratings: bool) -> AppResult<Json<DiscoverDetail>> {
     let region = s.settings().await.region;
     let e = crate::tmdb_details::extend(raw, media_type, &region);
     let st = status(s).await?;
@@ -228,6 +298,10 @@ async fn detail(s: &AppState, raw: crate::tmdb_details::RawDetails, media_type: 
     let mut similar = Vec::with_capacity(e.similar.len());
     for r in e.similar {
         similar.push(item(s, &st, r).await?);
+    }
+    if ratings {
+        add_ratings(s, &mut recommendations).await;
+        add_ratings(s, &mut similar).await;
     }
     let seasons = if media_type == "tv" { season_status(s, e.base.id).await? } else { HashMap::new() };
     let libs = crate::libraries::all(&s.db).await?;
