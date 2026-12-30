@@ -6,9 +6,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api } from "@libfish/web/blofish/api/client";
 import type { AuthStatus, User } from "@libfish/web/api/types";
-import { AUTH_KEY } from "../lib/auth";
+import { AUTH_KEY } from "@libfish/web/blofish/lib/auth";
 import { BlofishMark } from "@libfish/web/components/icons";
 import { Button } from "@libfish/web/components/ui";
 import { errorMessage } from "@libfish/web/lib/format";

@@ -7,9 +7,9 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
-import { useAuth } from "../lib/auth";
-import { libraryPath, useLibraries, visibleLibraries } from "../lib/libraries";
+import { api } from "@libfish/web/blofish/api/client";
+import { useAuth } from "@libfish/web/blofish/lib/auth";
+import { libraryPath, useLibraries, visibleLibraries } from "@libfish/web/blofish/lib/libraries";
 import { Icons, BlofishMark } from "@libfish/web/components/icons";
 import About, { LaunchUpdate } from "./About";
 
