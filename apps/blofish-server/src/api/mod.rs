@@ -14,6 +14,7 @@ mod libraries;
 mod library;
 mod music;
 mod requests;
+mod services;
 mod session;
 mod storage;
 mod sync;
@@ -34,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .merge(books::routes())
         .merge(activity::routes())
         .merge(system::routes())
+        .merge(services::routes())
         .merge(storage::routes())
         .merge(sync::routes())
         .fallback(|| async { crate::error::AppError::NotFound })

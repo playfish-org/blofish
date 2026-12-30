@@ -532,6 +532,14 @@ DELETE /api/torrents/{hash}?delete_files=bool → 204
 GET /api/system/status → `SystemStatus`
 POST /api/system/tasks/{name}/run → 202 (names: `rss`, `downloads`, `library_scan`, `hunter`, `refresh_series`, `library_facts`, `plex_sync`, `definitions`, `changes`)
 
+### Services (admin)
+GET /api/services → `Services`: Blofish (`version`, `started_at`), the torrent client (`result`, `stats`, `paused`,
+`download_folder`, `free_space`), the network shares (`available`, `error`, `shares: MountStatus[]`), and
+`flaresolverr`, `plex` (null when not set up) and `tmdb` as `TestResult`s. Each gets 8 seconds to answer.
+POST /api/services/torrents/pause-all · POST /api/services/torrents/resume-all → `{ count }` (torrents changed)
+POST /api/services/plex/refresh → `{ count }` (Plex libraries asked to look again; 502 when Plex isn't set up)
+Testing one again: POST /api/settings/test/{what}. Checking and remounting the shares: POST /api/storage/check.
+
 ### API keys and sync
 Keys are made by an admin (Settings → Users → API keys); only a SHA-256 of each is stored, and the key is
 returned once, by POST. A key may only GET: `/movies`, `/series`, `/artists`, `/authors`, `/libraries`,

@@ -56,6 +56,9 @@ mod tmdb;
 mod tmdb_details;
 
 /// The environment variable `BLOFISH_<key>`, or `ARGUS_<key>` from before the rename.
+/// When this Blofish started (Services: "up since").
+pub static STARTED_AT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 pub fn env(key: &str) -> Result<String, std::env::VarError> {
     std::env::var(format!("BLOFISH_{key}")).or_else(|_| std::env::var(format!("ARGUS_{key}")))
 }
@@ -87,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("bind {bind}"))?;
     tracing::info!("blofish-server {} listening on http://{bind} (config: {})", env!("CARGO_PKG_VERSION"), config_dir.display());
+    let _ = STARTED_AT.set(db::now());
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let ctrl_c = tokio::signal::ctrl_c();
