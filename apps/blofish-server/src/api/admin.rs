@@ -57,9 +57,11 @@ struct UserItem {
     auto_approve: bool,
     requests: i64,
     pending_requests: i64,
+    /// The Playfish account they are (service keys tie them; see api_keys).
+    playfish_id: Option<i64>,
 }
 
-const USER_ITEMS: &str = "SELECT u.id, u.username, u.role, u.created_at, u.plex_username, u.auto_approve,
+const USER_ITEMS: &str = "SELECT u.id, u.username, u.role, u.created_at, u.plex_username, u.auto_approve, u.playfish_id,
         (SELECT COUNT(*) FROM requests r WHERE r.user_id = u.id) AS requests,
         (SELECT COUNT(*) FROM requests r WHERE r.user_id = u.id AND r.status = 'pending') AS pending_requests
     FROM users u";
