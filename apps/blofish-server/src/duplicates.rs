@@ -14,6 +14,11 @@
 //!
 //! For a movie, the extra copy can also be kept instead (`keep`): its video moves into the
 //! movie's folder under the naming format, the old file is deleted, and the rest of the copy goes.
+//!
+//! Videos that aren't on TMDB (each its own library entry, matched by nothing) can be copies of
+//! each other too: the library scan finds the identical ones ([`find_identical`]: the same size,
+//! the same first and last MiB). Deleting such a copy deletes its file and its library entry, but
+//! only while the copy kept is still on disk at the same size; keeping it deletes the other one.
 
 use crate::history;
 use crate::import::is_video;
@@ -25,8 +30,13 @@ use crate::rename::SIDECAR_EXT;
 use crate::scan;
 use crate::state::AppState;
 use anyhow::{Context, anyhow, bail};
+use once_cell::sync::Lazy;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Debug, Serialize)]
 pub struct Duplicate {
@@ -42,6 +52,12 @@ pub struct Duplicate {
     pub kept: Kept,
     /// This copy is of a higher quality than the one in the library.
     pub better: bool,
+    /// The same file as the one kept, byte for byte (two videos not on TMDB): it is a library
+    /// entry of its own, which goes with it.
+    pub identical: bool,
+    /// That entry.
+    #[serde(skip)]
+    pub copy_id: Option<i64>,
 }
 
 /// The copy the library uses.
@@ -97,6 +113,32 @@ pub async fn list(state: &AppState) -> anyhow::Result<Vec<Duplicate>> {
             better,
             kept: Kept { quality: kept.quality.map(|q| quality::by_id(&q).name.to_string()), ..kept },
             path: u.path,
+            identical: false,
+            copy_id: None,
+        });
+    }
+    let identical = IDENTICAL.lock().unwrap().clone();
+    for (copy_id, kept_id) in identical {
+        let row: Option<(Option<String>, Option<i64>)> =
+            sqlx::query_as("SELECT file_path, file_size FROM movies WHERE id = ?").bind(copy_id).fetch_optional(&state.db).await?;
+        let Some((Some(file), Some(size))) = row else { continue };
+        let Some(kept) = kept(state, "movie", kept_id).await? else { continue };
+        if !exists(Path::new(&file)).await {
+            continue;
+        }
+        let quality = Some(parser::parse(&file_name(Path::new(&file))).quality).filter(|q| q.id != "unknown");
+        out.push(Duplicate {
+            name: file_name(Path::new(&file)),
+            media_type: "movie".into(),
+            is_dir: false,
+            size: size as u64,
+            videos: 1,
+            quality: quality.map(|q| q.name.to_string()),
+            better: false,
+            kept: Kept { quality: kept.quality.as_deref().map(|q| quality::by_id(q).name.to_string()), ..kept },
+            path: file,
+            identical: true,
+            copy_id: Some(copy_id),
         });
     }
     out.sort_by(|a, b| a.kept.title.to_lowercase().cmp(&b.kept.title.to_lowercase()).then(a.name.cmp(&b.name)));
@@ -195,6 +237,9 @@ pub async fn delete(state: &AppState, paths: &[String]) -> anyhow::Result<Outcom
 }
 
 async fn delete_one(state: &AppState, roots: &[RootFolder], d: &Duplicate) -> anyhow::Result<()> {
+    if let Some(copy_id) = d.copy_id {
+        return delete_entry(state, roots, copy_id, d.kept.id).await;
+    }
     check(state, roots, d).await?;
     let path = Path::new(&d.path);
     let meta = tokio::fs::symlink_metadata(path).await.with_context(|| format!("{} is gone", d.path))?;
@@ -241,6 +286,26 @@ pub struct KeepOutcome {
 /// leaves the movie without a file.
 pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
     let d = list(state).await?.into_iter().find(|d| d.path == path).ok_or_else(|| anyhow!("not a known duplicate (run a library scan first)"))?;
+    if let Some(copy_id) = d.copy_id {
+        // An identical copy: keeping it is deleting the other one.
+        let roots: Vec<RootFolder> = sqlx::query_as("SELECT id, path, media_type FROM root_folders").fetch_all(&state.db).await?;
+        let _lock = scan::LIBRARY_LOCK.lock().await;
+        delete_entry(state, &roots, d.kept.id, copy_id).await?;
+        history::add(
+            &state.db,
+            history::Entry {
+                event: "deleted",
+                media_type: Some("movie"),
+                movie_id: Some(copy_id),
+                series_id: None,
+                episode_id: None,
+                title: d.kept.title.clone(),
+                message: format!("Kept the identical copy {}; deleted {}", d.path, d.kept.file_path.as_deref().unwrap_or(&d.kept.path)),
+            },
+        )
+        .await;
+        return Ok(KeepOutcome { title: d.kept.title, file: d.path, quality: d.quality.unwrap_or_else(|| "Unknown".into()) });
+    }
     if d.media_type != "movie" {
         bail!("only for movies: for a series, delete the copy you don't want");
     }
@@ -344,6 +409,130 @@ pub async fn keep(state: &AppState, path: &str) -> anyhow::Result<KeepOutcome> {
     Ok(KeepOutcome { title: m.display(), file: dest_s, quality: q.name.to_string() })
 }
 
+// ------------------------------------------------------------------ identical copies
+
+/// Identical videos not on TMDB, as the last scan found them: (the copy, the entry kept).
+static IDENTICAL: Lazy<Mutex<Vec<(i64, i64)>>> = Lazy::new(|| Mutex::new(Vec::new()));
+/// A file's fingerprint (see `print`).
+type Print = [u8; 32];
+/// A file as it is: its path, size and when it was modified.
+type FileAsIs = (String, u64, i64);
+/// What's been read of each file: its fingerprint while it stays as it is.
+static PRINTS: Lazy<Mutex<HashMap<FileAsIs, Print>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// How much of each end of a file is read for its fingerprint.
+const END: u64 = 1 << 20;
+
+/// A file's fingerprint: its size and its first and last MiB, hashed. Two videos alike in that are
+/// the same file. Read once while the file stays as it is (same size, same time modified).
+fn print(path: &str) -> std::io::Result<Print> {
+    let meta = std::fs::metadata(path)?;
+    let size = meta.len();
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let key = (path.to_string(), size, modified);
+    if let Some(p) = PRINTS.lock().unwrap().get(&key) {
+        return Ok(*p);
+    }
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    h.update(size.to_le_bytes());
+    let mut head = vec![0; END.min(size) as usize];
+    f.read_exact(&mut head)?;
+    h.update(&head);
+    if size > END {
+        let tail_len = END.min(size - END);
+        f.seek(SeekFrom::Start(size - tail_len))?;
+        let mut tail = vec![0; tail_len as usize];
+        f.read_exact(&mut tail)?;
+        h.update(&tail);
+    }
+    let p: Print = h.finalize().into();
+    PRINTS.lock().unwrap().insert(key, p);
+    Ok(p)
+}
+
+/// A file name that looks like a copy of another ("… (1)", "… - Copy"): the one to let go of.
+fn looks_copied(path: &str) -> bool {
+    static COPY: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"(?i)(\(\d{1,2}\)|[ _-]copy( ?\d+)?)$").unwrap());
+    COPY.is_match(&stem(Path::new(path)))
+}
+
+/// Finds the identical copies among the videos not on TMDB (for the scan): files of the same size
+/// are read (each once while it stays as it is). Of each set of identical ones the library keeps
+/// the one not named like a copy, else the oldest entry. How many copies there are.
+pub async fn find_identical(state: &AppState) -> anyhow::Result<usize> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, file_path FROM movies WHERE tmdb_id IS NULL AND file_path IS NOT NULL AND file_size IN
+           (SELECT file_size FROM movies WHERE tmdb_id IS NULL AND file_path IS NOT NULL AND file_size > 0 GROUP BY file_size HAVING COUNT(*) > 1)
+         ORDER BY id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let printed = tokio::task::spawn_blocking(move || {
+        rows.into_iter()
+            .filter_map(|(id, path)| match print(&path) {
+                Ok(p) => Some((id, path, p)),
+                Err(e) => {
+                    tracing::debug!("{path}: can't read it to compare: {e}");
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    })
+    .await?;
+    let mut sets: HashMap<Print, Vec<(i64, String)>> = HashMap::new();
+    for (id, path, p) in printed {
+        sets.entry(p).or_default().push((id, path));
+    }
+    let mut pairs = Vec::new();
+    for mut set in sets.into_values().filter(|s| s.len() > 1) {
+        set.sort_by_key(|(id, path)| (looks_copied(path), *id));
+        let kept = set[0].0;
+        pairs.extend(set[1..].iter().map(|(id, _)| (*id, kept)));
+    }
+    pairs.sort();
+    let n = pairs.len();
+    *IDENTICAL.lock().unwrap() = pairs;
+    Ok(n)
+}
+
+/// Deletes an identical copy's file (and its subtitles) and its library entry, once the copy that
+/// stays (`other`) is checked to be on disk and still the same file.
+async fn delete_entry(state: &AppState, roots: &[RootFolder], id: i64, other: i64) -> anyhow::Result<()> {
+    let file_of = |id: i64| async move {
+        let f: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT file_path FROM movies WHERE id = ? AND tmdb_id IS NULL").bind(id).fetch_optional(&state.db).await?;
+        match f {
+            Some((Some(path),)) => Ok::<_, anyhow::Error>(path),
+            _ => bail!("not a video in the library any more (run a library scan first)"),
+        }
+    };
+    let (path, other_path) = (file_of(id).await?, file_of(other).await?);
+    if path == other_path || !roots.iter().any(|r| scan::under(&path, &r.path)) {
+        bail!("not a copy inside a root folder");
+    }
+    let same = tokio::task::spawn_blocking({
+        let (a, b) = (path.clone(), other_path.clone());
+        move || Ok::<_, std::io::Error>(print(&a)? == print(&b)?)
+    })
+    .await?
+    .with_context(|| format!("compare {path} with {other_path}"))?;
+    if !same {
+        bail!("{path} and {other_path} aren't the same file any more: nothing deleted; run a library scan");
+    }
+    for side in sidecars(Path::new(&path)).await {
+        let _ = tokio::fs::remove_file(side).await;
+    }
+    tokio::fs::remove_file(&path).await.with_context(|| format!("delete {path}"))?;
+    sqlx::query("DELETE FROM movies WHERE id = ?").bind(id).execute(&state.db).await?;
+    // The rest of its set now copies the one that stays.
+    let mut pairs = IDENTICAL.lock().unwrap();
+    pairs.retain(|(copy, kept)| *copy != id && !(*copy == other && *kept == id));
+    for (_, kept) in pairs.iter_mut().filter(|(_, kept)| *kept == id) {
+        *kept = other;
+    }
+    Ok(())
+}
+
 /// Subtitles and .nfo next to a video that share its name.
 async fn sidecars(video: &Path) -> Vec<PathBuf> {
     let (Some(dir), stem) = (video.parent(), stem(video)) else { return vec![] };
@@ -389,4 +578,41 @@ fn measure(path: &Path) -> (u64, Vec<(PathBuf, u64)>) {
 
 fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_are_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("blofish-dups-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        // Bigger than both ends together, smaller than one end, and the same size but different in
+        // the middle only (not told apart: the middle isn't read) or at the end (told apart).
+        let big: Vec<u8> = (0..3 * END as usize).map(|i| (i % 251) as u8).collect();
+        let (a, b) = (write("a.mp4", &big), write("b (1).mp4", &big));
+        assert_eq!(print(&a).unwrap(), print(&b).unwrap());
+        let mut end = big.clone();
+        *end.last_mut().unwrap() ^= 1;
+        assert_ne!(print(&a).unwrap(), print(&write("c.mp4", &end)).unwrap());
+        let (s1, s2) = (write("s1.mp4", b"small"), write("s2.mp4", b"small"));
+        assert_eq!(print(&s1).unwrap(), print(&s2).unwrap());
+        assert_ne!(print(&s1).unwrap(), print(&write("s3.mp4", b"smalL")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn names_like_a_copy() {
+        assert!(looks_copied("/x/Scene (1).mp4"));
+        assert!(looks_copied("/x/Scene - Copy.mp4"));
+        assert!(looks_copied("/x/Scene - copy 2.mp4"));
+        assert!(!looks_copied("/x/Scene.mp4"));
+        assert!(!looks_copied("/x/Copycat (2015).mp4"));
+    }
 }

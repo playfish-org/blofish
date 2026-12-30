@@ -103,6 +103,8 @@ pub(crate) struct Report {
     /// Books placed in the library from disk this scan.
     pub books_added: usize,
     pub unmatched: Vec<Unmatched>,
+    /// Videos not on TMDB that are identical copies of another.
+    pub identical: usize,
     pub problems: Vec<String>,
 }
 
@@ -111,6 +113,9 @@ impl Report {
         let mut parts = vec![format!("{} added, {} files found, {} files gone", self.added, self.found, self.missing)];
         if self.removed > 0 {
             parts.push(format!("{} removed (folder deleted, not requested)", self.removed));
+        }
+        if self.identical > 0 {
+            parts.push(format!("{} identical copies of videos (listed under the library's duplicates)", self.identical));
         }
         if !self.unmatched.is_empty() {
             parts.push(format!("{} could not be added (listed under Settings → Media Management)", self.unmatched.len()));
@@ -161,6 +166,13 @@ pub async fn run(state: &AppState) -> anyhow::Result<String> {
         };
         if let Err(e) = res {
             r.problems.push(format!("{} ({e:#})", root.path));
+        }
+    }
+    // Videos not on TMDB that are the same file as another (see duplicates.rs).
+    if roots.iter().any(|r| r.media_type == "movie") {
+        match crate::duplicates::find_identical(state).await {
+            Ok(n) => r.identical = n,
+            Err(e) => r.problems.push(format!("comparing videos: {e:#}")),
         }
     }
     // New books: into the library now (quick, local), then linked with Audible / OpenLibrary.
