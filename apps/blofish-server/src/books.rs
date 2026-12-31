@@ -22,7 +22,7 @@ use crate::state::AppState;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 
-pub use libfish_model::{Author, AuthorDetail, Book, BookStatus};
+pub use libfish_model::{Author, AuthorDetail, Book, BookEntry, BookFile, BookStatus};
 
 pub fn is_local(key: &str) -> bool {
     key.starts_with("local:")
@@ -204,6 +204,26 @@ pub async fn author(db: &SqlitePool, id: i64) -> AppResult<Author> {
     Ok(author_api(a, c))
 }
 
+/// Every book on disk of a kind ("audiobook", "book"; None: both), with its author, by title.
+pub async fn on_disk(db: &SqlitePool, kind: Option<&str>) -> AppResult<Vec<BookEntry>> {
+    let rows: Vec<BookRow> = sqlx::query_as(
+        "SELECT b.* FROM books b JOIN authors a ON a.id = b.author_id WHERE b.file_path IS NOT NULL AND (?1 IS NULL OR a.kind = ?1) ORDER BY b.title COLLATE NOCASE",
+    )
+    .bind(kind)
+    .fetch_all(db)
+    .await?;
+    let authors: HashMap<i64, AuthorRow> =
+        sqlx::query_as::<_, AuthorRow>("SELECT * FROM authors").fetch_all(db).await?.into_iter().map(|a| (a.id, a)).collect();
+    Ok(rows
+        .into_iter()
+        .filter_map(|b| {
+            let a = authors.get(&b.author_id)?;
+            let author_sort_name = if a.sort_name.is_empty() { a.name.clone() } else { a.sort_name.clone() };
+            Some(BookEntry { author_name: a.name.clone(), author_sort_name, root_folder_id: a.root_folder_id, book: book_api(b, false) })
+        })
+        .collect())
+}
+
 pub async fn downloading_book_ids(db: &SqlitePool) -> AppResult<Vec<i64>> {
     Ok(sqlx::query_scalar("SELECT DISTINCT book_id FROM downloads WHERE book_id IS NOT NULL AND status IN ('queued','downloading','importing')")
         .fetch_all(db)
@@ -272,7 +292,7 @@ fn from_product(p: &audible::Product) -> Found {
         key: p.asin.clone(),
         title: p.title.clone().unwrap_or_default(),
         subtitle: p.subtitle.clone().unwrap_or_default(),
-        series: p.first_series(),
+        series: p.main_series(),
         release_date: p.release_date.clone(),
         cover: p.cover(),
         overview: p.summary(),
@@ -361,8 +381,9 @@ pub async fn link_book(state: &AppState, book_id: i64) -> AppResult<bool> {
     .bind(&key)
     .bind(if f.title.is_empty() { &book.title } else { &f.title })
     .bind(&f.subtitle)
-    .bind(f.series.as_ref().map(|s| s.0.clone()).or(book.series.clone()))
-    .bind(f.series.as_ref().and_then(|s| s.1.clone()).or(book.series_position.clone()))
+    // (A series' name and place go together: not Audible's name with the folder's number.)
+    .bind(f.series.as_ref().map_or(book.series.clone(), |s| Some(s.0.clone())))
+    .bind(f.series.as_ref().map_or(book.series_position.clone(), |s| s.1.clone()))
     .bind(&f.release_date)
     .bind(&f.cover)
     .bind(&f.overview)
@@ -435,6 +456,13 @@ pub async fn refresh_author(state: &AppState, author_id: i64) -> AppResult<()> {
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     for p in products.iter().filter(|p| p.real_authors().iter().any(|x| x.asin.as_deref() == Some(a.key.as_str()) || same_name(&x.name, &a.name))) {
         let title = p.title.clone().unwrap_or_default();
+        if let Some(b) = existing.iter().find(|b| b.key == p.asin && b.file_path.is_none()) {
+            // (A book not on disk takes the series Audible gives it now.)
+            let (series, position) = p.main_series().map_or((None, None), |(s, q)| (Some(s), q));
+            if (&b.series, &b.series_position) != (&series, &position) {
+                sqlx::query("UPDATE books SET series = ?, series_position = ? WHERE id = ?").bind(series).bind(position).bind(b.id).execute(&state.db).await?;
+            }
+        }
         if title.is_empty() || existing.iter().any(|b| b.key == p.asin || same_name(&b.title, &title)) {
             continue;
         }
@@ -581,6 +609,72 @@ pub async fn add_author(state: &AppState, n: &NewAuthor) -> AppResult<AuthorRow>
     author_row(&state.db, id).await
 }
 
+/// A series' name for comparing: "The Children of Time Novels" and "Children of Time" are one.
+fn series_key(name: &str) -> String {
+    let lower = name.to_lowercase();
+    let mut words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.len() > 1 && words[0] == "the" {
+        words.remove(0);
+    }
+    while words.len() > 1 && matches!(words[words.len() - 1], "series" | "novels" | "novel" | "books" | "saga" | "trilogy") {
+        words.pop();
+    }
+    words.concat()
+}
+
+/// One name for each of an author's series. A book named from its folder can say "The Children
+/// of Time Novels" where Audible says "Children of Time", or list several ("The Mistborn Saga,
+/// The Cosmere"): it takes the name Audible uses for the author's other books (else the most
+/// used), so the series is one series in the library and on disk. Returns (book id, new name).
+fn unified(books: &[(i64, String, String)]) -> Vec<(i64, String)> {
+    use std::collections::HashMap;
+    // Each name's books: (from Audible / OpenLibrary, all).
+    let mut uses: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (_, key, series) in books {
+        let u = uses.entry(series.as_str()).or_default();
+        u.0 += usize::from(!is_local(key));
+        u.1 += 1;
+    }
+    let mut best: HashMap<String, &str> = HashMap::new();
+    for (&name, &(linked, all)) in &uses {
+        let slot = best.entry(series_key(name)).or_insert(name);
+        let (l, a) = uses[*slot];
+        if (linked, all, std::cmp::Reverse(name.len()), std::cmp::Reverse(name)) > (l, a, std::cmp::Reverse(slot.len()), std::cmp::Reverse(*slot)) {
+            *slot = name;
+        }
+    }
+    let known = |name: &str| best.get(&series_key(name)).copied();
+    let mut out = Vec::new();
+    for (id, _, series) in books {
+        let name = known(series).filter(|_| !series.contains(", ") || uses[series.as_str()].0 > 0).or_else(|| {
+            // ("A, B": the one of them the author has, a numbered series before a reading order.)
+            let parts: Vec<&str> = series.split(", ").map(str::trim).filter(|p| !p.is_empty()).collect();
+            let mut found: Vec<&str> = parts.iter().filter_map(|p| known(p)).filter(|n| n != series).collect();
+            found.sort_by_key(|n| n.contains('['));
+            found.first().copied().or_else(|| known(series))
+        });
+        if let Some(name) = name.filter(|n| n != series) {
+            out.push((*id, name.to_string()));
+        }
+    }
+    out
+}
+
+/// Give each author's series one name (see `unified`).
+pub async fn unify_series(db: &sqlx::SqlitePool) -> anyhow::Result<usize> {
+    let rows: Vec<(i64, i64, String, String)> =
+        sqlx::query_as("SELECT id, author_id, key, series FROM books WHERE series IS NOT NULL AND series != '' ORDER BY author_id, id").fetch_all(db).await?;
+    let mut changed = 0;
+    for chunk in rows.chunk_by(|a, b| a.1 == b.1) {
+        let books: Vec<(i64, String, String)> = chunk.iter().map(|(id, _, key, series)| (*id, key.clone(), series.clone())).collect();
+        for (id, name) in unified(&books) {
+            sqlx::query("UPDATE books SET series = ? WHERE id = ?").bind(name).bind(id).execute(db).await?;
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 /// Task part: link books not linked yet (a few at a time), then refresh their authors.
 pub async fn link_pending(state: &AppState) -> anyhow::Result<String> {
     use futures::stream::{self, StreamExt};
@@ -599,7 +693,8 @@ pub async fn link_pending(state: &AppState) -> anyhow::Result<String> {
             Err(e) => tracing::warn!(author = id, "author refresh: {e}"),
         }
     }
-    Ok(format!("{found} of {} books linked ({failed} failed), {refreshed} authors refreshed", todo.len()))
+    let renamed = unify_series(&state.db).await?;
+    Ok(format!("{found} of {} books linked ({failed} failed), {refreshed} authors refreshed, {renamed} series names made the same", todo.len()))
 }
 
 #[cfg(test)]
@@ -611,5 +706,35 @@ mod tests {
         assert_eq!(local_key(&["Adrian Tchaikovsky", "Children of Time"]), "local:adriantchaikovsky/childrenoftime");
         assert!(is_local("local:x") && !is_local("B071Y9TTHC"));
         assert!(same_name("Isaac Asimov", "isaac asimov") && !same_name("Isaac Asimov", "Asimov"));
+    }
+
+    #[test]
+    fn one_name_for_each_series() {
+        assert_eq!(series_key("The Children of Time Novels"), series_key("Children of Time"));
+        assert_eq!(series_key("Sprawl Trilogy Series"), series_key("The Sprawl"));
+        assert_ne!(series_key("Riftwar Saga"), series_key("Riftwar Cycle"));
+        assert_eq!(series_key("The Series"), "series");
+        let b = |id: i64, key: &str, series: &str| (id, key.to_string(), series.to_string());
+        let local = "local:x";
+        let books = [
+            b(1, "B1", "Children of Time"),
+            b(2, "B2", "Children of Time"),
+            b(3, local, "The Children of Time Novels"),
+            b(4, "B4", "The Mistborn Saga"),
+            b(5, "B5", "The Cosmere"),
+            b(6, local, "The Mistborn Saga, The Cosmere"),
+            b(7, local, "Riftwar Cycle [Publication Order], Riftwar Cycle [Chronological Order], Riftwar Saga"),
+            b(8, "B8", "Riftwar Saga"),
+            b(9, "B9", "Riftwar Cycle [Publication Order]"),
+            b(10, local, "Spells, Swords, & Stealth"),
+            b(11, local, "the dark tower"),
+            b(12, local, "The Dark Tower"),
+            b(13, local, "The Dark Tower"),
+        ];
+        let mut got = unified(&books);
+        got.sort();
+        let want: Vec<(i64, String)> =
+            [(3, "Children of Time"), (6, "The Mistborn Saga"), (7, "Riftwar Saga"), (11, "The Dark Tower")].iter().map(|(i, n)| (*i, n.to_string())).collect();
+        assert_eq!(got, want);
     }
 }

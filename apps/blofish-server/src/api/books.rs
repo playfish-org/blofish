@@ -7,7 +7,7 @@
 //! Books and audiobooks: authors, books, covers and how far the scan and linking are.
 
 use crate::auth::{Admin, CurrentUser};
-use crate::books::{self, Author, AuthorDetail, Book};
+use crate::books::{self, Author, AuthorDetail, Book, BookEntry, BookFile};
 use crate::error::{AppError, AppResult, bad};
 use crate::library;
 use crate::state::AppState;
@@ -26,6 +26,8 @@ pub fn routes() -> Router<AppState> {
         .route("/books/{id}/releases", get(book_releases))
         .route("/authors/{id}", get(detail).put(update).delete(remove))
         .route("/authors/{id}/refresh", post(refresh))
+        .route("/authors/{id}/rename", get(rename_preview).post(rename))
+        .route("/books", get(on_disk))
         .route("/books/progress", get(progress))
         .route("/books/{id}", get(book).put(update_book))
         .route("/books/{id}/cover", get(cover))
@@ -173,6 +175,11 @@ async fn list(State(s): State<AppState>, _a: Admin, Query(q): Query<KindQ>) -> A
     Ok(Json(books::authors(&s.db, q.kind.as_deref()).await?))
 }
 
+/// Every book on disk of a kind (`?kind=audiobook`), with its author: for players.
+async fn on_disk(State(s): State<AppState>, _a: Admin, Query(q): Query<KindQ>) -> AppResult<Json<Vec<BookEntry>>> {
+    Ok(Json(books::on_disk(&s.db, q.kind.as_deref()).await?))
+}
+
 async fn detail(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<AuthorDetail>> {
     Ok(Json(books::author_detail(&s.db, id).await?))
 }
@@ -241,17 +248,17 @@ struct BookDetail {
     files: Vec<BookFile>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
-struct BookFile {
-    path: String,
-    size: i64,
-    quality: Option<String>,
-}
 
 async fn book(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<BookDetail>> {
     let b = books::book_row(&s.db, id).await?;
     let a = books::author_row(&s.db, b.author_id).await?;
-    let files: Vec<BookFile> = sqlx::query_as("SELECT path, size, quality FROM book_files WHERE book_id = ? ORDER BY path").bind(id).fetch_all(&s.db).await?;
+    let files: Vec<BookFile> = sqlx::query_as::<_, (String, i64, Option<String>)>("SELECT path, size, quality FROM book_files WHERE book_id = ? ORDER BY path")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?
+        .into_iter()
+        .map(|(path, size, quality)| BookFile { path, size, quality })
+        .collect();
     let busy = books::downloading_book_ids(&s.db).await?.contains(&id);
     Ok(Json(BookDetail { book: books::book_api(b, busy), author_name: a.name, kind: a.kind, files }))
 }
@@ -304,4 +311,25 @@ async fn progress(State(s): State<AppState>, _a: Admin, Query(q): Query<KindQ>) 
     .await?;
     let matching = s.tasks.list().iter().any(|t| t.name == "book_match" && t.running);
     Ok(Json(Progress { files, books_on_disk: on_disk, books_to_link: to_link.unwrap_or(0), unmatched_files: unmatched, matching }))
+}
+
+// ------------------------------------------------------------------ renaming (see rename.rs)
+
+/// What renaming an audiobook author's folders and files would do.
+async fn rename_preview(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::rename::Plan>> {
+    let a = books::author_row(&s.db, id).await?;
+    if a.kind != "audiobook" {
+        return Err(bad("only audiobooks are renamed"));
+    }
+    Ok(Json(crate::rename::plan_author(&s, &a).await?))
+}
+
+/// Rename them. The plan is made afresh, never taken from the client.
+async fn rename(State(s): State<AppState>, _a: Admin, Path(id): Path<i64>) -> AppResult<Json<crate::rename::Outcome>> {
+    let a = books::author_row(&s.db, id).await?;
+    if a.kind != "audiobook" {
+        return Err(bad("only audiobooks are renamed"));
+    }
+    let plan = crate::rename::plan_author(&s, &a).await?;
+    Ok(Json(crate::rename::apply_all(&s, &[plan]).await))
 }

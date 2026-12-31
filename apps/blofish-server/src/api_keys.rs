@@ -190,7 +190,7 @@ pub fn allowed(method: &axum::http::Method, path: &str) -> bool {
     static PATHS: Lazy<Regex> = Lazy::new(|| {
         Regex::new(concat!(
             r"^/(?:",
-            r"(?:movies|series|artists|authors|libraries)",
+            r"(?:movies|series|artists|authors|books|libraries)",
             r"|(?:movies|series|episodes|artists|albums|authors|books)/\d+",
             r"|(?:albums|books)/\d+/cover",
             r"|movies/\d+/frame",
@@ -232,6 +232,8 @@ mod tests {
             "/albums/4",
             "/albums/4/cover",
             "/authors/2",
+            "/books",
+            "/books/7",
             "/books/7/cover",
             "/movies/12/frame",
             "/libraries",
@@ -242,7 +244,7 @@ mod tests {
         ] {
             assert!(allowed(&Method::GET, p), "{p}");
         }
-        for p in ["/settings", "/movies/12/releases", "/movies/12/search", "/users", "/keys", "/library/duplicates", "/indexers", "/movies/x"] {
+        for p in ["/settings", "/movies/12/releases", "/movies/12/search", "/books/progress", "/users", "/keys", "/library/duplicates", "/indexers", "/movies/x"] {
             assert!(!allowed(&Method::GET, p), "{p}");
         }
         assert!(!allowed(&Method::DELETE, "/movies/12"));

@@ -606,7 +606,16 @@ async fn plans(s: &AppState, media_type: &str, ids: Option<&[i64]>) -> AppResult
                 }
             }
         }
-        _ => return Err(bad("media_type must be movie, tv or music")),
+        "audiobook" => {
+            let rows: Vec<crate::books::AuthorRow> = sqlx::query_as("SELECT * FROM authors WHERE kind = 'audiobook' ORDER BY sort_name").fetch_all(&s.db).await?;
+            for a in rows.iter().filter(|a| wanted(a.id)) {
+                let p = rename::plan_author(s, a).await?;
+                if !p.is_empty() || !p.problems.is_empty() {
+                    out.push(p);
+                }
+            }
+        }
+        _ => return Err(bad("media_type must be movie, tv, music or audiobook")),
     }
     Ok(out)
 }

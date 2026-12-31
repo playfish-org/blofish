@@ -87,8 +87,12 @@ impl Product {
             .to_string()
     }
 
-    pub fn first_series(&self) -> Option<(String, Option<String>)> {
-        self.series.as_ref()?.iter().find_map(|s| s.title.clone().map(|t| (t, s.sequence.clone().filter(|q| !q.is_empty()))))
+    /// The book's series and its place in it. Audible lists a book's series in no set order
+    /// (["The Cosmere", "The Mistborn Saga" 2] one time, the other way round the next): the one
+    /// it has a number in, and not a reading-order list ("Riftwar Cycle [Chronological Order]").
+    pub fn main_series(&self) -> Option<(String, Option<String>)> {
+        let all = self.series.as_ref()?.iter().filter_map(|s| s.title.clone().map(|t| (t, s.sequence.clone().filter(|q| !q.trim().is_empty()))));
+        all.min_by_key(|(t, q)| (q.is_none(), t.contains('[')))
     }
 
     /// Authors only (Audible lists translators and the like as authors too: "Name — Translator").

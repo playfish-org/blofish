@@ -27,7 +27,7 @@ use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const AUDIO_EXT: &[&str] = &["m4b", "m4a", "mp3", "flac", "ogg", "oga", "opus", "aac", "wma"];
+pub(crate) const AUDIO_EXT: &[&str] = &["m4b", "m4a", "mp3", "flac", "ogg", "oga", "opus", "aac", "wma"];
 const EBOOK_EXT: &[&str] = &["epub", "mobi", "azw3", "azw", "pdf"];
 /// How deep book folders may sit under a root ("Audible/…", "Purchased/Author/Series/Book/").
 const MAX_DEPTH: usize = 5;
