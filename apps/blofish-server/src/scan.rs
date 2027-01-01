@@ -26,6 +26,7 @@ use crate::requests;
 use crate::state::AppState;
 use anyhow::anyhow;
 use libfish_scan::names::{self, Guess, identify};
+use libfish_scan::plexmatch;
 use once_cell::sync::Lazy;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -507,7 +508,13 @@ async fn add_movie_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry, 
         (stem, Video { path: e.path.clone(), size })
     };
     // (A failed search is an error, tried again later; only "not on TMDB" adds it as it is.)
-    let Some(tmdb_id) = match_movie(state, &name, &best.path).await? else { return add_local(state, root, e, known).await };
+    // (A folder's .plexmatch, naming the film by an id, before a guess from its name.)
+    let named = if e.is_dir { plexmatch::tmdb_id(&state.tmdb().await, &e.path, "movie").await? } else { None };
+    let found = match named {
+        Some(id) => Some(id),
+        None => match_movie(state, &name, &best.path).await?,
+    };
+    let Some(tmdb_id) = found else { return add_local(state, root, e, known).await };
     if let Some((id, path)) =
         sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM movies WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await?
     {
@@ -597,7 +604,14 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
                 continue;
             }
         }
-        sync_series(state, root, s, r).await?;
+        match check_match(state, s).await {
+            Ok(Some(again)) => sync_series(state, root, &again, r).await?,
+            Ok(None) => sync_series(state, root, s, r).await?,
+            Err(e) => {
+                r.problems.push(format!("{}: checking its match: {e:#}", s.title));
+                sync_series(state, root, s, r).await?;
+            }
+        }
     }
     if !add_new {
         return Ok(());
@@ -626,13 +640,87 @@ async fn scan_series(state: &AppState, root: &RootFolder, entries: &[DirEntry], 
     Ok(())
 }
 
+/// The show on TMDB a series' files fit best, of those its folder's .plexmatch and its name
+/// point to (and `now`, the one it is): (TMDB id, how many of the files it has). A .plexmatch can
+/// be wrong ("Vikings (2013)"'s named the 2012 documentary), and so can a name's year
+/// ("Battlestar Galactica (2003)" is the miniseries' year; the files are the series').
+async fn best_fit(state: &AppState, dir: &Path, now: Option<i64>, episodes: &HashSet<(i64, i64)>) -> anyhow::Result<Option<(i64, usize)>> {
+    let tmdb = state.tmdb().await;
+    let mut ids: Vec<i64> = now.into_iter().collect();
+    if let Some(id) = plexmatch::tmdb_id(&tmdb, dir, "tv").await? {
+        ids.push(id);
+    }
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Some(id) = find_on_tmdb(state, &identify(&name), "tv").await? {
+        ids.push(id);
+    }
+    let mut best: Option<(i64, usize)> = None;
+    let mut seen = HashSet::new();
+    for id in ids.into_iter().filter(|i| seen.insert(*i)) {
+        let fit = names::fit(&tmdb.tv(id).await?.seasons, episodes);
+        // (The one it is now wins a tie: it's first.)
+        if best.is_none_or(|(_, b)| fit > b) {
+            best = Some((id, fit));
+        }
+    }
+    Ok(best)
+}
+
+/// A series the scan found, checked against its files: when another show fits them clearly better
+/// (see `best_fit`), it becomes that one. Its episodes without a file go (the other show's), the
+/// rest stay and are filled in again. Only series with a .plexmatch, or whose episodes don't fit
+/// their files, are looked up; each once while Blofish runs. Series added by hand are left as they
+/// are. Some(the series): it moved.
+async fn check_match(state: &AppState, s: &SeriesRow) -> anyhow::Result<Option<SeriesRow>> {
+    if s.source != "scan" {
+        return Ok(None);
+    }
+    let dir = Path::new(&s.path);
+    let episodes = names::episodes_in(&videos_in(dir, SERIES_DEPTH).await);
+    if episodes.len() < 3 {
+        return Ok(None);
+    }
+    let have: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>("SELECT season, episode FROM episodes WHERE series_id = ?")
+        .bind(s.id)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .collect();
+    let fits = episodes.iter().filter(|k| have.contains(k)).count() * 2 >= episodes.len();
+    if fits && plexmatch::read(dir).await.is_none() {
+        return Ok(None);
+    }
+    static CHECKED: Lazy<Mutex<HashMap<i64, String>>> = Lazy::new(Default::default);
+    let seen = format!("{} {}", s.tmdb_id, episodes.len());
+    if CHECKED.lock().unwrap().get(&s.id) == Some(&seen) {
+        return Ok(None);
+    }
+    let best = best_fit(state, dir, Some(s.tmdb_id), &episodes).await?;
+    CHECKED.lock().unwrap().insert(s.id, seen);
+    let Some((to, fit)) = best.filter(|(to, fit)| *to != s.tmdb_id && fit * 2 >= episodes.len()) else { return Ok(None) };
+    if let Some(other) =
+        sqlx::query_scalar::<_, String>("SELECT path FROM series WHERE tmdb_id = ? AND id != ?").bind(to).bind(s.id).fetch_optional(&state.db).await?
+    {
+        anyhow::bail!("its files are TMDB {to}'s, which is the series at {other} already");
+    }
+    tracing::info!(series = s.id, "{}: its files are TMDB {to}'s ({fit} of {}), not {}'s", s.title, episodes.len(), s.tmdb_id);
+    sqlx::query("UPDATE series SET tmdb_id = ?, tvdb_id = NULL, imdb_id = NULL WHERE id = ?").bind(to).bind(s.id).execute(&state.db).await?;
+    sqlx::query("DELETE FROM episodes WHERE series_id = ? AND file_path IS NULL").bind(s.id).execute(&state.db).await?;
+    library::refresh_series(state, s.id, None).await.map_err(|e| anyhow!("{e}"))?;
+    let again = library::series_row(&state.db, s.id).await.map_err(|e| anyhow!("{e}"))?;
+    let message = format!("Matched again: its files are TMDB {to}'s ({fit} of {}), not {}'s", episodes.len(), s.tmdb_id);
+    history::add(&state.db, log_found("tv", None, Some(s.id), again.title.clone(), message)).await;
+    Ok(Some(again))
+}
+
 async fn add_series_from_disk(state: &AppState, root: &RootFolder, e: &DirEntry, r: &mut Report) -> anyhow::Result<bool> {
     let videos = videos_in(&e.path, SERIES_DEPTH).await;
     if !names::looks_like_series(&videos) {
         return Ok(false);
     }
-    let guess = identify(&e.name);
-    let tmdb_id = find_on_tmdb(state, &guess, "tv").await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
+    // (Of what its .plexmatch and its name point to, the show its files fit best.)
+    let episodes = names::episodes_in(&videos);
+    let (tmdb_id, _) = best_fit(state, &e.path, None, &episodes).await?.ok_or_else(|| anyhow!("no match on TMDB"))?;
     if let Some((id, path)) =
         sqlx::query_as::<_, (i64, String)>("SELECT id, path FROM series WHERE tmdb_id = ?").bind(tmdb_id).fetch_optional(&state.db).await?
     {
