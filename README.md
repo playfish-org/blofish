@@ -1,105 +1,84 @@
 # Blofish
 
-One self-hosted app for your media library, from [playfish.org](https://playfish.org): it finds,
-downloads and organises films, series, music and books, in place of Seerr, Prowlarr, Radarr,
-Sonarr, Lidarr, Newtarr and qBittorrent. It works behind its companion,
-[Playfish](https://playfish.org), which plays the library (in the browser, on Android TV and Google
-TV, and on Apple TV) and shows Blofish's pages: Discover and requests for everyone it lets, and
-Blofish's library, activity, indexers and settings for its admins. Blofish's own web page is only
-first setup, sign-in, Playfish's key and a link to Playfish.
+One self-hosted app that finds, downloads and organises your films, series, music and books, from
+[playfish.org](https://playfish.org). It takes the place of Seerr, Prowlarr, Radarr, Sonarr,
+Lidarr, Newtarr and qBittorrent, and works behind its companion, [Playfish](https://playfish.org), which
+plays the library and shows Blofish's pages: Discover and requests for everyone, and the library,
+activity, indexers and settings for admins.
 
-It runs as Docker containers (built for Unraid, fine anywhere Docker runs) and is written in
-Rust, with a React web app.
+![Blofish's library, managed in Playfish](docs/screenshots/blofish-library.jpg)
 
-![Blofish's Movies library (in Playfish)](docs/screenshots/blofish-movies.png)
-
-| Discover | Activity |
+| | |
 |---|---|
-| ![Discover: trending films and series to request](docs/screenshots/blofish-discover.png) | ![Activity: searches and downloads in progress](docs/screenshots/blofish-activity.png) |
+| ![Discover: trending titles to request](docs/screenshots/blofish-discover.jpg) | ![Activity: searches and downloads](docs/screenshots/blofish-activity.jpg) |
+| **Discover:** find what's trending and request it | **Activity:** searches, downloads and imports as they happen |
+| ![Wanted: what's still missing](docs/screenshots/blofish-wanted.jpg) | ![Indexers](docs/screenshots/blofish-indexers.jpg) |
+| **Wanted:** what's missing or could be better; the hunter works through it | **Indexers:** public sites built in, or any Torznab feed |
 
-- **Requests:** people browse what's trending (TMDB, and ListenBrainz for music) and ask for
-  titles; an admin approves them, or trusted users' requests go straight through.
-- **Indexers:** built-in search for public sites (Prowlarr's site definitions, with FlareSolverr
-  for Cloudflare checks), and any Torznab feed.
-- **Libraries:** films, series (including anime numbering), music (MusicBrainz) and audiobooks and
-  ebooks, as libraries with folders and rules, like Plex.
-- **Getting things:** searches, RSS, and a slow "hunter" for what's missing or could be better,
-  all judged against quality profiles; its own BitTorrent client with seeding limits.
-- **Tidy files:** imports and renames to your naming formats, finds duplicates, scans the
-  folders, and tells Plex and Audiobookshelf when something new arrives.
-- **Network shares:** mounts NFS and SMB shares itself.
+## What it does
 
-## Run it
+- **Requests.** People browse what's trending (TMDB, and ListenBrainz for music) and ask for
+  titles; an admin approves them, or trusted people's requests go straight through.
+- **Finds it.** Built-in search of public sites (with FlareSolverr for Cloudflare checks) and any
+  Torznab feed; RSS, and a slow "hunter" for what's missing or could be better, all judged against
+  quality profiles.
+- **Downloads it.** Its own BitTorrent client, with seeding limits.
+- **Keeps it tidy.** Films, series (anime numbering too), music, audiobooks and ebooks as libraries
+  with folders and rules. Imports and renames to your naming formats, finds duplicates, and tells
+  Plex and Audiobookshelf when something new arrives.
+- **Network shares.** Mounts NFS and SMB shares itself.
+
+## Install
+
+Blofish runs as a few Docker containers that talk to each other by name:
+
+| Container | Port | Does |
+|---|---|---|
+| `blofish` | 7979 | Blofish's API, and its page for first setup |
+| `blofish-torrent` | 6881 | The BitTorrent client (its API is only for Blofish) |
+| `blofish-mount` | none | Optional: mounts network shares |
+| `blofish-flaresolverr` | none | Optional: gets past Cloudflare checks for some indexers |
+
+**On Unraid:** install from Apps (Community Applications), or use the templates in
+[playfish-org/unraid-templates](https://github.com/playfish-org/unraid-templates), which explain
+the one-time `docker network create fish`.
+
+**With Docker Compose:**
 
 ```sh
-git clone --recursive <this repository>
+git clone --recursive https://github.com/playfish-org/blofish.git
 cd blofish
 docker compose up -d --build
 ```
 
-| Container | Port | Does |
-|---|---|---|
-| `blofish` | 7979 | Blofish's web app and API |
-| `blofish-torrent` | 6881 | The BitTorrent client (its API is only for Blofish) |
-| `blofish-mount` | none | Mounts the network shares from Blofish's Settings → Storage |
-| `blofish-flaresolverr` | none | Gets past Cloudflare checks for indexers that need it |
+Released images, for x86 and ARM, are `ghcr.io/playfish-org/blofish-server`, `blofish-torrent`
+and `blofish-mount` (`:latest`, or a version from the
+[releases](https://github.com/playfish-org/blofish/releases)). Blofish and the torrent client
+mount the same media share at `/data`, so imports can hardlink: instant, no extra space, and
+seeding carries on.
 
-**Blofish** at `http://<server>:7979`:
+### Set it up
 
-1. Create the admin account.
-2. **New key** (a service key) under Connecting Playfish, and Playfish's address for the link.
-3. Set Playfish up from its own repository with Blofish's address and that key. (A read key works
-   too, but only to play the library: a service key lets Playfish act for its people in Blofish
-   and show Blofish's pages.)
+1. Open `http://<server>:7979` and create the admin account.
+2. Make a **service key** under Connecting Playfish, and give Playfish's address.
+3. Set up [Playfish](https://github.com/playfish-org/playfish) with Blofish's address and that key.
 
-Then, in **Playfish**, under its Admin's **Blofish** heading:
+Then in Playfish, under Admin's **Blofish** heading:
 
-1. **Blofish settings → General**: a TMDB API key (free at themoviedb.org → Settings → API), unless
-   one is built in (below).
-2. **Blofish settings → Torrent client**: press Test. The address is preset and the key is picked
-   up by itself.
-3. **Blofish settings → Libraries**: libraries and their folders, for example `/data/media/movies`.
-4. **Indexers → Add indexer**: sites from the built-in list, or a Torznab feed.
-5. Optional: **Blofish settings → Media servers** with Plex's address and token, so Plex refreshes
-   after each import.
+1. **Blofish settings → Libraries:** your libraries and their folders, e.g. `/data/media/movies`.
+2. **Blofish settings → Torrent client:** press Test (it's already set up).
+3. **Indexers → Add indexer:** sites from the built-in list, or a Torznab feed.
+4. Optional: **Blofish settings → Media servers**, so Plex refreshes after each import.
 
-**Volumes:** Blofish and the torrent client mount the same share at `/data`, so imports can
-hardlink (instant, no extra space, and seeding carries on).
+The released images have a TMDB key built in; otherwise add one (free, from themoviedb.org) under
+Blofish settings → General.
 
-**Built-in TMDB key:** the released images have one. Building your own, put
-`BLOFISH_TMDB_API_KEY=<your key>` in `.env` before `docker compose up --build` and it's compiled
-into Blofish, so nobody has to enter one. A key entered in Settings still wins. Keep `.env` out of
-git (it is).
+## For developers
 
-**Released images:** instead of building, use the images from the
-[releases](https://github.com/playfish-org/blofish/releases), for x86 and ARM:
-`ghcr.io/playfish-org/blofish-server`, `blofish-torrent` and `blofish-mount` (`:latest` or a
-version).
+<details>
+<summary>Build, run, test, deploy and release</summary>
 
-## Deploy to Unraid
-
-```sh
-echo root@<server> > deploy/unraid/host   # once (git-ignored)
-deploy/unraid/deploy.sh
-```
-
-It sends this working tree to the server, builds the images there and recreates each container
-whose image changed from its Unraid template. The TMDB key built in stays on the server, in
-`blofish-server.args`. See [libfish/deploy/unraid](libfish/deploy/unraid/README.md).
-
-## Release
-
-Set the version in `Cargo.toml` (`[workspace.package]`), commit and push, then tag it:
-
-```sh
-git tag v1.2.3 && git push origin v1.2.3
-```
-
-GitHub Actions (`.github/workflows/release.yml`) builds the three images for x86 and ARM, publishes
-them to `ghcr.io/playfish-org/…` as `1.2.3` and `latest`, and makes the release for the tag. The
-TMDB key built into `blofish-server` comes from the repository's secret `BLOFISH_TMDB_API_KEY`.
-
-## Develop
+### Develop
 
 ```sh
 git submodule update --init        # libfish/, the code shared with Playfish
@@ -123,7 +102,34 @@ cargo test --workspace
 `npm run build` makes the web app built into the server (`web/dist`).
 `cargo fmt --all` formats the Rust code (`rustfmt.toml`).
 
-## Layout
+**Built-in TMDB key:** building your own, put `BLOFISH_TMDB_API_KEY=<your key>` in `.env` before
+`docker compose up --build` and it's compiled into Blofish. A key entered in Settings still wins.
+Keep `.env` out of git (it is).
+
+### Deploy to Unraid
+
+```sh
+echo root@<server> > deploy/unraid/host   # once (git-ignored)
+deploy/unraid/deploy.sh
+```
+
+It sends this working tree to the server, builds the images there and recreates each container
+whose image changed from its Unraid template. The TMDB key built in stays on the server, in
+`blofish-server.args`. See [libfish/deploy/unraid](libfish/deploy/unraid/README.md).
+
+### Release
+
+Set the version in `Cargo.toml` (`[workspace.package]`), commit and push, then tag it:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+GitHub Actions (`.github/workflows/release.yml`) builds the three images for x86 and ARM, publishes
+them to `ghcr.io/playfish-org/…` as `1.2.3` and `latest`, and makes the release for the tag. The
+TMDB key built into `blofish-server` comes from the repository's secret `BLOFISH_TMDB_API_KEY`.
+
+### Layout
 
 ```
 apps/blofish-server     Blofish: web app and API (SQLite; migrations in migrations/)
@@ -141,6 +147,8 @@ docs/                   architecture, the HTTP API, screenshots
 ```
 
 More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/API.md](docs/API.md).
+
+</details>
 
 ## Licence
 
