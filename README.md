@@ -1,5 +1,11 @@
 # Blofish
 
+> **Blofish is now part of [Playfish](https://github.com/playfish-org/playfish).** Its code lives on
+> there (`crates/blofish-server`, `crates/playfish-torrent`, `apps/playfish-mount`), running inside
+> Playfish: one install plays your media and finds and downloads new titles. This repository is
+> archived and no longer updated; its images (`ghcr.io/playfish-org/blofish-*`) aren't either. Use
+> `ghcr.io/playfish-org/playfish-server` instead.
+
 One self-hosted app that finds, downloads and organises your films, series, music and books, from
 [playfish.org](https://playfish.org). It takes the place of Seerr, Prowlarr, Radarr, Sonarr,
 Lidarr, Newtarr and qBittorrent, and works behind its companion, [Playfish](https://playfish.org), which
